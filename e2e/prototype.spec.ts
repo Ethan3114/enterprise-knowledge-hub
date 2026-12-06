@@ -80,7 +80,7 @@ async function createModel(
 }
 
 test.beforeEach(async ({ request }) => {
-  const response = await request.delete('/api/workspace', { headers: { 'X-Role': 'admin' } });
+  const response = await request.delete('/api/workspace?confirm=true', { headers: { 'X-Role': 'admin' } });
   expect(response.ok()).toBeTruthy();
 });
 
@@ -319,10 +319,26 @@ test('应用商店列出写作场景', async ({ page }) => {
   await expect(page.getByRole('heading', { name: '应用', exact: true })).toBeVisible();
   await expect(page.getByRole('heading', { name: '写文章', exact: true })).toBeVisible();
   await expect(page.getByRole('heading', { name: '写周报', exact: true })).toBeVisible();
-  await page.getByRole('link', { name: '打开应用' }).first().click();
+  await page.getByRole('link', { name: /^使\s?用$/ }).first().click();
   await expect(page).toHaveURL(/\/apps\/article$/);
   await expect(page.getByLabel('文章主题')).toBeVisible();
   await expect(page.getByRole('button', { name: '开始生成' })).toBeDisabled();
+
+  expectCleanBrowserSignals(signals);
+});
+
+test('管理员可以编排应用并看到调试预览', async ({ page }, testInfo) => {
+  test.skip(testInfo.project.name !== 'chromium', '仅在桌面视口执行');
+  const signals = collectBrowserSignals(page);
+
+  await enterAs(page, '管理员');
+  await page.goto('/apps');
+  await expect(page.getByRole('button', { name: '新建应用' })).toBeVisible();
+  await page.getByRole('link', { name: /编\s?排/ }).first().click();
+  await expect(page).toHaveURL(/\/apps\/[^/]+\/edit$/);
+  await expect(page.getByText('调试预览', { exact: true })).toBeVisible();
+  await expect(page.getByLabel('提示词', { exact: true })).not.toHaveValue('');
+  await expect(page.getByRole('button', { name: /保\s?存/ })).toBeDisabled();
 
   expectCleanBrowserSignals(signals);
 });

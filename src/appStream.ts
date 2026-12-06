@@ -1,0 +1,58 @@
+import type { ChatMessage } from './domain';
+import { mergeStep, type StreamEvent } from './sse';
+
+let counter = 0;
+
+function localMessage(role: ChatMessage['role'], content: string, status: string): ChatMessage {
+  counter += 1;
+  return {
+    id: `local-${role}-${Date.now()}-${counter}`,
+    role,
+    content,
+    citations: [],
+    promptTokens: 0,
+    completionTokens: 0,
+    durationMs: 0,
+    status,
+    steps: [],
+    feedback: '',
+    createdAt: new Date().toISOString(),
+  };
+}
+
+/** 发送时先在页面上放一条「我的问题」和一条空的「回答」，之后边收事件边填充。 */
+export function startLocalExchange(messages: ChatMessage[], questionText: string): ChatMessage[] {
+  return [...messages, localMessage('user', questionText, 'success'), localMessage('assistant', '', 'building')];
+}
+
+/** 把一个流式事件应用到最后一条回答上（过程条、引用、正文逐字增加）。 */
+export function applyStreamEvent(messages: ChatMessage[], event: StreamEvent): ChatMessage[] {
+  const last = messages[messages.length - 1];
+  if (!last || last.role !== 'assistant') {
+    return messages;
+  }
+  let updated = last;
+  if (event.type === 'step') {
+    updated = { ...last, steps: mergeStep(last.steps ?? [], event) };
+  } else if (event.type === 'citations') {
+    updated = { ...last, citations: event.items ?? [] };
+  } else if (event.type === 'token' && event.text) {
+    updated = { ...last, content: last.content + event.text };
+  } else if (event.type === 'done') {
+    updated = { ...last, status: 'success', id: event.messageId ?? last.id };
+  } else if (event.type === 'error') {
+    updated = { ...last, status: 'failed', content: last.content || event.message || '回答失败' };
+  }
+  return [...messages.slice(0, -1), updated];
+}
+
+/** 表单应用发送时，「我的问题」那条气泡显示填写内容，而不是空白。 */
+export function describeRequest(question: string, fields: Record<string, string>, labels: Record<string, string>): string {
+  const lines = Object.entries(fields)
+    .filter(([, value]) => value.trim())
+    .map(([key, value]) => `${labels[key] ?? key}：${value}`);
+  if (question) {
+    lines.push(lines.length ? `补充说明：${question}` : question);
+  }
+  return lines.join('\n') || '开始生成';
+}

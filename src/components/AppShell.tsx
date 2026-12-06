@@ -200,22 +200,25 @@ export default function AppShell() {
               popupMatchSelectWidth={180}
               className="role-select"
             />
-            <Dropdown
-              menu={{
-                items: [
-                  {
-                    key: 'reset',
-                    icon: <DeleteOutlined />,
-                    label: '清除原型数据',
-                    danger: true,
-                    onClick: handleReset,
-                  },
-                ],
-              }}
-              trigger={['click']}
-            >
-              <Button type="text" aria-label="打开其他操作">•••</Button>
-            </Dropdown>
+            {/* 清除数据很危险，只有管理员才看得到这个入口 */}
+            {data.role === 'admin' ? (
+              <Dropdown
+                menu={{
+                  items: [
+                    {
+                      key: 'reset',
+                      icon: <DeleteOutlined />,
+                      label: '清除原型数据',
+                      danger: true,
+                      onClick: handleReset,
+                    },
+                  ],
+                }}
+                trigger={['click']}
+              >
+                <Button type="text" aria-label="打开其他操作">•••</Button>
+              </Dropdown>
+            ) : null}
           </Space>
         </Header>
         <Content className="app-content">

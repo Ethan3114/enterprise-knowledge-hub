@@ -160,6 +160,9 @@ export const emptyHubData: HubData = {
 };
 
 export interface RetrievalHit {
+  /** 引用的分块和所属文件编号（以后用于「在知识库中打开」） */
+  chunkId?: string;
+  documentId?: string;
   documentName: string;
   knowledgeBaseName: string;
   location: string;
@@ -168,6 +171,18 @@ export interface RetrievalHit {
   semanticScore: number | null;
   rerankScore: number | null;
 }
+
+/** 过程条里的一步，例如「知识库搜索」。 */
+export interface ProcessStep {
+  id: string;
+  name: string;
+  status: 'running' | 'done' | 'failed';
+  detail: string;
+  durationMs: number | null;
+}
+
+/** 对一条回答的评价：up=👍，down=👎，空字符串=还没评价。 */
+export type Feedback = 'up' | 'down' | '';
 
 export interface ChatMessage {
   id: string;
@@ -178,6 +193,10 @@ export interface ChatMessage {
   completionTokens: number;
   durationMs: number;
   status: string;
+  /** 过程条的步骤；旧消息可能没有 */
+  steps?: ProcessStep[];
+  feedback?: Feedback;
+  feedbackReason?: string;
   createdAt: string;
 }
 
@@ -187,6 +206,8 @@ export interface Conversation {
   knowledgeBaseIds: string[];
   modelConfigId: string | null;
   routeMode: 'manual';
+  /** 属于哪个应用；普通「在线对话」为 null */
+  appId?: string | null;
   createdAt: string;
   updatedAt: string;
   messages?: ChatMessage[];

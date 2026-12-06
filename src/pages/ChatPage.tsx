@@ -23,38 +23,12 @@ import {
 import { Link } from 'react-router-dom';
 import { ApiError, api, apiStream } from '../api';
 import ChunkTags from '../components/ChunkTags';
+import FeedbackButtons from '../components/FeedbackButtons';
+import StepBar from '../components/StepBar';
 import PageFrame from '../components/PageFrame';
 import type { ChatMessage, Conversation, RetrievalHit } from '../domain';
+import { readEvents, mergeStep } from '../sse';
 import { useAppState } from '../state/AppState';
-
-interface StreamEvent {
-  type: 'route' | 'citations' | 'token' | 'done' | 'error';
-  text?: string;
-  items?: RetrievalHit[];
-  message?: string;
-}
-
-async function readEvents(body: ReadableStream<Uint8Array>, onEvent: (event: StreamEvent) => void) {
-  const reader = body.getReader();
-  const decoder = new TextDecoder();
-  let buffer = '';
-  while (true) {
-    const { done, value } = await reader.read();
-    if (done) {
-      break;
-    }
-    buffer += decoder.decode(value, { stream: true });
-    const parts = buffer.split('\n\n');
-    buffer = parts.pop() ?? '';
-    for (const part of parts) {
-      const line = part.split('\n').find((item) => item.startsWith('data:'));
-      if (!line) {
-        continue;
-      }
-      onEvent(JSON.parse(line.slice(5).trim()) as StreamEvent);
-    }
-  }
-}
 
 export default function ChatPage() {
   const { data } = useAppState();
@@ -143,6 +117,16 @@ export default function ChatPage() {
       await readEvents(body, (event) => {
         if (event.type === 'citations') {
           setCitations(event.items ?? []);
+        }
+        if (event.type === 'step') {
+          // 过程条：「知识库搜索」等步骤一出现就显示在回答上方
+          setMessages((current) => {
+            const last = current[current.length - 1];
+            if (last?.role !== 'assistant') {
+              return current;
+            }
+            return [...current.slice(0, -1), { ...last, steps: mergeStep(last.steps ?? [], event) }];
+          });
         }
         if (event.type === 'token' && event.text) {
           setMessages((current) => {
@@ -246,7 +230,16 @@ export default function ChatPage() {
             <div className="chat-message-area chat-thread" role="log" aria-live="polite">
               {messages.map((message) => (
                 <div key={message.id} className={message.role === 'user' ? 'bubble bubble-user' : 'bubble bubble-assistant'}>
+                  {message.role === 'assistant' ? <StepBar steps={message.steps} /> : null}
                   <Typography.Text>{message.content || (streaming ? '正在组织回答' : '')}</Typography.Text>
+                  {message.role === 'assistant' && message.status === 'success' && !message.id.startsWith('local-') ? (
+                    <FeedbackButtons
+                      message={message}
+                      onChange={(updated) =>
+                        setMessages((current) => current.map((item) => (item.id === updated.id ? updated : item)))
+                      }
+                    />
+                  ) : null}
                 </div>
               ))}
             </div>

@@ -1,309 +1,332 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
+import { CopyOutlined, DeleteOutlined, EditOutlined, MoreOutlined, PlusOutlined } from '@ant-design/icons';
+import { Alert, App, Button, Card, Dropdown, Empty, Form, Input, Modal, Radio, Segmented, Select, Tabs, Tag, Tooltip, Typography } from 'antd';
+import { Link, useNavigate } from 'react-router-dom';
+import { ApiError, api } from '../api';
 import {
-  AppstoreOutlined,
-  ArrowLeftOutlined,
-  BookOutlined,
-  CalendarOutlined,
-  FileTextOutlined,
-  RobotOutlined,
-  SendOutlined,
-} from '@ant-design/icons';
-import {
-  Alert,
-  App,
-  Button,
-  Card,
-  Empty,
-  Input,
-  Select,
-  Space,
-  Tag,
-  Typography,
-} from 'antd';
-import { Link, useNavigate, useParams } from 'react-router-dom';
-import { ApiError, api, apiStream } from '../api';
-import ChunkTags from '../components/ChunkTags';
+  appStatusLabels,
+  appTypeLabels,
+  sceneOptions,
+  shortTime,
+  type AppDetail,
+  type AppSummary,
+  type AppTemplate,
+} from '../appDomain';
+import AppIcon from '../components/AppIcon';
 import PageFrame from '../components/PageFrame';
-import type { RetrievalHit } from '../domain';
 import { useAppState } from '../state/AppState';
 
-interface AppField {
-  key: string;
-  label: string;
-  type: 'text' | 'textarea';
-  required: boolean;
-  placeholder: string;
-}
+type TypeFilter = 'all' | AppSummary['type'];
 
-interface ScenarioApp {
-  id: string;
-  name: string;
-  summary: string;
-  category: string;
-  fields: AppField[];
-}
-
-interface StreamEvent {
-  type: 'route' | 'citations' | 'token' | 'done' | 'error';
-  text?: string;
-  items?: RetrievalHit[];
-  message?: string;
-}
-
-const appIcons: Record<string, typeof FileTextOutlined> = {
-  article: FileTextOutlined,
-  'weekly-report': CalendarOutlined,
-};
-
-async function readEvents(body: ReadableStream<Uint8Array>, onEvent: (event: StreamEvent) => void) {
-  const reader = body.getReader();
-  const decoder = new TextDecoder();
-  let buffer = '';
-  while (true) {
-    const { done, value } = await reader.read();
-    if (done) {
-      break;
-    }
-    buffer += decoder.decode(value, { stream: true });
-    const parts = buffer.split('\n\n');
-    buffer = parts.pop() ?? '';
-    for (const part of parts) {
-      const line = part.split('\n').find((item) => item.startsWith('data:'));
-      if (!line) {
-        continue;
-      }
-      onEvent(JSON.parse(line.slice(5).trim()) as StreamEvent);
-    }
-  }
-}
-
+/** 应用列表页：卡片、类型 / 场景筛选、搜索、新建。 */
 export default function AppsPage() {
-  const { appId } = useParams();
-  return appId ? <AppRunner appId={appId} /> : <AppStore />;
-}
-
-function AppStore() {
-  const [apps, setApps] = useState<ScenarioApp[]>([]);
+  const { data } = useAppState();
+  const { message: messageApi, modal } = App.useApp();
+  const navigate = useNavigate();
+  const canEdit = data.role === 'admin' || data.role === 'manager';
+  const [apps, setApps] = useState<AppSummary[]>([]);
+  const [loaded, setLoaded] = useState(false);
   const [failed, setFailed] = useState(false);
+  const [typeFilter, setTypeFilter] = useState<TypeFilter>('all');
+  const [scene, setScene] = useState<string>();
+  const [keyword, setKeyword] = useState('');
+  const [debouncedKeyword, setDebouncedKeyword] = useState('');
+  const [creating, setCreating] = useState(false);
 
   useEffect(() => {
-    void api<ScenarioApp[]>('/apps')
-      .then(setApps)
-      .catch(() => setFailed(true));
-  }, []);
+    const timer = window.setTimeout(() => setDebouncedKeyword(keyword.trim()), 250);
+    return () => window.clearTimeout(timer);
+  }, [keyword]);
+
+  const load = useCallback(async () => {
+    const params = new URLSearchParams();
+    if (typeFilter !== 'all') {
+      params.set('type', typeFilter);
+    }
+    if (scene) {
+      params.set('scene', scene);
+    }
+    if (debouncedKeyword) {
+      params.set('q', debouncedKeyword);
+    }
+    try {
+      setApps(await api<AppSummary[]>(`/apps?${params.toString()}`));
+      setFailed(false);
+    } catch {
+      setFailed(true);
+    } finally {
+      setLoaded(true);
+    }
+  }, [typeFilter, scene, debouncedKeyword]);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  const duplicate = async (app: AppSummary) => {
+    try {
+      const copy = await api<AppDetail>(`/apps/${app.id}/duplicate`, { method: 'POST' });
+      messageApi.success(`已复制为「${copy.name}」`);
+      await load();
+    } catch (error) {
+      messageApi.error(error instanceof ApiError ? error.message : '复制失败');
+    }
+  };
+
+  const remove = (app: AppSummary) => {
+    modal.confirm({
+      title: `删除应用「${app.name}」`,
+      content: '应用的配置和它下面的对话记录都会被删除，不能恢复。',
+      okText: '确认删除',
+      okButtonProps: { danger: true },
+      cancelText: '取消',
+      onOk: async () => {
+        try {
+          await api(`/apps/${app.id}`, { method: 'DELETE' });
+          messageApi.success('已删除');
+          await load();
+        } catch (error) {
+          messageApi.error(error instanceof ApiError ? error.message : '删除失败');
+        }
+      },
+    });
+  };
 
   return (
     <PageFrame
       title="应用"
-      description="把知识库用到不同场景。写文章、写周报都从这里进入，以后还可以继续增加。"
+      description="搭建和调试 AI 应用。上线后，使用者可以在这里直接使用。"
+      actions={
+        canEdit ? (
+          <Button type="primary" icon={<PlusOutlined />} onClick={() => setCreating(true)}>
+            新建应用
+          </Button>
+        ) : null
+      }
     >
+      <Card className="filter-card">
+        <div className="app-filter-row">
+          <Segmented<TypeFilter>
+            value={typeFilter}
+            onChange={setTypeFilter}
+            options={[
+              { value: 'all', label: '全部' },
+              { value: 'simple', label: '简易应用' },
+              { value: 'chatflow', label: <Tooltip title="下个阶段开放">Chat Flow</Tooltip>, disabled: true },
+              { value: 'agent', label: <Tooltip title="下个阶段开放">Agent</Tooltip>, disabled: true },
+            ]}
+          />
+          <Select
+            allowClear
+            placeholder="全部场景"
+            value={scene}
+            onChange={setScene}
+            options={sceneOptions}
+            className="app-scene-select"
+            aria-label="按场景筛选"
+          />
+          <Input.Search
+            allowClear
+            placeholder="搜索应用"
+            value={keyword}
+            onChange={(event) => setKeyword(event.target.value)}
+            className="app-search"
+            aria-label="搜索应用"
+          />
+        </div>
+      </Card>
+
       {failed ? <Alert showIcon type="error" title="暂时没有读到应用列表" className="page-alert" /> : null}
       {apps.length ? (
         <div className="knowledge-grid">
-          {apps.map((app) => {
-            const Icon = appIcons[app.id] ?? AppstoreOutlined;
-            return (
-              <Card key={app.id} className="knowledge-card">
-                <div className="knowledge-card-topline">
-                  <span className="knowledge-icon"><Icon /></span>
-                  <Tag color="purple">{app.category}</Tag>
+          {apps.map((app) => (
+            <Card key={app.id} className="knowledge-card app-card">
+              <div className="app-card-head">
+                <AppIcon icon={app.icon} color={app.color} />
+                <div className="app-card-title">
+                  <Typography.Title level={4}>{app.name}</Typography.Title>
+                  <div className="app-card-tags">
+                    <Tag>{appTypeLabels[app.type]}</Tag>
+                    <Tag color={app.status === 'published' ? 'success' : 'default'}>{appStatusLabels[app.status]}</Tag>
+                  </div>
                 </div>
-                <Typography.Title level={4}>{app.name}</Typography.Title>
-                <Typography.Paragraph type="secondary" className="knowledge-description">
-                  {app.summary}
-                </Typography.Paragraph>
-                <Link to={`/apps/${app.id}`}>
-                  <Button type="primary">打开应用</Button>
-                </Link>
-              </Card>
-            );
-          })}
+                {canEdit ? (
+                  <Dropdown
+                    trigger={['click']}
+                    menu={{
+                      items: [
+                        {
+                          key: 'delete',
+                          icon: <DeleteOutlined />,
+                          label: app.builtin ? '内置应用不能删除' : '删除',
+                          danger: true,
+                          disabled: app.builtin,
+                          onClick: () => remove(app),
+                        },
+                      ],
+                    }}
+                  >
+                    <Button type="text" icon={<MoreOutlined />} aria-label={`${app.name}的更多操作`} />
+                  </Dropdown>
+                ) : null}
+              </div>
+              <Typography.Paragraph type="secondary" className="app-card-desc" ellipsis={{ rows: 2 }}>
+                {app.description || '还没有简介'}
+              </Typography.Paragraph>
+              <div className="knowledge-meta">
+                {app.sceneLabel} · {app.knowledgeBaseCount ? `${app.knowledgeBaseCount} 个知识库` : '未绑定知识库'} · {shortTime(app.updatedAt)}
+              </div>
+              <div className="knowledge-card-actions">
+                <div className="app-card-buttons">
+                  {canEdit ? (
+                    <Link to={`/apps/${app.id}/edit`}>
+                      <Button icon={<EditOutlined />}>编排</Button>
+                    </Link>
+                  ) : null}
+                  <Link to={`/apps/${app.id}`}>
+                    <Button type={canEdit ? 'default' : 'primary'}>{canEdit ? '试用' : '使用'}</Button>
+                  </Link>
+                </div>
+                {canEdit ? (
+                  <Tooltip title="复制应用">
+                    <Button type="text" icon={<CopyOutlined />} aria-label={`复制${app.name}`} onClick={() => void duplicate(app)} />
+                  </Tooltip>
+                ) : null}
+              </div>
+            </Card>
+          ))}
         </div>
+      ) : loaded ? (
+        <Card className="empty-card">
+          <Empty
+            image={Empty.PRESENTED_IMAGE_SIMPLE}
+            description={typeFilter !== 'all' || scene || debouncedKeyword ? '没有符合条件的应用' : '还没有应用'}
+          />
+        </Card>
       ) : (
         <Card className="empty-card">
           <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="正在读取应用" />
         </Card>
       )}
+
+      {creating ? (
+        <NewAppModal
+          onClose={() => setCreating(false)}
+          onCreated={(app) => {
+            setCreating(false);
+            navigate(`/apps/${app.id}/edit`);
+          }}
+        />
+      ) : null}
     </PageFrame>
   );
 }
 
-function AppRunner({ appId }: { appId: string }) {
-  const { data } = useAppState();
+/** 新建应用弹窗：从业务模板开始，或者建一个空白应用。 */
+function NewAppModal({ onClose, onCreated }: { onClose: () => void; onCreated: (app: AppDetail) => void }) {
   const { message: messageApi } = App.useApp();
-  const navigate = useNavigate();
-  const [app, setApp] = useState<ScenarioApp | null>(null);
-  const [missing, setMissing] = useState(false);
-  const [fields, setFields] = useState<Record<string, string>>({});
-  const [knowledgeBaseIds, setKnowledgeBaseIds] = useState<string[]>([]);
-  const [modelId, setModelId] = useState<string>();
-  const [output, setOutput] = useState('');
-  const [citations, setCitations] = useState<RetrievalHit[]>([]);
-  const [running, setRunning] = useState(false);
-  const llmModels = data.models.filter((model) => model.capability === 'llm');
-  const readyKnowledgeBases = data.knowledgeBases.filter((knowledgeBase) =>
-    knowledgeBase.documents.some((document) => document.status === 'ready'),
-  );
+  const [templates, setTemplates] = useState<AppTemplate[]>([]);
+  const [busy, setBusy] = useState(false);
+  const [form] = Form.useForm<{ name: string; scene: string }>();
 
   useEffect(() => {
-    let active = true;
-    void api<ScenarioApp>(`/apps/${appId}`)
-      .then((result) => {
-        if (active) {
-          setApp(result);
-        }
-      })
-      .catch(() => {
-        if (active) {
-          setMissing(true);
-        }
-      });
-    return () => {
-      active = false;
-    };
-  }, [appId]);
+    void api<AppTemplate[]>('/app-templates')
+      .then(setTemplates)
+      .catch(() => setTemplates([]));
+  }, []);
 
-  const requiredReady = app?.fields.filter((field) => field.required).every((field) => fields[field.key]?.trim()) ?? false;
-  const canRun = Boolean(requiredReady && knowledgeBaseIds.length && modelId && !running);
-
-  const run = async () => {
-    if (!app || !modelId || !canRun) {
-      return;
-    }
-    setRunning(true);
-    setOutput('');
-    setCitations([]);
+  const createFromTemplate = async (template: AppTemplate) => {
+    setBusy(true);
     try {
-      const body = await apiStream(`/apps/${app.id}/run`, {
-        knowledgeBaseIds,
-        modelConfigId: modelId,
-        fields,
+      const created = await api<AppDetail>(`/apps/from-template/${template.key}`, {
+        method: 'POST',
+        body: JSON.stringify({}),
       });
-      await readEvents(body, (event) => {
-        if (event.type === 'citations') {
-          setCitations(event.items ?? []);
-        }
-        if (event.type === 'token' && event.text) {
-          setOutput((current) => current + event.text);
-        }
-        if (event.type === 'error') {
-          messageApi.error(event.message || '生成失败');
-        }
-      });
+      onCreated(created);
     } catch (error) {
-      messageApi.error(error instanceof ApiError ? error.message : '生成失败');
-    } finally {
-      setRunning(false);
+      messageApi.error(error instanceof ApiError ? error.message : '创建失败');
+      setBusy(false);
     }
   };
 
-  if (missing) {
-    return (
-      <PageFrame title="应用" description="这个应用不存在。">
-        <Button icon={<ArrowLeftOutlined />} onClick={() => navigate('/apps')}>返回应用</Button>
-      </PageFrame>
-    );
-  }
-
-  if (!app) {
-    return (
-      <PageFrame title="应用" description="正在打开应用。">
-        <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="正在读取应用" />
-      </PageFrame>
-    );
-  }
+  const createBlank = async () => {
+    const values = await form.validateFields();
+    setBusy(true);
+    try {
+      const created = await api<AppDetail>('/apps', {
+        method: 'POST',
+        body: JSON.stringify({ name: values.name, scene: values.scene, type: 'simple' }),
+      });
+      onCreated(created);
+    } catch (error) {
+      messageApi.error(error instanceof ApiError ? error.message : '创建失败');
+      setBusy(false);
+    }
+  };
 
   return (
-    <PageFrame
-      title={app.name}
-      description={app.summary}
-      actions={
-        <Button icon={<ArrowLeftOutlined />} onClick={() => navigate('/apps')}>返回应用</Button>
-      }
-    >
-      <div className="app-run-layout">
-        <Card title="任务" className="content-card">
-          <Space orientation="vertical" size={14} className="full-width">
-            {app.fields.map((field) => (
-              <div key={field.key}>
-                <Typography.Text>
-                  {field.label}
-                  {field.required ? '' : '（可选）'}
-                </Typography.Text>
-                {field.type === 'textarea' ? (
-                  <Input.TextArea
-                    className="app-field"
-                    value={fields[field.key] ?? ''}
-                    placeholder={field.placeholder}
-                    aria-label={field.label}
-                    autoSize={{ minRows: 3, maxRows: 6 }}
-                    onChange={(event) => setFields((current) => ({ ...current, [field.key]: event.target.value }))}
-                  />
-                ) : (
-                  <Input
-                    className="app-field"
-                    value={fields[field.key] ?? ''}
-                    placeholder={field.placeholder}
-                    aria-label={field.label}
-                    onChange={(event) => setFields((current) => ({ ...current, [field.key]: event.target.value }))}
-                  />
-                )}
+    <Modal open title="新建应用" footer={null} width={760} onCancel={onClose} destroyOnHidden>
+      <Tabs
+        items={[
+          {
+            key: 'template',
+            label: '从业务模板',
+            children: (
+              <div className="app-template-grid">
+                {templates.map((template) => (
+                  <button
+                    key={template.key}
+                    type="button"
+                    className="app-template-card"
+                    disabled={busy}
+                    onClick={() => void createFromTemplate(template)}
+                  >
+                    <AppIcon icon={template.icon} color={template.color} size={38} />
+                    <span className="app-template-text">
+                      <strong>{template.name}</strong>
+                      <small>{template.flow}</small>
+                    </span>
+                  </button>
+                ))}
               </div>
-            ))}
-            <div>
-              <Typography.Text>知识库</Typography.Text>
-              <Select
-                mode="multiple"
-                className="app-field"
-                value={knowledgeBaseIds}
-                onChange={setKnowledgeBaseIds}
-                prefix={<BookOutlined />}
-                placeholder="选择知识库"
-                aria-label="选择应用知识库"
-                options={data.knowledgeBases.map((knowledgeBase) => ({
-                  value: knowledgeBase.id,
-                  label: knowledgeBase.name,
-                  disabled: !readyKnowledgeBases.some((item) => item.id === knowledgeBase.id),
-                }))}
-              />
-            </div>
-            <div>
-              <Typography.Text>对话模型</Typography.Text>
-              <Select
-                className="app-field"
-                value={modelId}
-                onChange={setModelId}
-                prefix={<RobotOutlined />}
-                placeholder="选择 LLM"
-                aria-label="选择应用模型"
-                options={llmModels.map((model) => ({ value: model.id, label: model.displayName }))}
-              />
-            </div>
-            <Button type="primary" icon={<SendOutlined />} disabled={!canRun} loading={running} onClick={() => void run()}>
-              开始生成
-            </Button>
-          </Space>
-        </Card>
-        <Card title="结果" className="content-card app-result-card">
-          {output ? (
-            <Typography.Paragraph className="app-output">{output}</Typography.Paragraph>
-          ) : (
-            <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={running ? '正在根据资料生成' : '填写任务后开始生成'} />
-          )}
-          {citations.length ? (
-            <div className="citation-list">
-              {citations.map((citation, index) => (
-                <article key={`${citation.documentName}-${citation.location}-${index}`} className="citation-item">
-                  <Typography.Text strong>{citation.documentName}</Typography.Text>
-                  <Typography.Text type="secondary">{citation.location}</Typography.Text>
-                  <ChunkTags metadata={citation.metadata} />
-                  <Typography.Paragraph className="hit-content">{citation.content}</Typography.Paragraph>
-                </article>
-              ))}
-            </div>
-          ) : null}
-        </Card>
-      </div>
-    </PageFrame>
+            ),
+          },
+          {
+            key: 'blank',
+            label: '空白应用',
+            children: (
+              <Form form={form} layout="vertical" initialValues={{ scene: 'office' }}>
+                <Form.Item label="应用类型">
+                  <Radio.Group value="simple">
+                    <Radio.Button value="simple">简易应用</Radio.Button>
+                    <Tooltip title="下个阶段开放">
+                      <Radio.Button value="chatflow" disabled>Chat Flow</Radio.Button>
+                    </Tooltip>
+                    <Tooltip title="下个阶段开放">
+                      <Radio.Button value="agent" disabled>Agent</Radio.Button>
+                    </Tooltip>
+                  </Radio.Group>
+                  <div className="app-type-hint">简易应用：提示词 + 知识库 + 表单，几分钟配置完成。</div>
+                </Form.Item>
+                <Form.Item
+                  name="name"
+                  label="应用名称"
+                  rules={[{ required: true, message: '请填写应用名称' }, { max: 40, message: '不要超过 40 个字' }]}
+                >
+                  <Input placeholder="例如：员工手册问答" maxLength={40} />
+                </Form.Item>
+                <Form.Item name="scene" label="业务场景">
+                  <Select options={sceneOptions} />
+                </Form.Item>
+                <Button type="primary" loading={busy} onClick={() => void createBlank()}>
+                  创建并开始编排
+                </Button>
+              </Form>
+            ),
+          },
+          { key: 'ai', label: 'AI 帮我搭建（下个阶段）', disabled: true },
+        ]}
+      />
+    </Modal>
   );
 }

@@ -616,29 +616,6 @@ textarea:focus-visible {
   gap: 16px;
 }
 
-.app-run-layout {
-  display: grid;
-  grid-template-columns: minmax(280px, 380px) minmax(0, 1fr);
-  gap: 16px;
-  align-items: start;
-}
-
-.app-field {
-  display: block;
-  width: 100%;
-  margin-top: 6px;
-}
-
-.app-output {
-  margin-bottom: 0 !important;
-  white-space: pre-wrap;
-  line-height: 1.8;
-}
-
-.app-result-card .ant-card-body {
-  min-height: 420px;
-}
-
 .knowledge-card {
   height: 100%;
   border-color: var(--line);

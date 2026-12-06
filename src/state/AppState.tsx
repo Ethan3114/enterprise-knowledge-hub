@@ -191,7 +191,7 @@ export function AppStateProvider({ children }: PropsWithChildren) {
         await refresh();
       },
       resetWorkspace: async () => {
-        await api('/workspace', { method: 'DELETE' });
+        await api('/workspace?confirm=true', { method: 'DELETE' });
         storeRole(null);
         setData({ ...emptyHubData, vision: emptyVision });
         setBackendOnline(true);

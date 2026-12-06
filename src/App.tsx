@@ -7,6 +7,8 @@ import NoAccessPage from './pages/NoAccessPage';
 import NotFoundPage from './pages/NotFoundPage';
 import RoleSelectPage from './pages/RoleSelectPage';
 
+const AppEditorPage = lazy(() => import('./pages/AppEditorPage'));
+const AppRunPage = lazy(() => import('./pages/AppRunPage'));
 const AppsPage = lazy(() => import('./pages/AppsPage'));
 const ChatPage = lazy(() => import('./pages/ChatPage'));
 const DashboardPage = lazy(() => import('./pages/DashboardPage'));
@@ -50,7 +52,15 @@ export default function App() {
           />
           <Route path="chat" element={<ChatPage />} />
           <Route path="apps" element={<AppsPage />} />
-          <Route path="apps/:appId" element={<AppsPage />} />
+          <Route path="apps/:appId" element={<AppRunPage />} />
+          <Route
+            path="apps/:appId/edit"
+            element={
+              <RoleGuard roles={['admin', 'manager']}>
+                <AppEditorPage />
+              </RoleGuard>
+            }
+          />
           <Route
             path="knowledge-bases"
             element={
