@@ -304,6 +304,7 @@ class AgentRun:
         state["messages"].append({"role": "assistant", "content": text, "toolCalls": calls})
         names = [self.bindings[item["name"]].name if item["name"] in self.bindings else item["name"] for item in calls]
         yield self.steps.finish(step_id, f"调用：{'、'.join(names)}" if names else "生成回答")
+        return calls
 
     # ---------- 处理一个工具调用 ----------
 
