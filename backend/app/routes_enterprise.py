@@ -19,6 +19,7 @@ from .app_schema import SCENES, validate_draft
 from .app_store import get_app, get_app_row, list_apps
 from .app_versions import diff_configs, get_version, list_versions, publish, rollback, set_eval_summary, unpublish
 from .eval_gate import publish_check
+from .flow_service import ensure_publishable
 from .eval_runner import summary_for_version
 from .eval_store import attach_run_to_version
 from .store_tools import list_tools
@@ -66,6 +67,8 @@ def publish_app(app_id: str, payload: PublishIn, user: User = Depends(require_ro
     app = get_app(app_id)
     assert app is not None
     _check_draft_references(app["draft"])
+    if row["type"] == "chatflow":
+        ensure_publishable(app["draft"])
     # M5：开了「评测不达标则拦截」就先看评测结果。
     check = publish_check(app_id, app["draft"])
     forced = False

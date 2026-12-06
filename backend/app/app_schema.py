@@ -177,6 +177,12 @@ class AgentSection(_Base):
         return result
 
 
+def _empty_flow() -> dict:
+    from .flow_schema import empty_flow
+
+    return empty_flow()
+
+
 class AppDraft(_Base):
     """应用草稿：一个简易应用的全部配置。"""
 
@@ -188,6 +194,16 @@ class AppDraft(_Base):
     experience: ExperienceSection = Field(default_factory=ExperienceSection)
     security: SecuritySection = Field(default_factory=SecuritySection)
     agent: AgentSection = Field(default_factory=AgentSection)
+    # Chat Flow 的流程图（节点、连线、全局变量）；简易应用和 Agent 里是空流程，不会被用到。
+    # 格式由 flow_schema.py 定义；放在这里用延迟导入，避免两个文件互相引用。
+    flow: dict = Field(default_factory=lambda: _empty_flow())
+
+    @field_validator("flow", mode="before")
+    @classmethod
+    def _check_flow(cls, value: object) -> dict:
+        from .flow_schema import normalize_flow
+
+        return normalize_flow(value)
 
     @field_validator("knowledge_base_ids")
     @classmethod
