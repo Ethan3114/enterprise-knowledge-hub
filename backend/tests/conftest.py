@@ -17,7 +17,10 @@ def isolate_data(tmp_path, monkeypatch):
 
 
 @pytest.fixture(autouse=True)
-def role_header_login(monkeypatch):
+def role_header_login(monkeypatch, request):
+    # 测试文件里写 USE_ROLE_SHIM = False 就不做翻译，完全走真实登录（M3 的新测试都是这样）。
+    if getattr(request.module, "USE_ROLE_SHIM", True) is False:
+        return
     original = TestClient.request
     tokens: dict[tuple[int, str], str] = {}
 
