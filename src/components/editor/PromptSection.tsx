@@ -1,4 +1,4 @@
-import { Button, Card, Input, Space, Tag, Typography } from 'antd';
+import { Card, Input, Space, Tag, Typography } from 'antd';
 import { builtinVariables, type AppDraft } from '../../appDomain';
 
 interface SectionProps {
@@ -32,7 +32,7 @@ export default function PromptSection({ draft, onChange }: SectionProps) {
           </Tag>
         ))}
         {!draft.fields.length ? (
-          <Button type="link" size="small" disabled>先在「开始前的表单」里添加字段，就能在这里引用</Button>
+          <Typography.Text type="secondary" className="small-text">在「开始前的表单」里添加字段后，也能在这里引用</Typography.Text>
         ) : null}
       </Space>
     </Card>
