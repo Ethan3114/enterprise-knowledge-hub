@@ -16,6 +16,8 @@ def isolate_data(tmp_path, monkeypatch):
     assert data_dir() == tmp_path
     # 旧测试大量直接用 admin/admin123 登录；「首次必须改密码」默认关掉，专门的测试（test_password_change.py）再打开。
     monkeypatch.setenv("HUB_FORCE_PASSWORD_CHANGE", "0")
+    # 测试里不起「过期扫描」后台线程（测试直接调用 run_expiry.sweep）。
+    monkeypatch.setenv("HUB_SWEEP_SECONDS", "0")
 
 
 @pytest.fixture(autouse=True)

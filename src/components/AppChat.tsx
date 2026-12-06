@@ -166,6 +166,20 @@ export default function AppChat({
               </div>
             );
           }
+          if (message.author) {
+            // 人工客服的回复：用「人工」样式，内容当纯文本显示（人写的，不做 Markdown 排版）。
+            return (
+              <div key={message.id} className="app-msg app-msg-assistant app-msg-human">
+                <span className="app-avatar app-avatar-human"><CustomerServiceOutlined /></span>
+                <div className="app-assistant-column">
+                  <Typography.Text type="secondary" className="small-text">人工客服 · {message.author}</Typography.Text>
+                  <div className="app-bubble app-bubble-assistant app-bubble-human">
+                    <AnswerText text={message.content} live={false} format="plain" />
+                  </div>
+                </div>
+              </div>
+            );
+          }
           return (
             <div key={message.id} className="app-msg app-msg-assistant">
               <span className="app-avatar"><RobotOutlined /></span>

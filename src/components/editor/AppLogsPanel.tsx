@@ -1,8 +1,10 @@
 import { useEffect, useState } from 'react';
 import { DislikeFilled, LikeFilled } from '@ant-design/icons';
+import { useSearchParams } from 'react-router-dom';
 import { Alert, App, Button, Descriptions, Drawer, Input, Segmented, Select, Table, Tag, Typography } from 'antd';
 import { ApiError, api } from '../../api';
 import { shortTime } from '../../appDomain';
+import { handoffStatusLabels } from '../../handoffDomain';
 import type { AppLog, AppLogDetail, LogOutcome } from '../../enterprise';
 
 const outcomeColors: Record<string, string> = { ok: 'success', nohit: 'warning', failed: 'error', handoff: 'processing' };
@@ -19,6 +21,9 @@ export default function AppLogsPanel({ appId }: { appId: string }) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
   const [detail, setDetail] = useState<AppLogDetail | null>(null);
+  // 从人工接管台点「查看运行日志」进来时，地址里带着 log=编号，直接打开那一条。
+  const [searchParams] = useSearchParams();
+  const wantedLog = searchParams.get('log');
 
   useEffect(() => {
     let active = true;
@@ -49,6 +54,12 @@ export default function AppLogsPanel({ appId }: { appId: string }) {
       window.clearTimeout(timer);
     };
   }, [appId, filter, channel, range, keyword]);
+
+  useEffect(() => {
+    if (wantedLog) {
+      void api<AppLogDetail>(`/logs/${wantedLog}`).then(setDetail).catch(() => setDetail(null));
+    }
+  }, [wantedLog]);
 
   const openDetail = async (id: string) => {
     try {
@@ -193,6 +204,13 @@ function LogDetail({ detail }: { detail: AppLogDetail }) {
           { key: 'm', label: '模型', children: detail.modelName || '—' },
           { key: 'k', label: '知识库', children: detail.knowledgeBaseNames || '—' },
           { key: 'o', label: '结果', children: outcome ? detail.outcomeLabel : '—' },
+          ...(detail.handoff
+            ? [{
+                key: 'h',
+                label: '转人工进度',
+                children: `${handoffStatusLabels[detail.handoff.status]}${detail.handoff.assigneeName ? ` · ${detail.handoff.assigneeName}` : ''}`,
+              }]
+            : []),
           { key: 't', label: 'Token', children: `${detail.promptTokens} 输入 + ${detail.completionTokens} 输出` },
           { key: 'd', label: '耗时', children: `${detail.durationMs} 毫秒` },
           { key: 'i', label: 'Trace 编号', children: <Typography.Text copyable>{detail.traceId}</Typography.Text> },

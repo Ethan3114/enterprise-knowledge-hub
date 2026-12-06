@@ -110,8 +110,18 @@ def get_log(log_id: str) -> dict | None:
         trace = json.loads(row["trace"]) if row["trace"] else None
     except json.JSONDecodeError:
         trace = None
+    handoff = None
+    if row["message_id"]:
+        with transaction() as connection:
+            found = connection.execute(
+                "SELECT id, status, assignee_name FROM handoffs WHERE message_id = ? ORDER BY created_at DESC LIMIT 1",
+                (row["message_id"],),
+            ).fetchone()
+        if found:
+            handoff = {"id": found["id"], "status": found["status"], "assigneeName": found["assignee_name"]}
     return {
         **_row_out(row),
+        "handoff": handoff,
         "kind": row["kind"],
         "conversationId": row["conversation_id"],
         "knowledgeBaseNames": row["knowledge_base_names"],

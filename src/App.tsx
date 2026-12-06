@@ -15,6 +15,7 @@ const AppRunPage = lazy(() => import('./pages/AppRunPage'));
 const AppsPage = lazy(() => import('./pages/AppsPage'));
 const ChatPage = lazy(() => import('./pages/ChatPage'));
 const DashboardPage = lazy(() => import('./pages/DashboardPage'));
+const HandoffPage = lazy(() => import('./pages/HandoffPage'));
 const InsightsPage = lazy(() => import('./pages/InsightsPage'));
 const SharePage = lazy(() => import('./pages/SharePage'));
 const KnowledgeBaseDetailPage = lazy(() => import('./pages/KnowledgeBaseDetailPage'));
@@ -45,6 +46,12 @@ function RequireLogin() {
 function RoleGuard({ roles, children }: { roles: Role[]; children: ReactNode }) {
   const { data } = useAppState();
   return data.role && roles.includes(data.role) ? children : <NoAccessPage />;
+}
+
+/** 人工接管台：只有人工客服和管理员能进。 */
+function StaffGuard({ children }: { children: ReactNode }) {
+  const { data } = useAppState();
+  return data.user?.handoffStaff ? children : <NoAccessPage />;
 }
 
 function HomeRedirect() {
@@ -81,6 +88,14 @@ export default function App() {
               <RoleGuard roles={pageRoles.insights}>
                 <InsightsPage />
               </RoleGuard>
+            }
+          />
+          <Route
+            path="handoffs"
+            element={
+              <StaffGuard>
+                <HandoffPage />
+              </StaffGuard>
             }
           />
           <Route path="workbench" element={<WorkbenchPage />} />

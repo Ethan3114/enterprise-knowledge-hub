@@ -10,6 +10,7 @@ from .schema_enterprise import ENTERPRISE_SCHEMA
 from .schema_eval import EVAL_SCHEMA
 from .schema_flow import FLOW_SCHEMA
 from .schema_guest import GUEST_SCHEMA
+from .schema_handoff import HANDOFF_SCHEMA
 from .schema_tools import TOOLS_SCHEMA
 
 _LOCK = threading.RLock()
@@ -227,6 +228,7 @@ def init_db() -> None:
         connection.executescript(EVAL_SCHEMA)
         connection.executescript(FLOW_SCHEMA)
         connection.executescript(GUEST_SCHEMA)
+        connection.executescript(HANDOFF_SCHEMA)
         connection.execute(
             "INSERT OR IGNORE INTO vision_settings(id, model_config_id, saved_at) VALUES (1, NULL, NULL)"
         )

@@ -40,6 +40,7 @@ def user_out(row) -> dict:
         "deptName": row["dept_name"] if "dept_name" in row.keys() and row["dept_name"] else "",
         "status": row["status"],
         "mustChangePassword": bool(row["must_change_password"]),
+        "handoffStaff": bool(row["handoff_staff"]),
         "lastActiveAt": row["last_active_at"],
         "createdAt": row["created_at"],
     }
@@ -205,7 +206,8 @@ def _check_user_fields(connection, role: str | None, dept_id: str | None) -> Non
 
 
 def create_user(
-    account: str, name: str, password: str, role: str, dept_id: str | None, must_change: bool = False
+    account: str, name: str, password: str, role: str, dept_id: str | None, must_change: bool = False,
+    handoff_staff: bool = False,
 ) -> dict:
     check_password_rule(password)
     user_id = new_id()
@@ -214,10 +216,11 @@ def create_user(
             _check_user_fields(connection, role, dept_id)
             connection.execute(
                 """
-                INSERT INTO users(id, account, name, password_hash, dept_id, role, status, created_at, must_change_password)
-                VALUES (?, ?, ?, ?, ?, ?, 'active', ?, ?)
+                INSERT INTO users(id, account, name, password_hash, dept_id, role, status, created_at, must_change_password, handoff_staff)
+                VALUES (?, ?, ?, ?, ?, ?, 'active', ?, ?, ?)
                 """,
-                (user_id, account, name, hash_password(password), dept_id or None, role, now(), 1 if must_change else 0),
+                (user_id, account, name, hash_password(password), dept_id or None, role, now(), 1 if must_change else 0,
+                 1 if handoff_staff else 0),
             )
     except sqlite3.IntegrityError as error:
         raise AppError("这个账号已经存在", 409) from error
@@ -240,6 +243,7 @@ def update_user(user_id: str, changes: dict) -> dict:
             "status": changes.get("status", row["status"]),
             "password_hash": row["password_hash"],
             "must_change": row["must_change_password"],
+            "handoff_staff": (1 if changes["handoffStaff"] else 0) if "handoffStaff" in changes else row["handoff_staff"],
         }
         if "password" in changes:
             check_password_rule(changes["password"])
@@ -261,12 +265,12 @@ def update_user(user_id: str, changes: dict) -> dict:
         connection.execute(
             """
             UPDATE users SET name = ?, role = ?, dept_id = ?, status = ?, password_hash = ?,
-                             must_change_password = ?, failed_attempts = 0, locked_until = NULL
+                             must_change_password = ?, handoff_staff = ?, failed_attempts = 0, locked_until = NULL
             WHERE id = ?
             """,
             (
                 values["name"], values["role"], values["dept_id"], values["status"], values["password_hash"],
-                values["must_change"], user_id,
+                values["must_change"], values["handoff_staff"], user_id,
             ),
         )
     updated = get_user(user_id)

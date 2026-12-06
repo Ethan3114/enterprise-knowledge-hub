@@ -3,7 +3,7 @@ import type { PendingConfirm, ProcessStep, RetrievalHit } from './domain';
 
 /** 后端流式接口（SSE）发来的一个事件。不同 type 带不同字段。 */
 export interface StreamEvent {
-  type: 'route' | 'citations' | 'token' | 'step' | 'done' | 'error' | 'confirm_required' | 'input_required' | 'handoff' | 'paused' | 'resumed' | 'preview';
+  type: 'route' | 'citations' | 'token' | 'step' | 'done' | 'error' | 'confirm_required' | 'input_required' | 'handoff' | 'paused' | 'resumed' | 'preview' | 'human_wait';
   /** token：新增的一小段文字 */
   text?: string;
   /** citations：引用的资料 */

@@ -107,6 +107,8 @@ def list_handoffs(app_id: str, limit: int = 100) -> list[dict]:
             "reason": row["reason"],
             "summary": row["summary"],
             "status": row["status"],
+            "assigneeName": row["assignee_name"],
+            "closedAt": row["closed_at"],
             "createdAt": row["created_at"],
         }
         for row in rows

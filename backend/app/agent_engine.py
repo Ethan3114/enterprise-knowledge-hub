@@ -25,7 +25,7 @@ from dataclasses import dataclass
 
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage
 
-from . import access, agent_store, clients, guardrails
+from . import access, agent_store, clients, guardrails, run_expiry
 from .app_engine import (
     FORBIDDEN_ANSWER,
     TurnOutput,
@@ -569,6 +569,8 @@ def resume_agent_run(run_id: str, approve: bool, user) -> Iterator[dict]:
     stored = agent_store.get_run(run_id)
     if stored is None or stored["user_id"] != user.id:
         raise AppError("这次操作不存在", 404)
+    if run_expiry.is_expired(stored):
+        raise AppError("这次操作等得太久，已经自动过期了，请重新发起", 409)
     if stored["status"] != "waiting":
         raise AppError("这次操作已经处理过了", 409)
     app = _load_app(stored["app_id"], user)

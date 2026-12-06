@@ -18,6 +18,8 @@ from . import access, audit
 from .auth import User, current_user, require_role
 from .dialogue import hit_out, iter_chat, retrieve_knowledge_bases
 from .app_engine import iter_app_conversation_turn
+from .handoff_flow import iter_human_turn
+from .handoff_store import latest_for_conversation, open_for_conversation, queue_position
 from .app_store import reset_apps, strip_knowledge_base
 from .store_tools import reset_tools
 from .errors import AppError
@@ -660,7 +662,12 @@ def create_conversation(user: User = Depends(current_user)) -> dict:
 
 @router.get("/conversations/{conversation_id}")
 def read_conversation(conversation_id: str, user: User = Depends(current_user)) -> dict:
-    return _own_conversation(conversation_id, user)
+    conversation = _own_conversation(conversation_id, user)
+    # 转人工的处理进度：对话页据此显示「排队中 / 某某正在处理 / 已结案」，并决定要不要定时刷新。
+    handoff = latest_for_conversation(conversation_id)
+    if handoff:
+        handoff["position"] = queue_position(handoff["id"])
+    return {**conversation, "handoff": handoff}
 
 
 @router.post("/conversations/{conversation_id}/messages")
@@ -673,7 +680,11 @@ def create_message(
 
     def generate():
         try:
-            if conversation.get("appId"):
+            open_handoff = open_for_conversation(conversation_id) if conversation.get("appId") else None
+            if open_handoff:
+                # 已经转给人工、还没结案：这条消息留给人工看，不再让 AI 回答。
+                events = iter_human_turn(conversation_id, open_handoff, payload.content, payload.fields)
+            elif conversation.get("appId"):
                 # 应用下的对话：按应用配置回答
                 events = iter_app_conversation_turn(
                     conversation_id,
