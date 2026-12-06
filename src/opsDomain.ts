@@ -162,6 +162,15 @@ export interface RecentIssue {
 
 // ---------- 对外访问 ----------
 
+export type WriteToolsPolicy = 'off' | 'confirm';
+
+export const writeToolsOptions: { value: WriteToolsPolicy; label: string }[] = [
+  { value: 'off', label: '关闭（推荐）' },
+  { value: 'confirm', label: '需访客确认' },
+];
+
+export const writeToolsLabels: Record<WriteToolsPolicy, string> = { off: '关闭', confirm: '需访客确认' };
+
 export interface ShareLink {
   id: string;
   appId: string;
@@ -170,6 +179,8 @@ export interface ShareLink {
   maxUses: number | null;
   uses: number;
   views: number;
+  /** 匿名访问时会改数据的工具：off 关闭 / confirm 每次需访客确认（只对 Agent、Chat Flow 有意义） */
+  writeTools: WriteToolsPolicy;
   status: 'active' | 'expired' | 'used_up' | 'revoked';
   lastUsedAt: string | null;
   createdByName: string;
@@ -192,6 +203,7 @@ export interface ApiKey {
   dailyTokenQuota: number | null;
   usedToday: number;
   rateLimitPerMin: number;
+  writeTools: WriteToolsPolicy;
   lastUsedAt: string | null;
   revoked: boolean;
   createdByName: string;
