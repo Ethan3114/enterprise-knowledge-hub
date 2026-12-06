@@ -408,7 +408,7 @@ def reset_tools() -> None:
     from .demo_data import reset_demo_data
 
     with transaction() as connection:
-        for table in ("agent_runs", "flow_runs", "handoffs", "chat_uploads", "tool_calls", "secrets"):
+        for table in ("agent_runs", "flow_runs", "guest_runs", "handoffs", "chat_uploads", "tool_calls", "secrets"):
             connection.execute(f"DELETE FROM {table}")
         connection.execute("DELETE FROM tools WHERE builtin = 0")
         connection.execute("UPDATE tools SET enabled = 1")

@@ -43,6 +43,9 @@ export interface StreamEvent {
   options?: { id: string; label: string }[];
   allowNote?: boolean;
   round?: number;
+  /** paused（分享链接）：续答凭证，只有第一次暂停才有明文；expiresAt 是它的过期时间 */
+  resumeToken?: string | null;
+  expiresAt?: string;
 }
 
 export function pendingFromEvent(event: StreamEvent): PendingConfirm {

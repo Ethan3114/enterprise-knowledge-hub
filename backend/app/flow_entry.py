@@ -161,16 +161,33 @@ def iter_flow_stateless(app: dict, config: dict, version: int, *, question: str,
     yield from _drive(run, run.events(), plan, resumed=False)
 
 
+# ---------- 匿名访问（分享链接 / 对外 API）：没有对话，进度存 flow_runs，续答凭证由 guest_run 管 ----------
+
+
+def iter_flow_guest(app: dict, config: dict, version: int, *, question: str, fields: dict, history: list[dict], user,
+                    channel: str, write_tools: str) -> Iterator[dict]:
+    plan = prepare(app, config, question=question, fields=fields, upload_ids=[], user=user, version=version,
+                   channel=channel)
+    state = new_state(config["flow"], plan, _history(history), channel)
+    state.update(channel=channel, logPrefix="", turns=1, guest={"writeTools": write_tools})
+    run_id = flow_store.create_run(app_id=app["id"], app_version=version, user_id=user.id, mode=channel,
+                                   question=plan.request_text, state=state)
+    run = FlowRun(plan, state, run_id)
+    yield _route(plan, run_id)
+    yield from _drive(run, run.events(), plan, resumed=False)
+
+
 # ---------- 用户答复后继续 ----------
 
 
-def resume_flow_run(run_id: str, payload: dict, user) -> Iterator[dict]:
+def resume_flow_run(run_id: str, payload: dict, user, app: dict | None = None) -> Iterator[dict]:
+    """app 只有匿名续答时才传（访问者没有「使用应用」的登录权限，应用由调用方按分享链接 / 密钥确定）。"""
     stored = flow_store.get_run(run_id)
     if stored is None or stored["user_id"] != user.id:
         raise AppError("这次运行不存在", 404)
     if stored["status"] != "waiting":
         raise AppError("这次运行已经处理过了", 409)
-    app = _load_app(stored["app_id"], user)
+    app = app or _load_app(stored["app_id"], user)
     state = stored["state"]
     state["answer"] = normalize_answer(state["pending"], payload)
     plan = TurnPlan(

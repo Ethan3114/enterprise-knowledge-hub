@@ -6,8 +6,10 @@
 免登录（凭链接码）：
   GET /api/share/{token}          链接对应的应用信息（名字、开场白、表单、推荐问题）
   POST /api/share/{token}/ask     提问（流式）
+  POST /api/share/{token}/resume  Chat Flow / Agent 停下来等答复后，凭「续答凭证」继续（B1）
 对外 API（凭密钥，不走登录）：
   POST /v1/chat/completions       OpenAI 兼容，支持 stream
+  POST /v1/runs/{run_id}/resume   Chat Flow / Agent 停下来后，凭 resume_token 继续（B1，见 external_pause.py）
   GET  /v1/models                 这个密钥能用的「模型」（其实就是它绑定的那个应用）
 
 安全：密钥/链接码只存哈希；认证失败、每个密钥每分钟调用数、每天 token 额度、分享链接每个访客每分钟提问数都有限制；
@@ -28,7 +30,9 @@ from pydantic.alias_generators import to_camel
 from . import access, audit, external_store, rate_limit
 from .auth import User, require_role
 from .errors import AppError, redact
-from .external_run import guest_user, iter_external, runnable_app
+from .external_pause import action_from_events, fallback_text
+from .external_run import guest_user, runnable_app
+from .guest_run import iter_guest_run, normalize_policy, resume_guest_run
 from .routes_apps import _editable_row, _sse
 
 router = APIRouter(prefix="/api")
@@ -59,6 +63,14 @@ class LinkIn(CamelModel):
     # 有效天数，不填 = 永久有效；使用次数上限，不填 = 不限。
     expires_in_days: int | None = 7
     max_uses: int | None = None
+    # 匿名访问时「会改数据的工具」怎么处理（只对 Agent / Chat Flow 有意义）：off 关闭 / confirm 每次都要访客确认。
+    write_tools: str = "off"
+
+
+def _checked_policy(value: str) -> str:
+    if value not in ("off", "confirm"):
+        raise AppError("匿名写操作策略只能是 off（关闭）或 confirm（需访客确认）")
+    return normalize_policy(value)
 
 
 @router.get("/apps/{app_id}/share-links")
@@ -70,12 +82,10 @@ def read_links(app_id: str, user: User = Depends(require_role(*EDITORS))) -> dic
 @router.post("/apps/{app_id}/share-links")
 def create_link(app_id: str, payload: LinkIn, user: User = Depends(require_role(*EDITORS))) -> dict:
     row = _editable_row(app_id, user)
-    if row["type"] == "agent":
-        raise AppError("Agent 应用暂不支持分享链接")
-    if row["type"] == "chatflow":
-        raise AppError("Chat Flow 应用暂不支持分享链接：流程可能停下来等人填写或确认，免登录的链接没法保证有人答复")
-    link = external_store.create_link(app_id, payload.name, payload.expires_in_days, payload.max_uses, user)
-    audit.record(user, "创建分享链接", "app", app_id, row["name"], f"备注：{link['name'] or '无'}，有效期 {payload.expires_in_days or '永久'} 天")
+    policy = _checked_policy(payload.write_tools)
+    link = external_store.create_link(app_id, payload.name, payload.expires_in_days, payload.max_uses, user, write_tools=policy)
+    audit.record(user, "创建分享链接", "app", app_id, row["name"],
+                 f"备注：{link['name'] or '无'}，有效期 {payload.expires_in_days or '永久'} 天，匿名写操作：{policy}")
     return link
 
 
@@ -95,6 +105,7 @@ class KeyIn(CamelModel):
     name: str
     daily_token_quota: int | None = None
     rate_limit_per_min: int = external_store.DEFAULT_RATE_PER_MIN
+    write_tools: str = "off"
 
 
 class KeyPatchIn(CamelModel):
@@ -112,14 +123,11 @@ def read_keys(app_id: str, user: User = Depends(require_role(*EDITORS))) -> dict
 def create_key(app_id: str, payload: KeyIn, user: User = Depends(require_role(*EDITORS))) -> dict:
     """创建密钥。明文密钥只在这个响应里出现一次，之后任何接口都查不到。"""
     row = _editable_row(app_id, user)
-    if row["type"] == "agent":
-        raise AppError("Agent 应用暂不支持对外 API")
-    if row["type"] == "chatflow":
-        raise AppError("Chat Flow 应用暂不支持对外 API：流程可能停下来等人填写或确认，接口调用没法保证有人答复")
+    policy = _checked_policy(payload.write_tools)
     key, plaintext = external_store.create_api_key(
-        app_id, payload.name, payload.daily_token_quota, payload.rate_limit_per_min, user
+        app_id, payload.name, payload.daily_token_quota, payload.rate_limit_per_min, user, write_tools=policy
     )
-    audit.record(user, "创建 API 密钥", "app", app_id, row["name"], f"名称：{key['name']}（{key['masked']}）")
+    audit.record(user, "创建 API 密钥", "app", app_id, row["name"], f"名称：{key['name']}（{key['masked']}），匿名写操作：{policy}")
     return {"key": key, "secret": plaintext}
 
 
@@ -149,8 +157,9 @@ def revoke_key(app_id: str, key_id: str, user: User = Depends(require_role(*EDIT
 SHARE_BAD = "share-bad:"
 
 
-def _usable_link(token: str, request: Request):
-    """凭链接码找到可用的链接。猜链接码太频繁会被限流；失效的链接给出具体原因。"""
+def _usable_link(token: str, request: Request, *, resuming: bool = False):
+    """凭链接码找到可用的链接。猜链接码太频繁会被限流；失效的链接给出具体原因。
+    resuming：续答一次已经开始的运行不再占用次数，所以「次数已用完」的链接也允许续答（撤销、过期仍然拒绝）。"""
     ip = client_ip(request)
     if rate_limit.peek(SHARE_BAD + ip, _env_int("HUB_SHARE_BAD_PER_MIN", 20)):
         raise AppError("尝试太频繁，请稍后再试", 429)
@@ -160,7 +169,7 @@ def _usable_link(token: str, request: Request):
         raise AppError("链接无效或已失效", 404)
     status = external_store.link_status(link)
     messages = {"revoked": "这个链接已被撤销", "expired": "这个链接已过期", "used_up": "这个链接的使用次数已用完"}
-    if status != "active":
+    if status != "active" and not (resuming and status == "used_up"):
         raise AppError(messages[status], 410)
     return link
 
@@ -210,11 +219,42 @@ def ask_share(token: str, payload: ShareAskIn, request: Request) -> StreamingRes
         raise AppError("这个链接的使用次数已用完", 410)
     guest = guest_user("share", link["id"], "分享链接访客")
     return _sse(
-        iter_external(
+        iter_guest_run(
             app, config, version, question=payload.question, fields=payload.fields, history=payload.history,
-            guest=guest, channel="share",
+            guest=guest, channel="share", source_id=link["id"], write_tools=link["write_tools"],
         )
     )
+
+
+class ShareResumeIn(CamelModel):
+    run_id: str
+    resume_token: str
+    approve: bool | None = None
+    answer: dict | None = None
+    choice: str | None = None
+    note: str = ""
+
+
+@router.post("/share/{token}/resume")
+def resume_share(token: str, payload: ShareResumeIn, request: Request) -> StreamingResponse:
+    """访客答复了表单 / 选择 / 确认卡片：凭续答凭证继续自己的那次运行。不占用链接的使用次数，但有独立的限流。"""
+    link = _usable_link(token, request, resuming=True)
+    allowed, wait = rate_limit.hit(
+        f"share-resume:{link['id']}:{client_ip(request)}", _env_int("HUB_SHARE_RESUME_PER_MIN", 30)
+    )
+    if not allowed:
+        raise AppError(f"操作太频繁，请 {wait} 秒后再试", 429)
+    try:
+        app, _config, _version = runnable_app(link["app_id"])
+    except AppError as error:
+        raise AppError("这个应用已下线", 410) from error
+    guest = guest_user("share", link["id"], "分享链接访客")
+    events = resume_guest_run(
+        app, run_id=payload.run_id, token=payload.resume_token,
+        payload={"approve": payload.approve, "answer": payload.answer, "choice": payload.choice, "note": payload.note},
+        guest=guest, channel="share", source_id=link["id"],
+    )
+    return _sse(events)
 
 
 # ---------- 对外 API：OpenAI 兼容 ----------
@@ -301,31 +341,72 @@ def chat_completions(request: Request, payload: dict = Body(...)):
         question, history, fields, stream, include_usage = parse_chat_body(payload)
         app, config, version = runnable_app(key["app_id"])
         guest = guest_user("api", key["id"], f"API：{key['name']}")
-        events = iter_external(
-            app, config, version, question=question, fields=fields, history=history, guest=guest, channel="api"
+        events = iter_guest_run(
+            app, config, version, question=question, fields=fields, history=history, guest=guest, channel="api",
+            source_id=key["id"], write_tools=key["write_tools"],
         )
         first = next(events, None)  # 先启动一步：开始回答前的错误（比如缺少必填项）能返回正确的状态码
     except AppError as error:
         return openai_error(error.status_code, error.message, "invalid_request")
+    return _respond(key, _prepend(first, events), app["name"], stream, include_usage)
+
+
+class RunResumeIn(BaseModel):
+    resume_token: str = ""
+    approve: bool | None = None
+    answer: dict | None = None
+    choice: str | None = None
+    note: str = ""
+    stream: bool = False
+
+
+@v1.post("/runs/{run_id}/resume")
+def resume_run(run_id: str, request: Request, payload: RunResumeIn):
+    """流程 / Agent 停下来后继续。必须同时有 API 密钥（Authorization）和这次运行的 resume_token。"""
+    key = authenticate(request)
+    if isinstance(key, JSONResponse):
+        return key
+    limited = check_limits(key)
+    if limited is not None:
+        return limited
+    try:
+        app, _config, _version = runnable_app(key["app_id"])
+        guest = guest_user("api", key["id"], f"API：{key['name']}")
+        events = resume_guest_run(
+            app, run_id=run_id, token=payload.resume_token,
+            payload={"approve": payload.approve, "answer": payload.answer, "choice": payload.choice, "note": payload.note},
+            guest=guest, channel="api", source_id=key["id"],
+        )
+    except AppError as error:
+        return openai_error(error.status_code, error.message, "invalid_request")
+    return _respond(key, events, app["name"], payload.stream, False)
+
+
+def _prepend(first: dict | None, events: Iterator[dict]) -> Iterator[dict]:
+    if first is not None:
+        yield first
+    yield from events
+
+
+def _respond(key, events: Iterator[dict], model_name: str, stream: bool, include_usage: bool):
     completion_id, created = f"chatcmpl-{uuid.uuid4().hex[:24]}", int(time.time())
-    model_name = app["name"]
-
-    def all_events() -> Iterator[dict]:
-        if first is not None:
-            yield first
-        yield from events
-
     if not stream:
-        return _complete(key, all_events(), completion_id, created, model_name)
+        return _complete(key, events, completion_id, created, model_name)
 
     def generate() -> Iterator[str]:
         usage = {"prompt_tokens": 0, "completion_tokens": 0}
         failed = False
+        pending: dict | None = None
+        paused: dict | None = None
         try:
             yield _chunk(completion_id, created, model_name, {"role": "assistant", "content": ""}, None)
-            for event in all_events():
+            for event in events:
                 if event["type"] == "token":
                     yield _chunk(completion_id, created, model_name, {"content": event["text"]}, None)
+                elif event["type"] in ("input_required", "confirm_required"):
+                    pending = event
+                elif event["type"] == "paused":
+                    paused = event
                 elif event["type"] == "done":
                     usage = {"prompt_tokens": event["promptTokens"], "completion_tokens": event["completionTokens"]}
                 elif event["type"] == "error":
@@ -334,6 +415,14 @@ def chat_completions(request: Request, payload: dict = Body(...)):
                     yield f"data: {json.dumps(error, ensure_ascii=False)}\n\n"
             if not failed:
                 yield _chunk(completion_id, created, model_name, {}, "stop")
+                action = action_from_events(pending, paused)
+                if action is not None:
+                    # 停下来等人：finish_reason 之后多发一个没有 choices 的块，客户端据此知道要继续。
+                    extra = {
+                        "id": completion_id, "object": "chat.completion.chunk", "created": created, "model": model_name,
+                        "choices": [], "requires_action": action,
+                    }
+                    yield f"data: {json.dumps(extra, ensure_ascii=False)}\n\n"
                 if include_usage:
                     final = {
                         "id": completion_id, "object": "chat.completion.chunk", "created": created, "model": model_name,
@@ -352,10 +441,16 @@ def _complete(key, events: Iterator[dict], completion_id: str, created: int, mod
     citations: list[dict] = []
     usage = {"prompt_tokens": 0, "completion_tokens": 0}
     error = None
+    pending: dict | None = None
+    paused: dict | None = None
     try:
         for event in events:
             if event["type"] == "token":
                 pieces.append(event["text"])
+            elif event["type"] in ("input_required", "confirm_required"):
+                pending = event
+            elif event["type"] == "paused":
+                paused = event
             elif event["type"] == "citations":
                 citations = [
                     {"documentName": item.get("documentName", ""), "location": item.get("location", "")}
@@ -372,17 +467,22 @@ def _complete(key, events: Iterator[dict], completion_id: str, created: int, mod
     external_store.add_usage(key["id"], sum(usage.values()))
     if error:
         return openai_error(500, error, "answer_failed", "server_error")
-    return {
+    content = "".join(pieces).strip()
+    action = action_from_events(pending, paused)
+    if action is not None and not content:
+        content = fallback_text(action)
+    body = {
         "id": completion_id,
         "object": "chat.completion",
         "created": created,
         "model": model_name,
-        "choices": [
-            {"index": 0, "message": {"role": "assistant", "content": "".join(pieces).strip()}, "finish_reason": "stop"}
-        ],
+        "choices": [{"index": 0, "message": {"role": "assistant", "content": content}, "finish_reason": "stop"}],
         "usage": {**usage, "total_tokens": sum(usage.values())},
         "citations": citations,
     }
+    if action is not None:
+        body["requires_action"] = action
+    return body
 
 
 @v1.get("/models")

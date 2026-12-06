@@ -3,7 +3,7 @@ import { CopyOutlined, LinkOutlined, PlusOutlined } from '@ant-design/icons';
 import { App, Button, Card, Form, Input, InputNumber, Modal, Popconfirm, Select, Space, Table, Tag, Typography } from 'antd';
 import { ApiError, api } from '../../api';
 import { shortTime } from '../../appDomain';
-import { linkStatusLabels, shareUrl, type ShareLink } from '../../opsDomain';
+import { linkStatusLabels, shareUrl, writeToolsLabels, writeToolsOptions, type ShareLink, type WriteToolsPolicy } from '../../opsDomain';
 
 const expiryOptions = [
   { value: 1, label: '1 天' },
@@ -24,12 +24,12 @@ export async function copyText(text: string, modal: ReturnType<typeof App.useApp
 }
 
 /** 分享链接：给没有账号的人一个临时入口，可以设有效期和最多能问几次，随时撤销。 */
-export default function ShareLinksCard({ appId, usable }: { appId: string; usable: boolean }) {
+export default function ShareLinksCard({ appId, usable, canWrite }: { appId: string; usable: boolean; canWrite: boolean }) {
   const { message: messageApi, modal } = App.useApp();
   const [items, setItems] = useState<ShareLink[]>([]);
   const [open, setOpen] = useState(false);
   const [saving, setSaving] = useState(false);
-  const [form] = Form.useForm<{ name: string; expiresInDays: number; maxUses: number | null }>();
+  const [form] = Form.useForm<{ name: string; expiresInDays: number; maxUses: number | null; writeTools: WriteToolsPolicy }>();
 
   const load = useCallback(async () => {
     setItems((await api<{ items: ShareLink[] }>(`/apps/${appId}/share-links`)).items);
@@ -48,7 +48,7 @@ export default function ShareLinksCard({ appId, usable }: { appId: string; usabl
     try {
       const link = await api<ShareLink>(`/apps/${appId}/share-links`, {
         method: 'POST',
-        body: JSON.stringify({ name: values.name ?? '', expiresInDays: values.expiresInDays || null, maxUses: values.maxUses ?? null }),
+        body: JSON.stringify({ name: values.name ?? '', expiresInDays: values.expiresInDays || null, maxUses: values.maxUses ?? null, writeTools: values.writeTools ?? 'off' }),
       });
       setOpen(false);
       await load();
@@ -100,6 +100,7 @@ export default function ShareLinksCard({ appId, usable }: { appId: string; usabl
           { title: '有效期至', width: 130, render: (_, row) => (row.expiresAt ? shortTime(row.expiresAt) : '永久') },
           { title: '提问次数', width: 110, render: (_, row) => (row.maxUses ? `${row.uses} / ${row.maxUses}` : `${row.uses}`) },
           { title: '打开次数', dataIndex: 'views', width: 90 },
+          ...(canWrite ? [{ title: '匿名写操作', width: 110, render: (_: unknown, row: ShareLink) => writeToolsLabels[row.writeTools] }] : []),
           {
             title: '操作',
             width: 190,
@@ -132,7 +133,7 @@ export default function ShareLinksCard({ appId, usable }: { appId: string; usabl
         destroyOnHidden
         forceRender
       >
-        <Form name="shareLink" form={form} layout="vertical" initialValues={{ expiresInDays: 7 }} preserve={false}>
+        <Form name="shareLink" form={form} layout="vertical" initialValues={{ expiresInDays: 7, writeTools: 'off' }} preserve={false}>
           <Form.Item name="name" label="备注（只有你自己看得到）">
             <Input maxLength={40} placeholder="例如：发给合作方的试用链接" />
           </Form.Item>
@@ -142,6 +143,11 @@ export default function ShareLinksCard({ appId, usable }: { appId: string; usabl
           <Form.Item name="maxUses" label="最多能提问几次（不填就是不限）">
             <InputNumber aria-label="最多提问次数" min={1} max={100000} style={{ width: '100%' }} placeholder="不限" />
           </Form.Item>
+          {canWrite ? (
+            <Form.Item name="writeTools" label="匿名访问时，会修改数据的工具（如创建工单）" extra="拿到链接的人没有登录，来历不明。「关闭」：匿名访问时模型用不到这些工具；「需访客确认」：每次执行前都会弹出确认卡片。">
+              <Select aria-label="匿名写操作" options={writeToolsOptions} />
+            </Form.Item>
+          ) : null}
         </Form>
       </Modal>
     </Card>

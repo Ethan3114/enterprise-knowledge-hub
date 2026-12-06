@@ -94,6 +94,7 @@ CREATE TABLE IF NOT EXISTS share_links (
   views INTEGER NOT NULL DEFAULT 0,
   revoked_at TEXT,
   last_used_at TEXT,
+  write_tools TEXT NOT NULL DEFAULT 'off',
   created_by TEXT,
   created_by_name TEXT NOT NULL DEFAULT '',
   created_at TEXT NOT NULL
@@ -112,6 +113,7 @@ CREATE TABLE IF NOT EXISTS api_keys (
   rate_limit_per_min INTEGER NOT NULL DEFAULT 30,
   revoked_at TEXT,
   last_used_at TEXT,
+  write_tools TEXT NOT NULL DEFAULT 'off',
   created_by TEXT,
   created_by_name TEXT NOT NULL DEFAULT '',
   created_at TEXT NOT NULL

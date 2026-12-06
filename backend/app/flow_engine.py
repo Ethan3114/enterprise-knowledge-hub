@@ -25,7 +25,8 @@ from .errors import AppError, redact
 from .flow_exec_ai import run_classify, run_doc_parse, run_extract, run_knowledge, run_llm
 from .flow_exec_basic import run_branch, run_end, run_handoff, run_reply, run_start, run_text_join
 from .flow_exec_common import ExecContext, NodeResult, clip, speak
-from .flow_exec_tool import load_tool, run_tool_node, tool_args
+from .flow_exec_tool import guest_policy, load_tool, run_tool_node, tool_args
+from .tool_runner import needs_confirm_by_default
 from .flow_validate import _ordered_back_edges
 from .flow_vars import VariablePool
 from .process_steps import StepLog
@@ -246,7 +247,12 @@ class FlowRun:
             return False
         if node["type"] in ("form", "choice"):
             return True
-        return node["type"] == "tool" and node["config"]["confirm"] and not self.ctx.debug
+        if node["type"] != "tool":
+            return False
+        policy = guest_policy(self.ctx)
+        if policy and needs_confirm_by_default(load_tool(node)):
+            return policy == "confirm"
+        return bool(node["config"]["confirm"]) and not self.ctx.debug
 
     def _pending_info(self, node: dict) -> dict:
         config = node["config"]

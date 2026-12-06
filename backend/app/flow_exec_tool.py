@@ -5,9 +5,10 @@ from collections.abc import Iterator
 from .errors import AppError
 from .flow_exec_common import ExecContext, NodeResult, clip
 from .store_tools import tools_by_ids
-from .tool_runner import run_tool
+from .tool_runner import needs_confirm_by_default, run_tool
 
 SKIPPED = "【调试】这个工具需要用户确认，调试和评测时不会真正执行。"
+GUEST_SKIPPED = "匿名访问不能执行会修改数据的操作，这一步已跳过。"
 DENIED = "用户取消了这次操作，没有执行。"
 
 
@@ -25,12 +26,20 @@ def tool_args(ctx: ExecContext, node: dict) -> dict:
     return {key: ctx.pool.render(value) for key, value in node["config"]["args"].items()}
 
 
+def guest_policy(ctx: ExecContext) -> str | None:
+    """匿名访问（分享链接 / 对外 API）时，会改数据的工具怎么处理：off 不执行 / confirm 必须访问者确认。非匿名返回 None。"""
+    guest = ctx.state.get("guest")
+    return guest["writeTools"] if guest else None
+
+
 def run_tool_node(ctx: ExecContext, node: dict, *, approved: bool | None = None) -> Iterator[dict]:
     """approved：None 表示节点没要求确认；True 用户点了确认；False 用户取消。"""
     tool = load_tool(node)
     args = tool_args(ctx, node)
     if approved is False:
         return NodeResult({"结果": DENIED}, detail="用户取消，未执行", output=DENIED)
+    if approved is None and guest_policy(ctx) == "off" and needs_confirm_by_default(tool):
+        return NodeResult({"结果": GUEST_SKIPPED}, detail="匿名访问：未执行", output=GUEST_SKIPPED)
     if node["config"]["confirm"] and approved is None and (ctx.debug or ctx.auto):
         return NodeResult({"结果": SKIPPED}, detail="调试模式：未真正执行", output=SKIPPED)
     user = ctx.user
