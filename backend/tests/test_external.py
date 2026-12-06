@@ -112,11 +112,15 @@ def test_key_management_permissions_and_validation(client, team, app_id):
     assert patched.status_code == 200 and patched.json()["dailyTokenQuota"] == 500 and patched.json()["rateLimitPerMin"] == 5
 
 
-def test_agent_apps_cannot_get_keys_or_links(client, team):
+def test_agent_apps_can_get_keys_and_links_with_write_policy(client, team):
+    """B1 起 Agent 也能创建分享链接和 API 密钥；匿名写操作策略默认关闭，只接受 off / confirm。"""
     response = client.post("/api/apps", headers=team["admin"], json={"name": "客服机器人", "scene": "service", "type": "agent"})
     agent_id = response.json()["id"]
-    assert client.post(f"/api/apps/{agent_id}/api-keys", headers=team["admin"], json={"name": "x"}).status_code == 400
-    assert client.post(f"/api/apps/{agent_id}/share-links", headers=team["admin"], json={}).status_code == 400
+    key = client.post(f"/api/apps/{agent_id}/api-keys", headers=team["admin"], json={"name": "x"})
+    assert key.status_code == 200 and key.json()["key"]["writeTools"] == "off"
+    link = client.post(f"/api/apps/{agent_id}/share-links", headers=team["admin"], json={"writeTools": "confirm"})
+    assert link.status_code == 200 and link.json()["writeTools"] == "confirm"
+    assert client.post(f"/api/apps/{agent_id}/share-links", headers=team["admin"], json={"writeTools": "on"}).status_code == 400
 
 
 # ---------- OpenAI 兼容接口 ----------

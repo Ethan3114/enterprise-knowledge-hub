@@ -300,8 +300,8 @@ def test_graph_diff_rollback_and_moves_are_not_changes(client, team, monkeypatch
     assert [item["id"] for item in live["flow"]["nodes"]] == ["start", "kb", "llm", "reply", "end"]
 
 
-def test_chatflow_stateless_run_and_share_stay_closed(client, team, monkeypatch):
-    """Chat Flow 要在对话里用（可能停下来等人），无状态运行、分享链接、对外 API 不开放。"""
+def test_chatflow_stateless_run_stays_closed(client, team, monkeypatch):
+    """登录用户的无状态运行（/run）仍不开放 Chat Flow；分享链接和对外 API 从 B1 起开放（见 test_guest_run.py）。"""
     world = make_world(client, monkeypatch)
     app = create_flow_app(client, team["dev"])
     draft = client.get(f"/api/apps/{app['id']}/draft", headers=team["dev"]).json()["draft"]
@@ -311,9 +311,9 @@ def test_chatflow_stateless_run_and_share_stay_closed(client, team, monkeypatch)
     run = client.post(f"/api/apps/{app['id']}/run", headers=team["dev"], json={"fields": {}, "question": "你好"})
     assert "请在对话里使用" in run.text
     share = client.post(f"/api/apps/{app['id']}/share-links", headers=team["dev"], json={"name": "x"})
-    assert share.status_code == 400
+    assert share.status_code == 200 and share.json()["writeTools"] == "off"
     key = client.post(f"/api/apps/{app['id']}/api-keys", headers=team["dev"], json={"name": "x"})
-    assert key.status_code == 400
+    assert key.status_code == 200
 
 
 def test_flow_templates_create_chatflow_apps(client, team):

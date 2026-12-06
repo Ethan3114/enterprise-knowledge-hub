@@ -53,15 +53,16 @@ def resume_guest_run(app: dict, *, run_id: str, token: str, payload: dict, guest
     row = guest_store.verify(run_id, token, channel, source_id)
     if row["app_id"] != app["id"]:
         raise AppError("续答凭证无效", 403)
-    if row["kind"] == "flow":
-        events = resume_flow_run(run_id, payload, guest, app=app)
-    else:
-        approve = payload.get("approve")
-        if not isinstance(approve, bool):
-            raise AppError("请告诉我是确认还是取消（approve 为 true 或 false）")
-        events = resume_agent_guest(row, approve, guest, app)
-    # 先跑一步：答复不合格（必填没填、选项不存在）在这里就会抛错，此时运行还停在原处，凭证保持有效。
+    # 校验之后任何一步失败（答复不合格：必填没填、选项不存在、缺 approve），运行都还停在原处，
+    # 要把凭证恢复成可用，访客改了再交。
     try:
+        if row["kind"] == "flow":
+            events = resume_flow_run(run_id, payload, guest, app=app)
+        else:
+            approve = payload.get("approve")
+            if not isinstance(approve, bool):
+                raise AppError("请告诉我是确认还是取消（approve 为 true 或 false）")
+            events = resume_agent_guest(row, approve, guest, app)
         first = next(events)
     except AppError:
         guest_store.reopen(run_id)
