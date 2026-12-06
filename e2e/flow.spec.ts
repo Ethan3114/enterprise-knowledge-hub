@@ -74,12 +74,14 @@ test('Chat Flow：新建、搭流程、连线、变量、校验、撤销重做',
   await expect(page.getByTestId('flow-status')).toContainText('流程没有问题');
 
   // 从节点库拖一个「文本拼接」到画布空白处：孤立节点会被指出来
-  await page.getByTestId('library-text_join').dragTo(page.locator('.flow-canvas'), { targetPosition: { x: 420, y: 420 } });
+  await page.getByTestId('library-text_join').dragTo(page.locator('.flow-canvas'), { targetPosition: { x: 330, y: 110 } });
   await expect(page.getByTestId('flow-node-text_join')).toBeVisible();
   await page.getByTestId('flow-status').click();
   await expect(page.getByTestId('flow-issue').filter({ hasText: '是孤立的' })).toBeVisible();
 
   // 把它接进流程：AI 对话 → 文本拼接 → 指定回复
+  await page.getByRole('button', { name: '适应画面' }).click();
+  await page.waitForTimeout(500);
   await connect(page, '[data-testid="flow-node-llm"]', '[data-testid="flow-node-text_join"]');
   await expect(page.locator('.react-flow__edge')).toHaveCount(5);
   await connect(page, '[data-testid="flow-node-text_join"]', '[data-testid="flow-node-reply"]');

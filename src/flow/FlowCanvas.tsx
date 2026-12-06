@@ -54,7 +54,7 @@ function Editor({ appId, draft, onChange, models, knowledgeBases, tools }: Props
   const draftRef = useRef(draft);
   flowRef.current = flow;
   draftRef.current = draft;
-  const { screenToFlowPosition, fitView } = useReactFlow();
+  const { screenToFlowPosition, fitView, setViewport, getNodes, getNodesBounds } = useReactFlow();
   const wrapper = useRef<HTMLDivElement>(null);
 
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
@@ -70,11 +70,30 @@ function Editor({ appId, draft, onChange, models, knowledgeBases, tools }: Props
   const lastRecord = useRef<{ key: string; at: number }>({ key: '', at: 0 });
   const checking = useFlowValidation(appId, flow);
 
-  // 打开时让整条流程完整出现在画面里（等节点量好尺寸再适配）。
+  // 打开时的视角：能完整放下就整条显示；流程太长时保持看得清字的缩放（不低于 0.5），从「开始」节点那头看起。
   useEffect(() => {
-    const timer = window.setTimeout(() => void fitView({ padding: 0.12, minZoom: 0.4, maxZoom: 1 }), 250);
-    return () => window.clearTimeout(timer);
-  }, [appId, fitView]);
+    let tries = 0;
+    const timer = window.setInterval(() => {
+      tries += 1;
+      const box = document.querySelector('.flow-canvas')?.getBoundingClientRect();
+      const nodes = getNodes();
+      const measured = nodes.length > 0 && nodes.every((node) => (node.measured?.width ?? 0) > 0);
+      if (!measured && tries < 30) {
+        return;
+      }
+      window.clearInterval(timer);
+      if (!box || !measured) {
+        return;
+      }
+      const bounds = getNodesBounds(nodes);
+      const fit = Math.min((box.width * 0.92) / bounds.width, (box.height * 0.92) / bounds.height);
+      const zoom = Math.min(1, Math.max(0.5, fit));
+      const x = bounds.width * zoom > box.width * 0.92 ? 24 - bounds.x * zoom : (box.width - bounds.width * zoom) / 2 - bounds.x * zoom;
+      const y = (box.height - bounds.height * zoom) / 2 - bounds.y * zoom;
+      void setViewport({ x, y, zoom });
+    }, 100);
+    return () => window.clearInterval(timer);
+  }, [appId]);
 
   /** 提交一次修改。record=true 会进入撤销历史；同一个 coalesce 键在 1 秒内连续修改合并成一步。 */
   const commit = useCallback(
@@ -387,8 +406,6 @@ function Editor({ appId, draft, onChange, models, knowledgeBases, tools }: Props
               snapGrid={[16, 16]}
               minZoom={0.2}
               maxZoom={1.6}
-              fitView
-              fitViewOptions={{ padding: 0.15, maxZoom: 1 }}
               defaultEdgeOptions={{ type: 'default' }}
             >
               <Background variant={BackgroundVariant.Dots} gap={18} size={1.2} color="#d1d1d6" />
