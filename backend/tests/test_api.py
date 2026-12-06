@@ -115,6 +115,7 @@ def test_legacy_doc_is_rejected(client: TestClient):
 
 
 def test_workspace_reset_removes_provider(client: TestClient):
+    # 清空数据是危险操作：只有管理员可以做，并且要带 confirm=true（见 test_apps.py 里的权限测试）。
     client.post(
         "/api/providers",
         headers={"X-Role": "admin"},
@@ -125,7 +126,7 @@ def test_workspace_reset_removes_provider(client: TestClient):
             "apiKey": "sk-test-not-real",
         },
     )
-    cleared = client.delete("/api/workspace", headers={"X-Role": "user"})
+    cleared = client.delete("/api/workspace?confirm=true", headers={"X-Role": "admin"})
     assert cleared.status_code == 200
     listed = client.get("/api/providers", headers={"X-Role": "admin"})
     assert listed.json() == []

@@ -3,7 +3,7 @@
 import asyncio
 import json
 import sqlite3
-from typing import Annotated
+from typing import Annotated, Literal
 from urllib.parse import urlparse
 
 from fastapi import APIRouter, Depends, File, Header, Query, UploadFile
@@ -11,7 +11,8 @@ from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field
 
 from .dialogue import hit_out, iter_chat, retrieve_knowledge_bases
-from .scenarios import get_app, iter_app_run, list_apps
+from .app_engine import iter_app_conversation_turn
+from .app_store import reset_apps, strip_knowledge_base
 from .errors import AppError
 from .pipeline import prepare_build, run_build, save_uploads
 from .store import (
@@ -41,6 +42,8 @@ from .store import (
     summarize_logs,
     update_knowledge_base,
     get_conversation,
+    get_message_row,
+    set_message_feedback,
 )
 from . import clients
 
@@ -126,10 +129,21 @@ class RetrieveIn(BaseModel):
 
 
 class MessageIn(BaseModel):
+    """发消息。普通对话必须选知识库和模型；应用对话可以不选（用应用配置里的），
+    表单型应用还会带上 fields。"""
+
     model_config = ConfigDict(populate_by_name=True)
-    content: str
-    knowledge_base_ids: list[str] = Field(alias="knowledgeBaseIds")
-    model_config_id: str = Field(alias="modelConfigId")
+    content: str = ""
+    knowledge_base_ids: list[str] | None = Field(default=None, alias="knowledgeBaseIds")
+    model_config_id: str | None = Field(default=None, alias="modelConfigId")
+    fields: dict[str, str] = Field(default_factory=dict)
+
+
+class FeedbackIn(BaseModel):
+    """对一条回答的评价：up=👍，down=👎，空字符串=取消评价。"""
+
+    value: Literal["up", "down", ""]
+    reason: str = Field(default="", max_length=200)
 
 
 def _clean_url(value: str) -> str:
@@ -372,6 +386,7 @@ def remove_knowledge_base(knowledge_base_id: str, _role: str = Depends(require_r
     if get_knowledge_base_row(knowledge_base_id) is None:
         raise AppError("知识库不存在", 404)
     delete_knowledge_base(knowledge_base_id)
+    strip_knowledge_base(knowledge_base_id)
     return {"deleted": True}
 
 
@@ -475,48 +490,6 @@ def retrieve(
     return {"items": [hit_out(hit) for hit in hits]}
 
 
-class AppRunIn(BaseModel):
-    model_config = ConfigDict(populate_by_name=True)
-    knowledge_base_ids: list[str] = Field(alias="knowledgeBaseIds")
-    model_config_id: str = Field(alias="modelConfigId")
-    fields: dict[str, str] = Field(default_factory=dict)
-
-
-@router.get("/apps")
-def read_apps(_role: str = Depends(require_role("admin", "manager", "user"))) -> list[dict]:
-    return list_apps()
-
-
-@router.get("/apps/{app_id}")
-def read_app(app_id: str, _role: str = Depends(require_role("admin", "manager", "user"))) -> dict:
-    app = get_app(app_id)
-    if app is None:
-        raise AppError("应用不存在", 404)
-    return app
-
-
-@router.post("/apps/{app_id}/run")
-def run_app(
-    app_id: str,
-    payload: AppRunIn,
-    role: str = Depends(require_role("admin", "manager", "user")),
-) -> StreamingResponse:
-    def generate():
-        try:
-            for event in iter_app_run(
-                app_id,
-                payload.knowledge_base_ids,
-                payload.model_config_id,
-                payload.fields,
-                role,
-            ):
-                yield f"data: {json.dumps(event, ensure_ascii=False)}\n\n"
-        except AppError as error:
-            yield f"data: {json.dumps({'type': 'error', 'message': error.message}, ensure_ascii=False)}\n\n"
-
-    return StreamingResponse(generate(), media_type="text/event-stream", headers={"Cache-Control": "no-cache"})
-
-
 @router.get("/conversations")
 def read_conversations(_role: str = Depends(require_role("admin", "manager", "user"))) -> list[dict]:
     return list_conversations()
@@ -543,18 +516,47 @@ def create_message(
 ) -> StreamingResponse:
     def generate():
         try:
-            for event in iter_chat(
-                conversation_id,
-                payload.content,
-                payload.knowledge_base_ids,
-                payload.model_config_id,
-                role,
-            ):
+            conversation = get_conversation(conversation_id)
+            if conversation is not None and conversation.get("appId"):
+                # 应用下的对话：按应用配置回答
+                events = iter_app_conversation_turn(
+                    conversation_id,
+                    question=payload.content,
+                    fields=payload.fields,
+                    knowledge_base_ids=payload.knowledge_base_ids,
+                    model_config_id=payload.model_config_id,
+                    role=role,
+                )
+            else:
+                # 「在线对话」页的普通对话：知识库和模型由页面手动选择
+                events = iter_chat(
+                    conversation_id,
+                    payload.content,
+                    payload.knowledge_base_ids or [],
+                    payload.model_config_id or "",
+                    role,
+                )
+            for event in events:
                 yield f"data: {json.dumps(event, ensure_ascii=False)}\n\n"
         except AppError as error:
             yield f"data: {json.dumps({'type': 'error', 'message': error.message}, ensure_ascii=False)}\n\n"
 
     return StreamingResponse(generate(), media_type="text/event-stream", headers={"Cache-Control": "no-cache"})
+
+
+@router.post("/messages/{message_id}/feedback")
+def feedback_message(
+    message_id: str,
+    payload: FeedbackIn,
+    _role: str = Depends(require_role("admin", "manager", "user")),
+) -> dict:
+    """给一条回答点 👍/👎（或取消）。只有机器人的回答可以评价。"""
+    row = get_message_row(message_id)
+    if row is None:
+        raise AppError("消息不存在", 404)
+    if row["role"] != "assistant" or row["status"] != "success":
+        raise AppError("只能评价已经完成的回答")
+    return set_message_feedback(message_id, payload.value, payload.reason.strip())
 
 
 @router.get("/logs/summary")
@@ -606,6 +608,14 @@ def read_queries(
 
 
 @router.delete("/workspace")
-def clear_workspace(_role: str = Depends(require_role("admin", "manager", "user"))) -> dict:
+def clear_workspace(
+    confirm: bool = False,
+    _role: str = Depends(require_role("admin")),
+) -> dict:
+    """清空本机所有数据。危险操作：只有管理员能做，并且必须带 ?confirm=true 二次确认。"""
+    if not confirm:
+        raise AppError("这会清空所有数据，请在地址后加上 ?confirm=true 确认")
     reset_workspace()
+    # 应用也一并清空，只把内置的「写文章/写周报」恢复成初始状态。
+    reset_apps()
     return {"cleared": True}
