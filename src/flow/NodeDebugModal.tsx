@@ -95,7 +95,7 @@ export default function NodeDebugModal({ appId, flow, node, onClose }: Props) {
           <div>
             <Tag color={result.ok ? 'success' : 'error'}>{result.ok ? '运行成功' : '运行失败'}</Tag>
             <Typography.Text type="secondary" className="small-text">用时 {(result.durationMs / 1000).toFixed(1)} 秒</Typography.Text>
-            {result.handle ? <Tag color="blue">走出口：{result.handle}</Tag> : null}
+            {result.handle && result.handle !== 'out' ? <Tag color="blue">走出口：{result.handle}</Tag> : null}
           </div>
           {result.error ? <Alert type="error" showIcon title={result.error} /> : null}
           {result.ok && Object.keys(result.outputs).length ? (

@@ -58,7 +58,7 @@ function Editor({ appId, draft, onChange, models, knowledgeBases, tools }: Props
   const draftRef = useRef(draft);
   flowRef.current = flow;
   draftRef.current = draft;
-  const { screenToFlowPosition, fitView, setViewport, getNodes, getNodesBounds } = useReactFlow();
+  const { screenToFlowPosition, fitView, setViewport, setCenter, getViewport, getNodes, getNodesBounds } = useReactFlow();
   const wrapper = useRef<HTMLDivElement>(null);
 
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
@@ -78,6 +78,15 @@ function Editor({ appId, draft, onChange, models, knowledgeBases, tools }: Props
   const syncHistory = () => setHistorySize({ past: pastRef.current.length, future: futureRef.current.length });
   const lastRecord = useRef<{ key: string; at: number }>({ key: '', at: 0 });
   const checking = useFlowValidation(appId, flow);
+
+  // 运行时让画面跟着「正在跑」或「正在等你」的节点走，长流程不用手动拖。
+  const activeNodeId = Object.entries(runStates).find(([, info]) => info.status === 'running' || info.status === 'waiting')?.[0];
+  useEffect(() => {
+    const node = activeNodeId ? flowRef.current.nodes.find((item) => item.id === activeNodeId) : undefined;
+    if (node) {
+      void setCenter(node.position.x + 130, node.position.y + 70, { zoom: Math.max(0.6, getViewport().zoom), duration: 350 });
+    }
+  }, [activeNodeId]);
 
   // 刷新页面后，如果上次调试停在「等你填写」，自动打开调试面板找回现场。
   useEffect(() => {
