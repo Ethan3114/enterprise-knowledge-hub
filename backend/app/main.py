@@ -16,6 +16,7 @@ from .routes_apps import router as apps_router
 from .routes_auth import router as auth_router
 from .routes_enterprise import router as enterprise_router
 from .routes_eval import router as eval_router
+from .routes_insights import router as insights_router
 from .routes_kb import router as kb_router
 from .routes_tools import router as tools_router
 from .demo_data import seed_demo_data
@@ -69,6 +70,7 @@ def create_app() -> FastAPI:
     app.include_router(tools_router)
     app.include_router(agent_router)
     app.include_router(eval_router)
+    app.include_router(insights_router)
     return app
 
 

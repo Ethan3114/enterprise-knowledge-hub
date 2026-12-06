@@ -131,7 +131,7 @@ def app_stats() -> dict[str, dict]:
             """
             SELECT app_id,
                    COUNT(*) AS runs,
-                   COUNT(DISTINCT user_id) AS users,
+                   COUNT(DISTINCT CASE WHEN user_id LIKE 'api:%' OR user_id LIKE 'share:%' THEN NULL ELSE user_id END) AS users,
                    SUM(CASE WHEN feedback = 'up' THEN 1 ELSE 0 END) AS ups,
                    SUM(CASE WHEN feedback = 'down' THEN 1 ELSE 0 END) AS downs
             FROM query_logs
@@ -158,7 +158,8 @@ def month_summary() -> dict:
     with transaction() as connection:
         usage = connection.execute(
             """
-            SELECT COUNT(*) AS runs, COUNT(DISTINCT user_id) AS users
+            SELECT COUNT(*) AS runs,
+                   COUNT(DISTINCT CASE WHEN user_id LIKE 'api:%' OR user_id LIKE 'share:%' THEN NULL ELSE user_id END) AS users
             FROM query_logs
             WHERE kind = 'app' AND channel NOT IN ('debug', 'eval') AND substr(created_at, 1, 19) >= ?
             """,
