@@ -416,3 +416,13 @@ def test_embedding_default_is_rejected(client):
         json={"providerId": provider["id"], "displayName": "向量", "modelId": "e", "capability": "embedding"},
     ).json()
     assert client.post(f"/api/models/{model['id']}/default", headers=ADMIN).status_code == 400
+
+
+def test_kb_reports_apps_that_use_it(client, ready_kb):
+    app = client.post("/api/apps", headers=ADMIN, json={"name": "客服助手", "scene": "office"}).json()
+    draft = client.get(f"/api/apps/{app['id']}/draft", headers=ADMIN).json()["draft"]
+    draft["knowledgeBaseIds"] = [ready_kb]
+    saved = client.put(f"/api/apps/{app['id']}/draft", headers=ADMIN, json=draft)
+    assert saved.status_code == 200, saved.text
+    detail = client.get(f"/api/knowledge-bases/{ready_kb}", headers=MANAGER).json()
+    assert detail["usedByApps"] == [{"id": app["id"], "name": "客服助手"}]
