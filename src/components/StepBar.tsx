@@ -1,6 +1,13 @@
 import { useState } from 'react';
 import { CheckCircleFilled, CloseCircleFilled, DownOutlined, LoadingOutlined, RightOutlined } from '@ant-design/icons';
+import { ToolOutlined } from '@ant-design/icons';
 import type { ProcessStep } from '../domain';
+
+/** 把传给工具的参数写成一行人话，例如 order_no：SO20261001 */
+function describeArgs(args?: Record<string, unknown>) {
+  const entries = Object.entries(args ?? {});
+  return entries.length ? entries.map(([key, value]) => `${key}：${String(value)}`).join('，') : '';
+}
 
 function seconds(ms: number | null) {
   return ms === null ? '' : ` · ${(ms / 1000).toFixed(1)}s`;
@@ -32,7 +39,7 @@ export default function StepBar({ steps }: { steps?: ProcessStep[] }) {
         {steps.map((step, index) => (
           <span key={step.id} className="step-chip">
             {index > 0 ? <span className="step-arrow">→</span> : null}
-            <StepIcon status={step.status} />
+            {step.kind === 'tool' && step.status !== 'running' && step.status !== 'failed' ? <ToolOutlined className="step-icon step-tool" /> : <StepIcon status={step.status} />}
             {step.name}
             {seconds(step.durationMs)}
           </span>
@@ -44,6 +51,8 @@ export default function StepBar({ steps }: { steps?: ProcessStep[] }) {
             <li key={step.id}>
               <strong>{step.name}</strong>
               <span>{step.detail || (step.status === 'running' ? '进行中…' : '完成')}</span>
+              {describeArgs(step.args) ? <span className="step-extra">参数　{describeArgs(step.args)}</span> : null}
+              {step.output ? <span className="step-extra step-output">返回　{step.output}</span> : null}
             </li>
           ))}
         </ul>

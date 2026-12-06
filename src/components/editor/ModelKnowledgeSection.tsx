@@ -60,7 +60,12 @@ export function ModelSection({ draft, onChange, models }: SectionProps & { model
 }
 
 /** 「知识库与检索」卡片：绑定知识库；可以沿用知识库自己的检索设置，也可以为这个应用单独调。 */
-export function KnowledgeSection({ draft, onChange, knowledgeBases }: SectionProps & { knowledgeBases: KnowledgeBase[] }) {
+export function KnowledgeSection({
+  draft,
+  onChange,
+  knowledgeBases,
+  allowHandoff = false,
+}: SectionProps & { knowledgeBases: KnowledgeBase[]; allowHandoff?: boolean }) {
   const retrieval = draft.retrieval;
   const patch = (changes: Partial<typeof retrieval>) => onChange({ ...draft, retrieval: { ...retrieval, ...changes } });
   return (
@@ -121,6 +126,7 @@ export function KnowledgeSection({ draft, onChange, knowledgeBases }: SectionPro
           options={[
             { value: 'refuse', label: '直接回复没找到' },
             { value: 'free', label: '让 AI 自己回答' },
+            ...(allowHandoff ? [{ value: 'handoff', label: '转人工' }] : []),
           ]}
           optionType="button"
         />

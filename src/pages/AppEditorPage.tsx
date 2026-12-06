@@ -6,6 +6,7 @@ import { ApiError, api } from '../api';
 import { appStatusLabels, sceneOptions, shortTime, type AppDetail, type AppDraft } from '../appDomain';
 import AppIcon from '../components/AppIcon';
 import DebugPreview from '../components/editor/DebugPreview';
+import { AgentRunSection, AgentToolsSection } from '../components/editor/AgentSections';
 import { ExperienceSection, SecuritySection } from '../components/editor/ExperienceSecuritySection';
 import FieldsSection from '../components/editor/FieldsSection';
 import { KnowledgeSection, ModelSection } from '../components/editor/ModelKnowledgeSection';
@@ -14,6 +15,7 @@ import AppLogsPanel from '../components/editor/AppLogsPanel';
 import VersionsPanel from '../components/editor/VersionsPanel';
 import VisibilitySection from '../components/editor/VisibilitySection';
 import PageFrame from '../components/PageFrame';
+import type { Tool } from '../toolsDomain';
 import { useAppState } from '../state/AppState';
 
 const iconOptions = [
@@ -27,7 +29,7 @@ const iconOptions = [
 
 const colorOptions = ['#5e5ce6', '#007aff', '#34c759', '#ff9500', '#ff3b30', '#af52de'];
 
-/** 简易应用的编排页：左边改配置，右边实时调试；保存的是「草稿」，点「上线」后使用者才看得到。 */
+/** 简易应用和 Agent 的编排页：左边改配置，右边实时调试；保存的是「草稿」，点「上线」后使用者才看得到。 */
 export default function AppEditorPage() {
   const { appId = '' } = useParams();
   const { data } = useAppState();
@@ -37,6 +39,7 @@ export default function AppEditorPage() {
   const [error, setError] = useState<string | null>(null);
   const [draft, setDraft] = useState<AppDraft | null>(null);
   const [meta, setMeta] = useState({ name: '', description: '', scene: 'office', icon: 'robot', color: '#5e5ce6' });
+  const [tools, setTools] = useState<Tool[]>([]);
   const [saving, setSaving] = useState(false);
   const [publishing, setPublishing] = useState(false);
   const [versionRefresh, setVersionRefresh] = useState(0);
@@ -52,6 +55,9 @@ export default function AppEditorPage() {
         setApp(result);
         setDraft(result.draft);
         setMeta({ name: result.name, description: result.description, scene: result.scene, icon: result.icon, color: result.color });
+        if (result.type === 'agent') {
+          void api<Tool[]>('/tools').then((list) => active && setTools(list)).catch(() => undefined);
+        }
       })
       .catch((reason) => {
         if (active) {
@@ -191,10 +197,16 @@ export default function AppEditorPage() {
     );
   }
 
+  const isAgent = app.type === 'agent';
+
   return (
     <PageFrame
-      title="编排应用"
-      description="左边调配置，右边马上试。试好了点「发布」，使用者才能用到。"
+      title={isAgent ? '编排 Agent' : '编排应用'}
+      description={
+        isAgent
+          ? '给 AI 配好角色、工具和转人工规则，右边马上试。试好了点「发布」，使用者才能用到。'
+          : '左边调配置，右边马上试。试好了点「发布」，使用者才能用到。'
+      }
       actions={
         <>
           <Button icon={<ArrowLeftOutlined />} onClick={goBack}>返回应用</Button>
@@ -270,15 +282,17 @@ export default function AppEditorPage() {
                 </Space>
               </Card>
               <PromptSection draft={draft} onChange={setDraft} />
-              <FieldsSection draft={draft} onChange={setDraft} />
+              {isAgent ? null : <FieldsSection draft={draft} onChange={setDraft} />}
               <ModelSection draft={draft} onChange={setDraft} models={data.models} />
-              <KnowledgeSection draft={draft} onChange={setDraft} knowledgeBases={data.knowledgeBases} />
-              <ExperienceSection draft={draft} onChange={setDraft} />
+              {isAgent ? <AgentToolsSection draft={draft} onChange={setDraft} tools={tools} /> : null}
+              <KnowledgeSection draft={draft} onChange={setDraft} knowledgeBases={data.knowledgeBases} allowHandoff={isAgent} />
+              {isAgent ? <AgentRunSection draft={draft} onChange={setDraft} /> : null}
+              <ExperienceSection draft={draft} onChange={setDraft} isAgent={isAgent} />
               <SecuritySection draft={draft} onChange={setDraft} />
               <VisibilitySection appId={app.id} />
             </div>
             <div className="editor-right">
-              <DebugPreview appId={app.id} draft={draft} />
+              <DebugPreview appId={app.id} draft={draft} isAgent={isAgent} />
             </div>
           </div>
             ),

@@ -12,10 +12,12 @@ interface DebugPreviewProps {
   appId: string;
   /** 编排页里当前的配置（可以是还没保存的），调试时直接用它 */
   draft: AppDraft;
+  /** Agent 应用：不需要知识库也能跑，调试时不会真的执行需确认的工具 */
+  isAgent?: boolean;
 }
 
 /** 编排页右侧的「调试预览」：用当前配置试跑，不会保存对话，也不会影响正式使用的记录。 */
-export default function DebugPreview({ appId, draft }: DebugPreviewProps) {
+export default function DebugPreview({ appId, draft, isAgent = false }: DebugPreviewProps) {
   const { message: messageApi } = App.useApp();
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [streaming, setStreaming] = useState(false);
@@ -25,7 +27,7 @@ export default function DebugPreview({ appId, draft }: DebugPreviewProps) {
 
   const blockedReason = !draft.model.modelConfigId
     ? '请先在左侧「模型」里选择对话模型。'
-    : !draft.knowledgeBaseIds.length && draft.retrieval.noHitPolicy === 'refuse'
+    : !isAgent && !draft.knowledgeBaseIds.length && draft.retrieval.noHitPolicy === 'refuse'
       ? '请先在左侧「知识库与检索」里绑定知识库。'
       : undefined;
 
@@ -82,6 +84,7 @@ export default function DebugPreview({ appId, draft }: DebugPreviewProps) {
         messages={messages}
         streaming={streaming}
         onSend={(question, fields) => void send(question, fields)}
+        // 调试预览里 Agent 不会真的执行需确认的工具，所以没有「确认」环节
         blockedReason={blockedReason}
       />
     </Card>

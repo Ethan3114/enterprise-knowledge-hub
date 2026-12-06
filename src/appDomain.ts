@@ -20,18 +20,38 @@ export interface RetrievalConfig {
   maxContextTokens: number;
   rerank: boolean;
   queryOptimization: boolean;
-  noHitPolicy: 'refuse' | 'free';
+  noHitPolicy: 'refuse' | 'free' | 'handoff';
 }
 
-/** 应用草稿：一个简易应用的全部配置 */
+/** Agent 用的一个工具：confirm 表示每次调用前要用户在对话里确认 */
+export interface AgentToolRef {
+  toolId: string;
+  confirm: boolean;
+}
+
+export interface AgentConfig {
+  tools: AgentToolRef[];
+  handoff: boolean;
+  maxSteps: number;
+  historyTurns: number;
+}
+
+/** 应用草稿：一个应用的全部配置（Agent 多一块 agent 配置） */
 export interface AppDraft {
   prompt: string;
   model: { modelConfigId: string | null; temperature: number; maxTokens: number | null };
   knowledgeBaseIds: string[];
   retrieval: RetrievalConfig;
   fields: FormField[];
-  experience: { opening: string; suggestions: string[]; outputFormat: 'markdown' | 'plain' | 'json' };
-  security: { requireCitation: boolean; forbiddenTopics: string[] };
+  experience: {
+    opening: string;
+    suggestions: string[];
+    outputFormat: 'markdown' | 'plain' | 'json';
+    allowUpload: boolean;
+    handoffMessage: string;
+  };
+  security: { requireCitation: boolean; forbiddenTopics: string[]; sensitiveWords: string[] };
+  agent: AgentConfig;
 }
 
 export type AppStatus = 'draft' | 'published';
@@ -79,6 +99,7 @@ export interface AppTemplate {
   color: string;
   flow: string;
   builtin: boolean;
+  type: AppSummary['type'];
 }
 
 export const sceneOptions = [

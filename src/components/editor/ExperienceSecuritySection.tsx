@@ -20,7 +20,7 @@ function Row({ label, hint, children }: { label: string; hint?: string; children
 }
 
 /** 「对话体验」卡片：开场白、推荐问题、输出格式。 */
-export function ExperienceSection({ draft, onChange }: SectionProps) {
+export function ExperienceSection({ draft, onChange, isAgent = false }: SectionProps & { isAgent?: boolean }) {
   const experience = draft.experience;
   const patch = (changes: Partial<typeof experience>) => onChange({ ...draft, experience: { ...experience, ...changes } });
   return (
@@ -45,6 +45,23 @@ export function ExperienceSection({ draft, onChange }: SectionProps) {
           onChange={(suggestions) => patch({ suggestions })}
         />
       </Row>
+      {isAgent ? (
+        <>
+          <Row label="允许上传文件" hint="使用者可以在对话里附上文件（如订单截图、合同），AI 会读取其中的文字">
+            <Switch checked={experience.allowUpload} aria-label="允许上传文件" onChange={(allowUpload) => patch({ allowUpload })} />
+          </Row>
+          {draft.agent.handoff ? (
+            <Row label="转人工时的提示语" hint="转接成功后，使用者看到的话">
+              <Input
+                value={experience.handoffMessage}
+                maxLength={100}
+                aria-label="转人工提示语"
+                onChange={(event) => patch({ handoffMessage: event.target.value })}
+              />
+            </Row>
+          ) : null}
+        </>
+      ) : null}
       <Row label="输出格式">
         <Radio.Group
           value={experience.outputFormat}
@@ -78,6 +95,16 @@ export function SecuritySection({ draft, onChange }: SectionProps) {
           tokenSeparators={['，']}
           aria-label="禁止回答的话题"
           onChange={(forbiddenTopics) => patch({ forbiddenTopics })}
+        />
+      </Row>
+      <Row label="敏感词" hint="提问里出现会直接拒绝；回答里出现会被打成 ***；输入后回车">
+        <Select
+          mode="tags"
+          value={security.sensitiveWords}
+          open={false}
+          tokenSeparators={['，']}
+          aria-label="敏感词"
+          onChange={(sensitiveWords) => patch({ sensitiveWords })}
         />
       </Row>
     </Card>

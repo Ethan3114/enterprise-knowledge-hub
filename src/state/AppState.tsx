@@ -104,6 +104,13 @@ export function AppStateProvider({ children }: PropsWithChildren) {
       setReady(true);
       return;
     }
+    // 还在用初始密码时，后端只放行改密码；这里不去拉其他数据，等改完密码再刷新。
+    if (user.mustChangePassword) {
+      setData({ ...emptyHubData, role: user.role, user });
+      setBackendOnline(true);
+      setReady(true);
+      return;
+    }
     try {
       const [health, knowledgeBases, providers, models, vision] = await Promise.all([
         api<{ status: string }>('/health'),

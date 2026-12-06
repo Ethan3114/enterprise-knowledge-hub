@@ -11,6 +11,7 @@ import PageFrame from '../components/PageFrame';
 import { canEditApps } from '../enterprise';
 import type { ChatMessage, Conversation } from '../domain';
 import { readEvents } from '../sse';
+import { uploadChatFile } from '../uploads';
 import { useAppState } from '../state/AppState';
 
 /** 应用使用页：左边是这个应用下的历史对话，中间是对话（或表单 + 结果）。 */
@@ -95,7 +96,7 @@ export default function AppRunPage() {
     setMessages([]);
   };
 
-  const send = async (question: string, fields: Record<string, string>) => {
+  const send = async (question: string, fields: Record<string, string>, uploadIds: string[] = []) => {
     if (!app || streaming) {
       return;
     }
@@ -113,6 +114,7 @@ export default function AppRunPage() {
         fields,
         knowledgeBaseIds,
         modelConfigId: modelId,
+        uploadIds,
       });
       await readEvents(body, (event) => {
         setMessages((current) => applyStreamEvent(current, event));
@@ -124,6 +126,31 @@ export default function AppRunPage() {
       await loadConversations();
     } catch (error) {
       messageApi.error(error instanceof ApiError ? error.message : '发送失败');
+    } finally {
+      setStreaming(false);
+    }
+  };
+
+  /** Agent 在等用户确认时，点「确认执行」或「取消」：让它从暂停的地方继续。 */
+  const confirmPending = async (message: ChatMessage, approve: boolean) => {
+    if (!message.pending || streaming) {
+      return;
+    }
+    setStreaming(true);
+    try {
+      const body = await apiStream(`/runs/${message.pending.runId}/resume`, { approve });
+      await readEvents(body, (event) => {
+        setMessages((current) => applyStreamEvent(current, event));
+        if (event.type === 'error') {
+          messageApi.error(event.message || '执行失败');
+        }
+      });
+      if (activeId) {
+        await openConversation(activeId);
+      }
+      await loadConversations();
+    } catch (error) {
+      messageApi.error(error instanceof ApiError ? error.message : '操作失败');
     } finally {
       setStreaming(false);
     }
@@ -149,7 +176,8 @@ export default function AppRunPage() {
     );
   }
 
-  const needsSetup = !knowledgeBaseIds.length && app.draft.retrieval.noHitPolicy === 'refuse';
+  const isAgent = app.type === 'agent';
+  const needsSetup = !isAgent && !knowledgeBaseIds.length && app.draft.retrieval.noHitPolicy === 'refuse';
   const blockedReason = !canEdit
     ? undefined
     : !modelId
@@ -214,7 +242,7 @@ export default function AppRunPage() {
         <Card className="app-run-main" styles={{ body: { padding: 0 } }}>
           {canEdit ? (
           <div className="chat-config-bar">
-            <Select
+            {isAgent ? null : <Select
               mode="multiple"
               maxTagCount="responsive"
               value={knowledgeBaseIds}
@@ -228,7 +256,7 @@ export default function AppRunPage() {
                 disabled: !readyKnowledgeBases.some((item) => item.id === knowledgeBase.id),
               }))}
               className="chat-config-select"
-            />
+            />}
             <Select
               value={modelId}
               onChange={setModelId}
@@ -247,7 +275,9 @@ export default function AppRunPage() {
             suggestions={app.draft.experience.suggestions}
             messages={messages}
             streaming={streaming}
-            onSend={(question, fields) => void send(question, fields)}
+            onSend={(question, fields, uploadIds) => void send(question, fields, uploadIds)}
+            onConfirm={(message, approve) => void confirmPending(message, approve)}
+            onUpload={app.draft.experience.allowUpload ? uploadChatFile : undefined}
             onMessageChange={replaceMessage}
             blockedReason={blockedReason}
           />

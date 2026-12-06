@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { EditOutlined, PlusOutlined } from '@ant-design/icons';
-import { App, Button, Form, Input, Modal, Select, Switch, Table, Tag } from 'antd';
+import { App, Button, Checkbox, Form, Input, Modal, Select, Switch, Table, Tag } from 'antd';
 import { ApiError, api } from '../../api';
 import { roleLabels, roleSchema, type Role } from '../../domain';
 import type { Department, Member } from '../../enterprise';
@@ -18,6 +18,7 @@ interface FormValues {
   password?: string;
   role: Role;
   deptId?: string;
+  mustChangePassword?: boolean;
 }
 
 const roleOptions = roleSchema.options.map((role) => ({ value: role, label: roleLabels[role] }));
@@ -34,7 +35,7 @@ export default function MembersPanel({ members, departments, onChanged }: Props)
     form.resetFields();
     form.setFieldsValue(
       target === 'new'
-        ? { role: 'user' }
+        ? { role: 'user', mustChangePassword: true }
         : { account: target.account, name: target.name, role: target.role, deptId: target.deptId ?? undefined, password: undefined },
     );
   };
@@ -49,7 +50,7 @@ export default function MembersPanel({ members, departments, onChanged }: Props)
       if (editing === 'new') {
         await api('/users', {
           method: 'POST',
-          body: JSON.stringify({ account: values.account, name: values.name, password: values.password, role: values.role, deptId: values.deptId ?? null }),
+          body: JSON.stringify({ account: values.account, name: values.name, password: values.password, role: values.role, deptId: values.deptId ?? null, mustChangePassword: Boolean(values.mustChangePassword) }),
         });
       } else if (editing) {
         await api(`/users/${editing.id}`, {
@@ -58,7 +59,7 @@ export default function MembersPanel({ members, departments, onChanged }: Props)
             name: values.name,
             role: values.role,
             deptId: values.deptId ?? null,
-            ...(values.password ? { password: values.password } : {}),
+            ...(values.password ? { password: values.password, mustChangePassword: Boolean(values.mustChangePassword) } : {}),
           }),
         });
       }
@@ -138,6 +139,13 @@ export default function MembersPanel({ members, departments, onChanged }: Props)
             rules={editing === 'new' ? [{ required: true, message: '请设置初始密码' }, { min: 8, message: '至少 8 位' }] : [{ min: 8, message: '至少 8 位' }]}
           >
             <Input.Password autoComplete="new-password" />
+          </Form.Item>
+          <Form.Item
+            name="mustChangePassword"
+            valuePropName="checked"
+            extra="勾选后，这个人用这个密码登录时必须先自己设置新密码，管理员就不会知道他的密码。"
+          >
+            <Checkbox>首次登录需改密码</Checkbox>
           </Form.Item>
           <Form.Item name="role" label="角色" rules={[{ required: true }]}>
             <Select options={roleOptions} />
