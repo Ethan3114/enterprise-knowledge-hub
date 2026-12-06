@@ -25,20 +25,24 @@ interface StatCardProps {
   /** 数字变大是好事还是坏事（决定涨跌的颜色） */
   higherIsBetter?: boolean;
   ratio?: boolean;
+  /** 为 false 时不显示和上一段的对比 */
+  compare?: boolean;
 }
 
-function StatCard({ label, value, hint, delta, higherIsBetter = true, ratio = false }: StatCardProps) {
+function StatCard({ label, value, hint, delta, higherIsBetter = true, ratio = false, compare = true }: StatCardProps) {
   const good = delta === null || delta === undefined || delta === 0 ? null : higherIsBetter ? delta > 0 : delta < 0;
   return (
     <Card className="ops-stat-card" data-testid={`stat-${label}`}>
       <span className="ops-stat-label">{label}</span>
       <strong className="ops-stat-value">{value}</strong>
       <span className="ops-stat-hint">{hint}</span>
-      {delta !== undefined ? (
+      {!compare ? null : delta !== undefined ? (
         <span className={good === null ? 'ops-delta' : good ? 'ops-delta ops-delta-good' : 'ops-delta ops-delta-bad'}>
           比上一段 {formatDelta(delta, ratio)}
         </span>
-      ) : null}
+      ) : (
+        <span className="ops-delta">上一段没有数据可比</span>
+      )}
     </Card>
   );
 }
@@ -78,7 +82,9 @@ export default function InsightsPage() {
   }, [range]);
 
   const metrics: InsightMetrics | null = overview?.metrics ?? null;
-  const deltas = overview?.deltas ?? {};
+  // 上一段时间完全没有调用时，涨跌百分比没有意义，卡片上改显示「上一段没有数据」
+  const comparable = (overview?.previous.runs ?? 0) > 0;
+  const deltas = comparable ? (overview?.deltas ?? {}) : {};
 
   return (
     <PageFrame
@@ -109,7 +115,7 @@ export default function InsightsPage() {
             <StatCard label="转人工率" value={percent(metrics.handoffRate)} hint={`${metrics.handoffs} 次转人工`} delta={deltas.handoffRate} higherIsBetter={false} ratio />
             <StatCard label="Token 消耗" value={formatCount(metrics.tokens)} hint={`平均每次 ${metrics.avgTokens}`} delta={deltas.tokens} higherIsBetter={false} />
             <StatCard label="平均耗时" value={`${(metrics.avgMs / 1000).toFixed(1)} 秒`} hint={`95% 的提问在 ${(metrics.p95Ms / 1000).toFixed(1)} 秒内答完`} delta={deltas.avgMs} higherIsBetter={false} />
-            <StatCard label="出错次数" value={String(metrics.failed)} hint="回答失败的次数" delta={deltas.failed} higherIsBetter={false} />
+            <StatCard label="出错次数" value={String(metrics.failed)} hint="回答失败的次数" compare={false} />
           </div>
 
           <Card title="每日调用量" className="ops-section">
