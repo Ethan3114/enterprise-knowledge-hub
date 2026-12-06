@@ -51,6 +51,8 @@
 .flow-canvas .react-flow__edge-path { stroke: #8e8e93; stroke-width: 1.8; }
 .flow-canvas .react-flow__edge.selected .react-flow__edge-path { stroke: #007aff; stroke-width: 2.4; }
 .flow-canvas .flow-edge-error .react-flow__edge-path { stroke: #ff3b30; stroke-dasharray: 6 4; }
+.flow-canvas .flow-edge-loopback .react-flow__edge-path { stroke: #00a8a0; stroke-dasharray: 2 5; stroke-linecap: round; }
+.flow-canvas .react-flow__edge-text { font-size: 11px; fill: #00857f; }
 .flow-canvas .react-flow__minimap { border-radius: 10px; overflow: hidden; }
 
 .flow-node {
@@ -134,6 +136,7 @@
 .flow-node-run-failed .flow-node-runinfo { color: #d62d20; }
 .flow-node-run-waiting .flow-node-runinfo { color: #b25e00; }
 .flow-node-runtime { margin-left: auto; color: #8e8e93; flex: none; }
+.flow-node-runcount { color: #00857f; background: rgba(0, 168, 160, 0.12); border-radius: 999px; padding: 0 6px; flex: none; font-size: 11px; }
 
 .debug-panel { gap: 4px; }
 .debug-panel-head { display: flex; align-items: center; justify-content: space-between; }

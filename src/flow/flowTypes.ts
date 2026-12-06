@@ -4,13 +4,15 @@ import type { FormField } from '../appDomain';
 
 export type NodeType =
   | 'start' | 'form' | 'choice' | 'knowledge' | 'doc_parse' | 'llm' | 'classify' | 'extract'
-  | 'tool' | 'branch' | 'text_join' | 'reply' | 'handoff' | 'end';
+  | 'tool' | 'branch' | 'text_join' | 'reply' | 'handoff' | 'end' | 'loop' | 'parallel' | 'join';
 
 /** 节点库里的分类 */
 export type NodeCategory = 'basic' | 'ai' | 'knowledge' | 'logic' | 'interact' | 'external';
 
 export interface ChoiceOption { id: string; label: string }
 export interface Category { id: string; label: string; hint: string }
+export interface ParallelBranch { id: string; label: string }
+export type LoopSplit = 'files' | 'lines' | 'blocks' | 'separator' | 'json';
 export interface ExtractField { key: string; hint: string }
 
 export type Operator = 'eq' | 'ne' | 'contains' | 'not_contains' | 'starts_with' | 'gt' | 'lt' | 'empty' | 'not_empty';

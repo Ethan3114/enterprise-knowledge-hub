@@ -1,5 +1,6 @@
 """流程执行器各节点共用的东西：运行上下文、节点结果、调用模型、把回复逐段发出去。"""
 
+import threading
 from collections.abc import Iterator
 from dataclasses import dataclass, field
 
@@ -12,6 +13,8 @@ from .flow_vars import VariablePool
 
 CLIP = 300
 STREAM_CHUNK = 8
+# 并行分支会在不同线程里同时改 state（用量、引用、检索次数），改之前要拿这把锁。
+STATE_LOCK = threading.RLock()
 
 
 def clip(text: str, limit: int = CLIP) -> str:
@@ -39,6 +42,8 @@ class ExecContext:
     # 调试：需要确认的工具不真正执行；auto：没有人在场（评测），表单和选择自动作答。
     debug: bool = False
     auto: bool = False
+    # 并行分支里不发「正在写」的预览：几个分支同时写，页面上会混成一团。
+    quiet: bool = False
 
     @property
     def flow(self) -> dict:
@@ -50,8 +55,9 @@ class ExecContext:
 
 
 def add_usage(ctx: ExecContext, usage_box: dict) -> None:
-    for key in ("input_tokens", "output_tokens"):
-        ctx.state["usage"][key] = int(ctx.state["usage"].get(key) or 0) + int(usage_box.get(key) or 0)
+    with STATE_LOCK:
+        for key in ("input_tokens", "output_tokens"):
+            ctx.state["usage"][key] = int(ctx.state["usage"].get(key) or 0) + int(usage_box.get(key) or 0)
 
 
 def stream_model(ctx: ExecContext, model_id: str | None, system: str, prompt: str, *,
@@ -68,7 +74,7 @@ def stream_model(ctx: ExecContext, model_id: str | None, system: str, prompt: st
     for item in history or []:
         messages.append(HumanMessage(content=item["content"]) if item["role"] == "user" else _assistant(item["content"]))
     messages.append(HumanMessage(content=prompt))
-    show = bool(preview_node) and not ctx.auto and not ctx.state["settings"]["security"]["sensitiveWords"]
+    show = bool(preview_node) and not ctx.auto and not ctx.quiet and not ctx.state["settings"]["security"]["sensitiveWords"]
     box: dict = {}
     pieces: list[str] = []
     for piece in clients.stream_answer(provider, model, messages, box, temperature=temperature, max_tokens=max_tokens):

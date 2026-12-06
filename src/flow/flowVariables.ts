@@ -1,7 +1,7 @@
 /** 变量相关的工具：哪些变量能在某个节点里用、改名时同步更新引用、找出变量引用。 */
 
 import type { FlowGraph, FlowNode } from './flowTypes';
-import { nodeMeta, nodeOutputs, systemVariables } from './nodeCatalog';
+import { loopItemFields, nodeMeta, nodeOutputs, systemVariables } from './nodeCatalog';
 
 export const REF_PATTERN = /\{\{\s*([^{}.]+?)\s*\.\s*([^{}]+?)\s*\}\}/g;
 
@@ -32,15 +32,37 @@ export function upstreamIds(flow: FlowGraph, nodeId: string): Set<string> {
   return seen;
 }
 
+/** 循环的「循环体」：从循环的「循环体」出口走到的所有节点（走回循环就停）。 */
+export function loopBodyIds(flow: FlowGraph, loopId: string): Set<string> {
+  const body = new Set<string>();
+  const todo = flow.edges.filter((edge) => edge.source === loopId && edge.sourceHandle === 'body').map((edge) => edge.target);
+  while (todo.length) {
+    const current = todo.pop() as string;
+    if (current === loopId || body.has(current)) {
+      continue;
+    }
+    body.add(current);
+    todo.push(...flow.edges.filter((edge) => edge.source === current).map((edge) => edge.target));
+  }
+  return body;
+}
+
 /** 某个节点里能引用的变量（下拉选择用）：上游节点的产出 + 系统变量 + 全局变量。 */
 export function availableVariables(flow: FlowGraph, nodeId: string): VariableGroup[] {
   const upstream = upstreamIds(flow, nodeId);
   const groups: VariableGroup[] = [];
   for (const node of flow.nodes) {
-    if (node.id === nodeId || !upstream.has(node.id) || !node.title) {
+    // 循环自己的「每一项收集什么」可以用到本项的变量（当前项、序号……），所以循环节点能引用自己。
+    const ownLoop = node.id === nodeId && node.type === 'loop';
+    if ((node.id === nodeId && !ownLoop) || (!ownLoop && !upstream.has(node.id)) || !node.title) {
       continue;
     }
-    const fields = nodeOutputs(node);
+    let fields = nodeOutputs(node);
+    if (node.type === 'loop') {
+      // 每一项自己的变量只能在循环体里用；「结果」要等循环结束后才有。
+      const inBody = loopBodyIds(flow, node.id).has(nodeId);
+      fields = ownLoop ? fields.filter((field) => loopItemFields.includes(field)) : fields.filter((field) => (inBody ? field !== '结果' : !loopItemFields.includes(field)));
+    }
     if (fields.length) {
       groups.push({
         label: node.title,

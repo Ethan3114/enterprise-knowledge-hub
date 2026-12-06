@@ -17,6 +17,7 @@ level=error 的问题会阻止发布，warning 只是提醒。
 from collections.abc import Callable
 from dataclasses import dataclass
 
+from .flow_validate_control import check_control_flow, check_node_settings, loop_variable_problem
 from .flow_nodes import (
     DEFAULT_HANDLE,
     GLOBAL_NS,
@@ -152,6 +153,8 @@ def _check_node_config(node: dict, refs: FlowRefs, issues: list[dict]) -> None:
         issues.append(_issue(f"{name}还没写要拼接的内容", node_id))
     elif kind == "reply" and not config["content"].strip():
         issues.append(_issue(f"{name}还没写要回复的内容", node_id))
+    elif kind in ("loop", "parallel", "join"):
+        check_node_settings(node, issues)
 
 
 def _check_variables(
@@ -160,13 +163,18 @@ def _check_variables(
     ignored: set[str],
     global_keys: set[str],
     issues: list[dict],
+    loop_bodies: dict[str, set[str]] | None = None,
+    back_into_loop: set[str] | None = None,
 ) -> None:
     """每一处 {{节点名.字段}} 都要找得到：节点在上游，字段是它的产出。"""
     by_title = {node["title"]: node for node in nodes if node["title"]}
     system_fields = {field for field, _label in SYSTEM_VARIABLES}
     for node in nodes:
         upstream = _ancestors(node["id"], in_edges, ignored)
+        # 循环的「要处理的内容」只在第一次进来时用，那时循环体还没跑过，所以不能引用循环体里的节点。
+        before_loop = _ancestors(node["id"], in_edges, ignored | (back_into_loop or set())) if node["type"] == "loop" else upstream
         for place, text in NODE_SPECS[node["type"]].texts(node["config"]):
+            upstream_here = before_loop if node["type"] == "loop" and place == "要处理的内容" else upstream
             for namespace, field in VARIABLE_REF.findall(text or ""):
                 ref = f"{{{{{namespace}.{field}}}}}"
                 if namespace == SYSTEM_NS:
@@ -179,12 +187,14 @@ def _check_variables(
                     source = by_title.get(namespace)
                     if source is None:
                         issues.append(_issue(f"{_name(node)}的{place}里写了{ref}，但流程里没有叫「{namespace}」的节点", node["id"]))
-                    elif source["id"] not in upstream:
+                    elif source["id"] not in upstream_here and not (source["id"] == node["id"] and node["type"] == "loop" and place != "要处理的内容"):
                         issues.append(
                             _issue(f"{_name(node)}的{place}里引用了{ref}，但「{namespace}」不在它前面，运行到这里时还没有这个值", node["id"])
                         )
                     elif field not in node_outputs(source["type"], source["config"]):
                         issues.append(_issue(f"{_name(node)}的{place}里写了{ref}，但「{namespace}」没有「{field}」这个输出", node["id"]))
+                    elif problem := loop_variable_problem(source, field, node, loop_bodies or {}):
+                        issues.append(_issue(f"{_name(node)}的{place}里写了{ref}：{problem}", node["id"]))
 
 
 def validate_flow(flow: dict, refs: FlowRefs | None = None) -> list[dict]:
@@ -263,12 +273,12 @@ def validate_flow(flow: dict, refs: FlowRefs | None = None) -> list[dict]:
             else:
                 issues.append(_issue(f"从「开始」出发走不到{_name(node)}：请检查它前面的连线", node["id"]))
 
-    # 死循环：只允许「用户选择」连回前面的节点。
+    # 死循环：只允许「用户选择」连回前面的节点，以及循环体连回「循环」节点（循环自己数着项数）。
     back_edges = _ordered_back_edges(starts[0]["id"], out_edges) if starts else []
     allowed_back: set[str] = set()
     for edge in back_edges:
         source, target = by_id[edge["source"]], by_id[edge["target"]]
-        if source["type"] == "choice":
+        if source["type"] == "choice" or target["type"] == "loop":
             allowed_back.add(edge["id"])
         else:
             issues.append(
@@ -297,7 +307,11 @@ def validate_flow(flow: dict, refs: FlowRefs | None = None) -> list[dict]:
 
     global_keys = {item["key"] for item in flow["settings"]["variables"]}
     # 「用户选择」连回前面时，回路上的节点可以引用后面的选择结果（第一次运行时为空，重来时才有值）。
-    _check_variables(nodes, in_edges, set(), global_keys, issues)
+    loop_bodies = check_control_flow(
+        flow, out_edges, lambda node_id: _ancestors(node_id, in_edges, {edge["id"] for edge in back_edges}), issues
+    )
+    back_into_loop = {edge["id"] for edge in back_edges if by_id[edge["target"]]["type"] == "loop"}
+    _check_variables(nodes, in_edges, set(), global_keys, issues, loop_bodies, back_into_loop)
     return issues
 
 
@@ -316,6 +330,12 @@ def _handle_label(node: dict, handle: str) -> str:
         for category in node["config"]["categories"]:
             if category["id"] == handle:
                 return category["label"]
+    if node["type"] == "parallel":
+        for branch in node["config"]["branches"]:
+            if branch["id"] == handle:
+                return branch["label"]
+    if node["type"] == "loop":
+        return {"body": "循环体", "done": "完成后"}.get(handle, handle)
     return handle
 
 

@@ -10,6 +10,7 @@
 from .app_schema import validate_draft
 from .flow_schema import sync_start_fields
 from .flow_templates import FLOW_TEMPLATES
+from .flow_templates_batch import BATCH_TEMPLATES
 
 
 def _article_prompt(name: str, instruction: str) -> str:
@@ -176,6 +177,7 @@ TEMPLATES: list[dict] = [
 
 # Chat Flow 的示例流程（节点和连线在 flow_templates.py）。
 TEMPLATES.extend(FLOW_TEMPLATES)
+TEMPLATES.extend(BATCH_TEMPLATES)
 
 # 服务启动时自动建好的内置应用（id 与模板 key 相同，所以 /apps/article 这样的网址保持不变）。
 BUILTIN_KEYS = ["article", "weekly-report"]

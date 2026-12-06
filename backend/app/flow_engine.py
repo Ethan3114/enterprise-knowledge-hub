@@ -17,6 +17,7 @@
 用户会看到是哪个节点、为什么出错。
 """
 
+import threading
 from collections.abc import Iterator
 
 from . import guardrails
@@ -25,8 +26,10 @@ from .errors import AppError, redact
 from .flow_exec_ai import run_classify, run_doc_parse, run_extract, run_knowledge, run_llm
 from .flow_exec_basic import run_branch, run_end, run_handoff, run_reply, run_start, run_text_join
 from .flow_exec_common import ExecContext, NodeResult, clip, speak
+from .flow_exec_loop import MAX_FLOW_STEPS, run_join, run_loop, run_parallel
 from .flow_exec_tool import guest_policy, load_tool, run_tool_node, tool_args
 from .tool_runner import needs_confirm_by_default
+from .flow_parallel import find_region, run_region
 from .flow_validate import _ordered_back_edges
 from .flow_vars import VariablePool
 from .process_steps import StepLog
@@ -35,6 +38,7 @@ EXECUTORS = {
     "start": run_start, "knowledge": run_knowledge, "doc_parse": run_doc_parse, "llm": run_llm,
     "classify": run_classify, "extract": run_extract, "branch": run_branch, "text_join": run_text_join,
     "reply": run_reply, "handoff": run_handoff, "end": run_end,
+    "loop": run_loop, "parallel": run_parallel, "join": run_join,
 }
 MAX_RETRIES = 2
 EMPTY_ANSWER = "流程已运行完成（没有需要回复的内容）。"
@@ -84,6 +88,7 @@ def new_state(flow: dict, plan: TurnPlan, history: list[dict], mode: str) -> dic
         "pool": {},
         "queue": [start["id"]],
         "rounds": {},
+        "loops": {},
         "seq": 0,
         "steps": [],
         "citations": [],
@@ -116,6 +121,8 @@ class FlowRun:
         # 下面几项和 state 共用同一份列表/字典，所以节点改动 state 时，TurnOutput 同步可见。
         self.output = TurnOutput(steps=self.steps, citations=state["citations"], pieces=state["pieces"], usage=state["usage"])
         self.status = "running"
+        # 并行分支会同时开始节点，编步骤号和记步骤要排队。
+        self._step_lock = threading.RLock()
 
     # ---------- 主循环 ----------
 
@@ -140,6 +147,9 @@ class FlowRun:
             if node["type"] == "handoff":
                 state["queue"].clear()
                 break
+            if node["type"] == "parallel":
+                yield from self._run_parallel_region(node)
+                continue
             self._advance(node, result.handle)
         if not state["pieces"] and not state["handoff"]:
             yield from speak(self.ctx, EMPTY_ANSWER)
@@ -173,13 +183,22 @@ class FlowRun:
         best = min(range(len(queue)), key=lambda index: (self.levels.get(queue[index], 0), index))
         return queue.pop(best)
 
+    def _run_parallel_region(self, node: dict) -> Iterator[dict]:
+        """并行节点的「发令」跑完后：同时跑完它的所有分支，再把汇合节点放进待办队列。"""
+        region, problems = find_region(self.state["flow"], node["id"])
+        if problems or not region.join_id:
+            raise AppError(f"并行「{node['title']}」的结构有问题：{problems[0] if problems else '找不到汇合节点'}")
+        yield from run_region(self, node, region)
+        if region.join_id not in self.state["queue"]:
+            self.state["queue"].append(region.join_id)
+
     def _advance(self, node: dict, handle: str) -> None:
-        """把选中出口连着的节点放进待办队列；走回头路时检查重来次数。"""
+        """把选中出口连着的节点放进待办队列；走回头路时检查重来次数（连回「循环」节点不算重来，循环自己管次数）。"""
         queue = self.state["queue"]
         for edge in self.out_edges.get(node["id"], []):
             if edge["sourceHandle"] != handle:
                 continue
-            if edge["id"] in self.back_ids:
+            if edge["id"] in self.back_ids and self.nodes[edge["target"]]["type"] != "loop":
                 rounds = self.state["rounds"].get(node["id"], 0) + 1
                 self.state["rounds"][node["id"]] = rounds
                 limit = node["config"].get("maxRounds", 3)
@@ -208,14 +227,22 @@ class FlowRun:
     # ---------- 跑一个节点 ----------
 
     def _step_start(self, node: dict) -> tuple[str, dict]:
-        self.state["seq"] += 1
-        step_id = f"n{self.state['seq']}"
-        extra = {"nodeId": node["id"], "nodeType": node["type"]}
-        if node["type"] == "tool":
-            extra["kind"] = "tool"
-        return step_id, self.steps.start_with(step_id, node["title"], **extra)
+        with self._step_lock:
+            if self.state["seq"] >= MAX_FLOW_STEPS:
+                raise AppError(f"流程已经跑了 {MAX_FLOW_STEPS} 步还没结束，已自动停止（多半是循环里的内容太多，或循环体没写对）")
+            self.state["seq"] += 1
+            step_id = f"n{self.state['seq']}"
+            extra = {"nodeId": node["id"], "nodeType": node["type"]}
+            if node["type"] == "tool":
+                extra["kind"] = "tool"
+            return step_id, self.steps.start_with(step_id, node["title"], **extra)
 
-    def _run(self, node: dict, *, step_id: str | None = None, approved: bool | None = None) -> Iterator[dict]:
+    def run_node(self, node: dict, ctx: ExecContext) -> Iterator[dict]:
+        """用指定的运行上下文跑一个节点（并行分支用安静版上下文：不发「正在写」的预览）。"""
+        return self._run(node, ctx=ctx)
+
+    def _run(self, node: dict, *, step_id: str | None = None, approved: bool | None = None, ctx: ExecContext | None = None) -> Iterator[dict]:
+        ctx = ctx or self.ctx
         if step_id is None:
             step_id, event = self._step_start(node)
             yield event
@@ -224,9 +251,9 @@ class FlowRun:
         for attempt in range(1, attempts + 1):
             try:
                 if node["type"] == "tool":
-                    result = yield from run_tool_node(self.ctx, node, approved=approved)
+                    result = yield from run_tool_node(ctx, node, approved=approved)
                 else:
-                    result = yield from EXECUTORS[node["type"]](self.ctx, node)
+                    result = yield from EXECUTORS[node["type"]](ctx, node)
                 break
             except Exception as error:
                 message = _error_message(error)
@@ -241,6 +268,9 @@ class FlowRun:
         return result
 
     # ---------- 停下来等用户 ----------
+
+    def needs_input(self, node: dict) -> bool:
+        return self._needs_input(node)
 
     def _needs_input(self, node: dict) -> bool:
         if self.ctx.auto:

@@ -23,6 +23,8 @@ export interface NodeRunInfo {
   output: string;
   durationMs: number | null;
   attempt: number;
+  /** 这个节点这次运行里跑了几次（循环体里的节点会跑很多次） */
+  runs: number;
 }
 
 export interface RunView {
@@ -105,6 +107,7 @@ export function nodeRunStates(view: RunView): Record<string, NodeRunInfo> {
       output: step.output ?? '',
       durationMs: step.durationMs,
       attempt: step.attempt ?? 1,
+      runs: (states[step.nodeId]?.runs ?? 0) + 1,
     };
   }
   return states;

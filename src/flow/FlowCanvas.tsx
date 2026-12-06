@@ -32,7 +32,7 @@ import IssuePanel from './IssuePanel';
 import NodeConfigPanel, { type NodePatch } from './NodeConfigPanel';
 import NodeLibrary, { DRAG_TYPE } from './NodeLibrary';
 import { alignNodes, autoLayout } from './flowLayout';
-import { connectionProblem, duplicateNode, removeNodes, updateNode } from './flowOps';
+import { connectionProblem, duplicateNode, loopBackEdgeIds, removeNodes, updateNode } from './flowOps';
 import type { FlowGraph, NodeType } from './flowTypes';
 import { createNode, nodeMeta, shortId } from './nodeCatalog';
 import { nodeSummary, type NameLookup } from './nodeSummary';
@@ -216,6 +216,7 @@ function Editor({ appId, draft, onChange, models, knowledgeBases, tools }: Props
       })),
     [flow.nodes, selectedIds, issueCount, names, runStates],
   );
+  const loopBacks = useMemo(() => loopBackEdgeIds(flow), [flow]);
   const rfEdges = useMemo(
     () =>
       flow.edges.map((edge) => ({
@@ -225,9 +226,10 @@ function Editor({ appId, draft, onChange, models, knowledgeBases, tools }: Props
         sourceHandle: edge.sourceHandle,
         selected: edge.id === selectedEdge,
         markerEnd: { type: MarkerType.ArrowClosed },
-        className: errorEdges.has(edge.id) ? 'flow-edge-error' : undefined,
+        className: errorEdges.has(edge.id) ? 'flow-edge-error' : loopBacks.has(edge.id) ? 'flow-edge-loopback' : undefined,
+        label: loopBacks.has(edge.id) ? '下一项' : undefined,
       })),
-    [flow.edges, selectedEdge, errorEdges],
+    [flow.edges, selectedEdge, errorEdges, loopBacks],
   );
 
   const onNodesChange: OnNodesChange<FlowRFNode> = useCallback(

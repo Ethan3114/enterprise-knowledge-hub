@@ -27,7 +27,7 @@ SYSTEM_VARIABLES = [("当前日期", "当前日期"), ("当前时间", "当前�
 
 NODE_TYPES = (
     "start", "form", "choice", "knowledge", "doc_parse", "llm", "classify", "extract", "tool",
-    "branch", "text_join", "reply", "handoff", "end",
+    "branch", "text_join", "reply", "handoff", "end", "loop", "parallel", "join",
 )
 # 比较运算：左值 op 右值。empty / not_empty 不需要右值。
 OPERATORS = {
@@ -226,6 +226,52 @@ class EndConfig(_Config):
     """结束：流程在这里结束。没有可填的内容。"""
 
 
+# 循环拆分方式：files=按上传的文件拆（每个文件一项）、lines=每行一项、blocks=空行隔开的每段一项、
+# separator=按自己写的分隔符拆、json=内容本身是 JSON 数组。
+LOOP_SPLITS = ("files", "lines", "blocks", "separator", "json")
+LOOP_BODY_HANDLE = "body"
+LOOP_DONE_HANDLE = "done"
+LOOP_MAX_ITEMS = 30
+PARALLEL_MAX_BRANCHES = 5
+# 循环里每一项自己的变量：只能在循环体里用。结果类变量要等循环结束后才有完整的值。
+LOOP_ITEM_FIELDS = ("当前项", "当前项名称", "序号")
+LOOP_RESULT_FIELDS = ("总数", "结果", "已处理数")
+
+
+class LoopConfig(_Config):
+    """循环：把一份内容拆成多项，每一项都把「循环体」里的节点跑一遍，最后汇总每一项的收集内容，从「完成后」出口继续。"""
+
+    source: str = Field(default="", max_length=8000)
+    split: Literal["files", "lines", "blocks", "separator", "json"] = "files"
+    separator: str = Field(default="", max_length=20)
+    max_items: int = Field(default=10, ge=1, le=LOOP_MAX_ITEMS)
+    collect: str = Field(default="", max_length=4000)
+
+
+class ParallelBranch(_Config):
+    id: str = Field(pattern=r"^[A-Za-z0-9_-]{1,40}$")
+    label: str = Field(min_length=1, max_length=20)
+
+
+class ParallelConfig(_Config):
+    """并行：同时跑几个分支（每个分支是一个出口），都跑完后在同一个「汇合」节点碰头。"""
+
+    branches: list[ParallelBranch] = Field(default_factory=list, max_length=PARALLEL_MAX_BRANCHES)
+
+    @field_validator("branches")
+    @classmethod
+    def _unique_branches(cls, value: list[ParallelBranch]) -> list[ParallelBranch]:
+        if len({item.id for item in value}) != len(value):
+            raise ValueError("并行分支编号不能重复")
+        return value
+
+
+class JoinConfig(_Config):
+    """汇合：等并行的每个分支都跑完，把各分支的结果拼成一段「汇总」。"""
+
+    template: str = Field(default="", max_length=8000)
+
+
 @dataclass(frozen=True)
 class NodeSpec:
     label: str
@@ -312,6 +358,13 @@ NODE_SPECS: dict[str, NodeSpec] = {
     "reply": NodeSpec("指定回复", ReplyConfig, False, _single, _none, lambda c: [("回复内容", c.get("content", ""))]),
     "handoff": NodeSpec("转人工", HandoffConfig, True, _none, _none, lambda c: [("转人工原因", c.get("reason", ""))]),
     "end": NodeSpec("结束", EndConfig, True, _none, _none, _no_text),
+    "loop": NodeSpec(
+        "循环", LoopConfig, False, lambda c: [LOOP_BODY_HANDLE, LOOP_DONE_HANDLE],
+        lambda c: [*LOOP_ITEM_FIELDS, *LOOP_RESULT_FIELDS],
+        lambda c: [("要处理的内容", c.get("source", "")), ("每一项的收集内容", c.get("collect", ""))],
+    ),
+    "parallel": NodeSpec("并行", ParallelConfig, False, lambda c: [item["id"] for item in c.get("branches", [])], _none, _no_text),
+    "join": NodeSpec("汇合", JoinConfig, False, _single, lambda c: ["汇总"], lambda c: [("汇总模板", c.get("template", ""))]),
 }
 
 

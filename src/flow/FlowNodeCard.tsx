@@ -64,7 +64,8 @@ function FlowNodeCard({ id, data, selected }: NodeProps<FlowRFNode>) {
       {run ? (
         <div className="flow-node-runinfo" data-testid={`flow-node-run-${run.status}`}>
           {runIcons[run.status]}
-          <span className="flow-node-runinfo-text">{run.output || run.detail || runLabels[run.status]}</span>
+          <span className="flow-node-runinfo-text">{run.status === 'running' && run.detail ? run.detail : (run.output || run.detail || runLabels[run.status])}</span>
+          {run.runs > 1 ? <span className="flow-node-runcount" data-testid="flow-node-runcount">×{run.runs}</span> : null}
           {run.durationMs !== null && run.status !== 'running' ? <span className="flow-node-runtime">{(run.durationMs / 1000).toFixed(1)}s</span> : null}
         </div>
       ) : null}
