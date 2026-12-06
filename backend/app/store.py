@@ -1033,6 +1033,8 @@ def _message_out(row) -> dict:
         "steps": json.loads(row["steps"] or "[]") if "steps" in row.keys() else [],
         "handoff": bool(row["handoff"]) if "handoff" in row.keys() else False,
         "pending": json.loads(row["pending"]) if "pending" in row.keys() and row["pending"] else None,
+        # 人工客服的回复：author 是回复人的姓名；AI 的回答和用户的提问为空。
+        "author": row["author_name"] if "author_name" in row.keys() else "",
         "createdAt": row["created_at"],
     }
 

@@ -19,6 +19,7 @@ interface FormValues {
   role: Role;
   deptId?: string;
   mustChangePassword?: boolean;
+  handoffStaff?: boolean;
 }
 
 const roleOptions = roleSchema.options.map((role) => ({ value: role, label: roleLabels[role] }));
@@ -35,8 +36,8 @@ export default function MembersPanel({ members, departments, onChanged }: Props)
     form.resetFields();
     form.setFieldsValue(
       target === 'new'
-        ? { role: 'user', mustChangePassword: true }
-        : { account: target.account, name: target.name, role: target.role, deptId: target.deptId ?? undefined, password: undefined },
+        ? { role: 'user', mustChangePassword: true, handoffStaff: false }
+        : { account: target.account, name: target.name, role: target.role, deptId: target.deptId ?? undefined, password: undefined, handoffStaff: Boolean(target.handoffStaff) },
     );
   };
 
@@ -50,7 +51,7 @@ export default function MembersPanel({ members, departments, onChanged }: Props)
       if (editing === 'new') {
         await api('/users', {
           method: 'POST',
-          body: JSON.stringify({ account: values.account, name: values.name, password: values.password, role: values.role, deptId: values.deptId ?? null, mustChangePassword: Boolean(values.mustChangePassword) }),
+          body: JSON.stringify({ account: values.account, name: values.name, password: values.password, role: values.role, deptId: values.deptId ?? null, mustChangePassword: Boolean(values.mustChangePassword), handoffStaff: Boolean(values.handoffStaff) }),
         });
       } else if (editing) {
         await api(`/users/${editing.id}`, {
@@ -59,6 +60,7 @@ export default function MembersPanel({ members, departments, onChanged }: Props)
             name: values.name,
             role: values.role,
             deptId: values.deptId ?? null,
+            handoffStaff: Boolean(values.handoffStaff),
             ...(values.password ? { password: values.password, mustChangePassword: Boolean(values.mustChangePassword) } : {}),
           }),
         });
@@ -99,6 +101,7 @@ export default function MembersPanel({ members, departments, onChanged }: Props)
           { title: '账号', dataIndex: 'account' },
           { title: '部门', render: (_, row) => row.deptName || '—' },
           { title: '角色', render: (_, row) => <Tag color={row.role === 'admin' ? 'purple' : row.role === 'developer' ? 'orange' : row.role === 'manager' ? 'blue' : 'green'}>{roleLabels[row.role]}</Tag> },
+          { title: '人工客服', width: 90, render: (_, row) => (row.handoffStaff ? <Tag color="green">是</Tag> : row.role === 'admin' ? <Tag>管理员自带</Tag> : '—') },
           { title: '最近活跃', render: (_, row) => shortTime(row.lastActiveAt) || '从未登录' },
           {
             title: '启用',
@@ -149,6 +152,13 @@ export default function MembersPanel({ members, departments, onChanged }: Props)
           </Form.Item>
           <Form.Item name="role" label="角色" rules={[{ required: true }]}>
             <Select options={roleOptions} />
+          </Form.Item>
+          <Form.Item
+            name="handoffStaff"
+            valuePropName="checked"
+            extra="勾选后，这个人会多出「人工接管」菜单，可以接单、回复用户、结案；管理员默认就有这个权限。"
+          >
+            <Checkbox>人工客服（可以处理转人工）</Checkbox>
           </Form.Item>
           <Form.Item name="deptId" label="所在部门">
             <Select allowClear placeholder="未分配" options={departments.map((item) => ({ value: item.id, label: item.name }))} />

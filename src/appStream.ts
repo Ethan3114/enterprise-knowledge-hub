@@ -31,6 +31,10 @@ export function applyStreamEvent(messages: ChatMessage[], event: StreamEvent): C
   if (!last || last.role !== 'assistant') {
     return messages;
   }
+  // 对话已转人工、还没结案：这条提问留给人工，没有 AI 回答，去掉等待回答的空气泡。
+  if (event.type === 'human_wait') {
+    return messages.slice(0, -1);
+  }
   let updated = last;
   if (event.type === 'step') {
     updated = { ...last, steps: mergeStep(last.steps ?? [], event) };

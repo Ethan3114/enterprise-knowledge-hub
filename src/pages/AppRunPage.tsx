@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { ArrowLeftOutlined, BookOutlined, EditOutlined, PlusOutlined, RobotOutlined } from '@ant-design/icons';
-import { App, Button, Card, Empty, Select, Tag, Typography } from 'antd';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { Alert, App, Button, Card, Empty, Select, Tag, Typography } from 'antd';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { ApiError, api, apiStream } from '../api';
 import { appStatusLabels, type AppDetail } from '../appDomain';
 import { applyStreamEvent, carryPreview, describeRequest, startLocalExchange } from '../appStream';
@@ -10,7 +10,7 @@ import type { ResumeBody } from '../components/PendingCard';
 import AppIcon from '../components/AppIcon';
 import PageFrame from '../components/PageFrame';
 import { canEditApps } from '../enterprise';
-import type { ChatMessage, Conversation } from '../domain';
+import type { ChatMessage, Conversation, ConversationHandoff } from '../domain';
 import { readEvents } from '../sse';
 import { uploadChatFile } from '../uploads';
 import { useAppState } from '../state/AppState';
@@ -29,6 +29,10 @@ export default function AppRunPage() {
   const [knowledgeBaseIds, setKnowledgeBaseIds] = useState<string[]>([]);
   const [modelId, setModelId] = useState<string>();
   const [streaming, setStreaming] = useState(false);
+  const [handoff, setHandoff] = useState<ConversationHandoff | null>(null);
+  const [searchParams] = useSearchParams();
+  // 通知、工作台「最近使用」会带 ?conversation=编号 进来，直接打开那一次对话。
+  const wantedConversation = searchParams.get('conversation');
   // 手动换对话（新对话 / 点历史）时 +1，让对话区重新开始；发送消息过程中保持不变，表单内容才不会丢。
   const [chatKey, setChatKey] = useState(0);
   // 开发者和管理员能看到并调整知识库、模型；业务使用者只用应用，配置由应用自己决定。
@@ -54,6 +58,7 @@ export default function AppRunPage() {
     setMissing(null);
     setActiveId(undefined);
     setMessages([]);
+    setHandoff(null);
     void api<AppDetail>(`/apps/${appId}`)
       .then((result) => {
         if (!active) {
@@ -63,11 +68,6 @@ export default function AppRunPage() {
         setKnowledgeBaseIds(result.draft.knowledgeBaseIds);
         setModelId(result.draft.model.modelConfigId ?? undefined);
         void loadConversations().catch(() => setConversations([]));
-        // 从工作台「最近使用」进来时，直接打开那一次对话。
-        const resume = new URLSearchParams(window.location.search).get('conversation');
-        if (resume) {
-          void openConversation(resume).catch(() => undefined);
-        }
       })
       .catch((error) => {
         if (active) {
@@ -79,10 +79,36 @@ export default function AppRunPage() {
     };
   }, [appId, loadConversations]);
 
+  useEffect(() => {
+    if (app && wantedConversation) {
+      setChatKey((value) => value + 1);
+      void openConversation(wantedConversation).catch(() => undefined);
+    }
+    // 只在应用读好、或地址里的对话编号变了时打开
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [app?.id, wantedConversation]);
+
+  // 对话已转人工、还没结案时，每 4 秒读一次：人工的回复和处理进度会自己出现，不用手动刷新。
+  useEffect(() => {
+    if (!activeId || streaming || !handoff || handoff.status === 'closed') {
+      return undefined;
+    }
+    const timer = window.setInterval(() => {
+      void api<Conversation>(`/conversations/${activeId}`)
+        .then((detail) => {
+          setMessages(detail.messages ?? []);
+          setHandoff(detail.handoff ?? null);
+        })
+        .catch(() => undefined);
+    }, 4000);
+    return () => window.clearInterval(timer);
+  }, [activeId, streaming, handoff]);
+
   const openConversation = async (conversationId: string) => {
     const detail = await api<Conversation>(`/conversations/${conversationId}`);
     setActiveId(detail.id);
     setMessages((current) => carryPreview(current, detail.messages ?? []));
+    setHandoff(detail.handoff ?? null);
     if (detail.knowledgeBaseIds.length) {
       setKnowledgeBaseIds(detail.knowledgeBaseIds);
     }
@@ -95,6 +121,7 @@ export default function AppRunPage() {
     setChatKey((value) => value + 1);
     setActiveId(undefined);
     setMessages([]);
+    setHandoff(null);
   };
 
   const send = async (question: string, fields: Record<string, string>, uploadIds: string[] = []) => {
@@ -270,6 +297,20 @@ export default function AppRunPage() {
               className="chat-config-select"
             />
           </div>
+          ) : null}
+          {handoff && handoff.status !== 'closed' ? (
+            <Alert
+              showIcon
+              type="info"
+              className="handoff-banner"
+              title={
+                handoff.status === 'pending'
+                  ? `已转给人工客服，正在排队${handoff.position > 1 ? `（前面还有 ${handoff.position - 1} 位）` : ''}。你可以继续补充问题，人工会一起看到。`
+                  : `${handoff.assigneeName || '人工客服'} 正在为你处理。你现在发的消息会直接交给 ta，AI 暂时不再回答。`
+              }
+            />
+          ) : handoff?.status === 'closed' && messages[messages.length - 1]?.author ? (
+            <Alert showIcon type="success" className="handoff-banner" title="人工服务已结束。继续提问将由 AI 助手回答。" />
           ) : null}
           <AppChat
             key={`${app.id}-${chatKey}`}

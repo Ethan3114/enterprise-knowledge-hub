@@ -8,7 +8,7 @@
 from fastapi import APIRouter, Depends, File, UploadFile
 from pydantic import BaseModel
 
-from . import access
+from . import access, run_expiry
 from .agent_engine import resume_agent_run
 from .agent_store import list_handoffs
 from .flow_entry import resume_flow_run
@@ -32,6 +32,7 @@ class ResumeIn(BaseModel):
 
 @router.post("/runs/{run_id}/resume")
 def resume_run(run_id: str, payload: ResumeIn, user: User = Depends(current_user)):
+    run_expiry.sweep()
     if get_flow_run(run_id) is not None:
         return _sse(resume_flow_run(run_id, payload.model_dump(), user))
     if payload.approve is None:

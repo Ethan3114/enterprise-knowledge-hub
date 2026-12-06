@@ -8,7 +8,7 @@
 import time
 from collections.abc import Iterator
 
-from . import agent_store, flow_store
+from . import agent_store, flow_store, run_expiry
 from .app_engine import TurnPlan, _load_app, _log, build_request_text
 from .app_store import get_app
 from .errors import AppError, redact
@@ -185,6 +185,8 @@ def resume_flow_run(run_id: str, payload: dict, user, app: dict | None = None) -
     stored = flow_store.get_run(run_id)
     if stored is None or stored["user_id"] != user.id:
         raise AppError("这次运行不存在", 404)
+    if run_expiry.is_expired(stored):
+        raise AppError("这次运行等得太久，已经自动过期了，请重新发起", 409)
     if stored["status"] != "waiting":
         raise AppError("这次运行已经处理过了", 409)
     app = app or _load_app(stored["app_id"], user)

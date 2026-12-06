@@ -67,6 +67,7 @@ class UserIn(BaseModel):
     dept_id: str | None = Field(default=None, alias="deptId")
     # 要求这个人第一次登录后先改密码（管理员给别人设初始密码时勾选）。
     must_change_password: bool = Field(default=False, alias="mustChangePassword")
+    handoff_staff: bool = Field(default=False, alias="handoffStaff")
 
 
 class UserPatch(BaseModel):
@@ -77,6 +78,7 @@ class UserPatch(BaseModel):
     status: str | None = None
     password: str | None = None
     must_change_password: bool | None = Field(default=None, alias="mustChangePassword")
+    handoff_staff: bool | None = Field(default=None, alias="handoffStaff")
 
 
 class DepartmentIn(BaseModel):
@@ -101,6 +103,7 @@ def me_out(user: User) -> dict:
         "deptId": user.dept_id,
         "deptName": user.dept_name,
         "mustChangePassword": user.must_change_password,
+        "handoffStaff": user.is_handoff_staff,
     }
 
 
@@ -177,7 +180,8 @@ def create_user_route(payload: UserIn, user: User = Depends(require_role("admin"
     account = _clean_text(payload.account, "账号", 40)
     name = _clean_text(payload.name, "姓名", 40)
     created = create_user(
-        account, name, payload.password, payload.role, payload.dept_id, payload.must_change_password
+        account, name, payload.password, payload.role, payload.dept_id, payload.must_change_password,
+        payload.handoff_staff,
     )
     audit.record(user, "创建成员", "user", created["id"], name, f"账号 {account}，角色 {ROLE_LABELS[payload.role]}")
     return created
@@ -214,6 +218,10 @@ def patch_user(user_id: str, payload: UserPatch, user: User = Depends(require_ro
         changes["mustChangePassword"] = payload.must_change_password
         if payload.must_change_password:
             notes.append("要求下次登录先改密码")
+    if payload.handoff_staff is not None:
+        changes["handoffStaff"] = payload.handoff_staff
+        if payload.handoff_staff != existing.get("handoffStaff", False):
+            notes.append("设为人工客服" if payload.handoff_staff else "取消人工客服")
     updated = update_user(user_id, changes)
     # 停用、改密码后，这个人已有的登录立刻失效。
     if updated["status"] != "active" or payload.password:

@@ -47,10 +47,17 @@ class User:
     status: str
     # 是否还在用初始密码：为 True 时，除了改密码，其他接口一律拒绝（见 current_user）。
     must_change_password: bool = False
+    # 人工客服：可以处理转人工（管理员不靠这个标记，见 is_handoff_staff）。
+    handoff_staff: bool = False
 
     @property
     def is_admin(self) -> bool:
         return self.role == "admin"
+
+    @property
+    def is_handoff_staff(self) -> bool:
+        """能不能进「人工接管台」：管理员，或者被管理员标成人工客服的人。"""
+        return self.role == "admin" or self.handoff_staff
 
 
 def _now() -> datetime:
@@ -148,6 +155,7 @@ def user_from_token(token: str) -> User | None:
         dept_name=row["dept_name"] or "",
         status=row["status"],
         must_change_password=bool(row["must_change_password"]),
+        handoff_staff=bool(row["handoff_staff"]),
     )
 
 
@@ -197,6 +205,7 @@ def login(account: str, password: str) -> User:
         dept_name=row["dept_name"] or "",
         status=row["status"],
         must_change_password=bool(row["must_change_password"]),
+        handoff_staff=bool(row["handoff_staff"]),
     )
 
 

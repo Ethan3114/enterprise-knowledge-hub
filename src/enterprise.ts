@@ -61,6 +61,7 @@ export interface Member {
   deptId: string | null;
   deptName: string;
   status: 'active' | 'disabled';
+  handoffStaff?: boolean;
   lastActiveAt: string | null;
   createdAt: string;
 }
@@ -173,6 +174,8 @@ export interface AppLogDetail extends AppLog {
   completionTokens: number;
   error: string | null;
   trace: LogTrace | null;
+  /** 这次对话转人工后的处理进度（没转人工为空） */
+  handoff?: { id: string; status: 'pending' | 'claimed' | 'closed'; assigneeName: string } | null;
 }
 
 export interface WorkbenchApp extends AppSummary {

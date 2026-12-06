@@ -1,0 +1,233 @@
+/* 人工接管台（B3）：左边排队列表，右边对话和操作。沿用站内的圆角卡片、柔和灰底风格。 */
+.handoff-shell {
+  display: grid;
+  grid-template-columns: 340px minmax(0, 1fr);
+  gap: 16px;
+  align-items: start;
+}
+
+.handoff-list-card,
+.handoff-detail-card {
+  min-height: 560px;
+}
+
+.handoff-tabs {
+  padding: 14px 14px 10px;
+}
+
+.handoff-overdue {
+  margin: 0 14px 10px;
+}
+
+.handoff-list {
+  list-style: none;
+  margin: 0;
+  padding: 0 8px 8px;
+  max-height: 640px;
+  overflow-y: auto;
+}
+
+.handoff-item {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  width: 100%;
+  padding: 10px 12px;
+  border: 0;
+  border-radius: 12px;
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+}
+
+.handoff-item:hover {
+  background: #f5f5f7;
+}
+
+.handoff-item-active {
+  background: #eef0ff;
+}
+
+.handoff-item-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.handoff-item-reason {
+  color: #1d1d1f;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.handoff-item-meta {
+  color: #86868b;
+  font-size: 12px;
+}
+
+.handoff-wait {
+  margin-left: 6px;
+  font-size: 11px;
+}
+
+.handoff-empty {
+  padding: 80px 16px;
+}
+
+.handoff-detail-head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  justify-content: space-between;
+  padding: 18px 20px 12px;
+  border-bottom: 1px solid #f0f0f3;
+}
+
+.handoff-detail-sub,
+.handoff-reason {
+  margin-top: 4px;
+}
+
+.handoff-steps {
+  padding: 10px 20px 0;
+}
+
+.handoff-transcript {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px 20px;
+  max-height: 420px;
+  min-height: 200px;
+  overflow-y: auto;
+}
+
+.handoff-msg {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-width: 82%;
+}
+
+.handoff-msg-who {
+  color: #86868b;
+  font-size: 12px;
+}
+
+.handoff-msg-body {
+  padding: 10px 14px;
+  border-radius: 16px;
+  background: #f5f5f7;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.handoff-msg-user {
+  align-self: flex-end;
+  align-items: flex-end;
+}
+
+.handoff-msg-user .handoff-msg-body {
+  background: #5b5bd6;
+  color: #fff;
+}
+
+.handoff-msg-human .handoff-msg-body {
+  background: #e8f5ec;
+}
+
+.handoff-reply {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  align-items: flex-end;
+  padding: 12px 20px 18px;
+  border-top: 1px solid #f0f0f3;
+}
+
+.handoff-reply .ant-input {
+  width: 100%;
+}
+
+.handoff-closed {
+  margin: 0 20px 18px;
+}
+
+/* 对话页：转人工提示条、人工客服的回复气泡 */
+.handoff-banner {
+  margin: 12px 16px 0;
+}
+
+.app-avatar-human {
+  background: #e8f5ec;
+  color: #1f8f4d;
+}
+
+.app-bubble-human {
+  background: #e8f5ec;
+  white-space: pre-wrap;
+}
+
+/* 右上角通知铃铛 */
+.notice-panel {
+  width: 340px;
+}
+
+.notice-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 4px;
+}
+
+.notice-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  max-height: 360px;
+  overflow-y: auto;
+}
+
+.notice-item {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  width: 100%;
+  padding: 10px 8px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+}
+
+.notice-item:hover {
+  background: #f5f5f7;
+}
+
+.notice-item span {
+  color: #515154;
+  font-size: 13px;
+}
+
+.notice-item small {
+  color: #86868b;
+}
+
+.notice-item-unread strong::before {
+  content: '';
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  margin-right: 6px;
+  border-radius: 50%;
+  background: #ff3b30;
+}
+
+@media (max-width: 960px) {
+  .handoff-shell {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

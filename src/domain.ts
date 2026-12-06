@@ -187,6 +187,8 @@ export interface CurrentUser {
   deptName: string;
   /** 还在用初始密码：必须先改密码才能继续使用 */
   mustChangePassword?: boolean;
+  /** 能进「人工接管台」（人工客服或管理员） */
+  handoffStaff?: boolean;
 }
 
 export const providerLabels: Record<ProviderKind, string> = {
@@ -365,6 +367,8 @@ export interface ChatMessage {
   steps?: ProcessStep[];
   /** 已转人工 */
   handoff?: boolean;
+  /** 人工客服的回复：回复人姓名（AI 的回答没有） */
+  author?: string;
   /** 等待用户确认的工具调用（status 为 waiting 时有） */
   pending?: PendingConfirm | null;
   feedback?: Feedback;
@@ -383,6 +387,18 @@ export interface Conversation {
   createdAt: string;
   updatedAt: string;
   messages?: ChatMessage[];
+  /** 最近一次转人工的处理进度（没转过为空）。只在读取单个对话时有 */
+  handoff?: ConversationHandoff | null;
+}
+
+/** 提问人看到的转人工进度 */
+export interface ConversationHandoff {
+  id: string;
+  status: 'pending' | 'claimed' | 'closed';
+  assigneeName: string;
+  /** 待接单时排第几 */
+  position: number;
+  closeNote: string;
 }
 
 export interface LogQuery {

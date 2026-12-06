@@ -1,4 +1,4 @@
-import { Suspense, useMemo, useState } from 'react';
+import { Suspense, useEffect, useMemo, useState } from 'react';
 import {
   AppstoreOutlined,
   BarChartOutlined,
@@ -9,6 +9,7 @@ import {
   TeamOutlined,
   BookOutlined,
   CommentOutlined,
+  CustomerServiceOutlined,
   DatabaseOutlined,
   DashboardOutlined,
   DeleteOutlined,
@@ -18,6 +19,7 @@ import {
 } from '@ant-design/icons';
 import {
   App,
+  Badge,
   Button,
   Drawer,
   Dropdown,
@@ -32,9 +34,11 @@ import {
 } from 'antd';
 import type { MenuProps } from 'antd';
 import { Link, Outlet, useLocation, useNavigate } from 'react-router-dom';
-import { ApiError } from '../api';
+import { ApiError, api } from '../api';
 import { roleLabels } from '../domain';
 import ChangePasswordModal from './ChangePasswordModal';
+import NotificationBell from './NotificationBell';
+import type { HandoffSummary } from '../handoffDomain';
 import { useAppState } from '../state/AppState';
 
 const { Header, Content, Sider } = Layout;
@@ -48,6 +52,23 @@ export default function AppShell() {
   const isMobile = !screens.lg;
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [changingPassword, setChangingPassword] = useState(false);
+  const isStaff = Boolean(data.user?.handoffStaff);
+  // 人工客服的导航角标：有多少单在等人接。
+  const [pendingHandoffs, setPendingHandoffs] = useState(0);
+  useEffect(() => {
+    if (!isStaff) {
+      return undefined;
+    }
+    const load = () => void api<HandoffSummary>('/handoffs/summary').then((value) => setPendingHandoffs(value.pending)).catch(() => undefined);
+    load();
+    const timer = window.setInterval(load, 15_000);
+    const onPending = (event: Event) => setPendingHandoffs(Number((event as CustomEvent<number>).detail) || 0);
+    window.addEventListener('handoff-pending', onPending);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener('handoff-pending', onPending);
+    };
+  }, [isStaff]);
 
   const items = useMemo<MenuProps['items']>(() => {
     if (!data.role) {
@@ -105,18 +126,28 @@ export default function AppShell() {
         label: <Link to="/settings">成员与权限</Link>,
       },
     ];
-    // 每种角色只看得到自己用得上的入口
+    const handoffDesk = {
+      key: '/handoffs',
+      icon: <CustomerServiceOutlined />,
+      label: (
+        <Link to="/handoffs">
+          人工接管 <Badge count={pendingHandoffs} size="small" offset={[6, -2]} />
+        </Link>
+      ),
+    };
+    // 每种角色只看得到自己用得上的入口；被标成「人工客服」的人（任何角色）多一个「人工接管」。
+    const staffEntry = isStaff ? [handoffDesk] : [];
     switch (data.role) {
       case 'user':
-        return [workbench, chat, apps];
+        return [workbench, ...staffEntry, chat, apps];
       case 'developer':
-        return [workbench, apps, insights, tools, chat];
+        return [workbench, apps, ...staffEntry, insights, tools, chat];
       case 'manager':
-        return [overview, insights, knowledge, workbench, apps, chat];
+        return [overview, insights, knowledge, workbench, ...staffEntry, apps, chat];
       default:
-        return [overview, insights, knowledge, workbench, apps, tools, chat, ...administration];
+        return [overview, insights, knowledge, workbench, apps, handoffDesk, tools, chat, ...administration];
     }
-  }, [data.role]);
+  }, [data.role, isStaff, pendingHandoffs]);
 
   const selectedKey =
     items
@@ -209,6 +240,7 @@ export default function AppShell() {
             )}
           </Space>
           <Space size={10}>
+            <NotificationBell />
             <Dropdown
               trigger={['click']}
               menu={{

@@ -37,7 +37,24 @@ def migrate_enterprise(connection) -> None:
     # B1：匿名访问时，会改数据的工具怎么处理（off 不提供 / confirm 必须访问者确认）。
     _add_columns(connection, "share_links", {"write_tools": "TEXT NOT NULL DEFAULT 'off'"})
     _add_columns(connection, "api_keys", {"write_tools": "TEXT NOT NULL DEFAULT 'off'"})
-    _add_columns(connection, "users", {"must_change_password": "INTEGER NOT NULL DEFAULT 0"})
+    _add_columns(connection, "users", {
+        "must_change_password": "INTEGER NOT NULL DEFAULT 0",
+        # B3：是否是「人工客服」（可以在人工接管台接单、回复）。管理员不需要这个标记，天然可以。
+        "handoff_staff": "INTEGER NOT NULL DEFAULT 0",
+    })
+    # B3：人工客服在对话里的回复也是一条消息，author_* 记下是谁回的（AI 的回答这两个字段为空）。
+    _add_columns(connection, "messages", {"author_id": "TEXT", "author_name": "TEXT NOT NULL DEFAULT ''"})
+    # B3：转人工记录的处理进度：谁接的单、什么时候接的、什么时候结案、结案说明。
+    _add_columns(connection, "handoffs", {
+        "assignee_id": "TEXT",
+        "assignee_name": "TEXT NOT NULL DEFAULT ''",
+        "claimed_at": "TEXT",
+        "closed_at": "TEXT",
+        "closed_by_name": "TEXT NOT NULL DEFAULT ''",
+        "close_note": "TEXT NOT NULL DEFAULT ''",
+    })
+    connection.execute("CREATE INDEX IF NOT EXISTS idx_handoffs_status ON handoffs(status, created_at)")
+    connection.execute("CREATE INDEX IF NOT EXISTS idx_handoffs_conv ON handoffs(conversation_id, status)")
     _add_columns(connection, "query_logs", {
         "app_id": "TEXT",
         "app_version": "INTEGER NOT NULL DEFAULT 0",
