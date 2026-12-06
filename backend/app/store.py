@@ -1030,6 +1030,8 @@ def _message_out(row) -> dict:
         "feedback": row["feedback"] if "feedback" in row.keys() else "",
         "feedbackReason": row["feedback_reason"] if "feedback_reason" in row.keys() else "",
         "steps": json.loads(row["steps"] or "[]") if "steps" in row.keys() else [],
+        "handoff": bool(row["handoff"]) if "handoff" in row.keys() else False,
+        "pending": json.loads(row["pending"]) if "pending" in row.keys() and row["pending"] else None,
         "createdAt": row["created_at"],
     }
 

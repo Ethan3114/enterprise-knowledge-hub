@@ -19,6 +19,7 @@ from .auth import User, current_user, require_role
 from .dialogue import hit_out, iter_chat, retrieve_knowledge_bases
 from .app_engine import iter_app_conversation_turn
 from .app_store import reset_apps, strip_knowledge_base
+from .store_tools import reset_tools
 from .errors import AppError
 from .pipeline import prepare_build, run_build, save_uploads
 from .store import (
@@ -777,5 +778,6 @@ def clear_workspace(
     reset_workspace()
     # 应用也一并清空，只把内置的「写文章/写周报」恢复成初始状态。
     reset_apps()
+    reset_tools()
     audit.record(user, "清空业务数据", "workspace", "", "全部知识库、模型、应用、对话和日志")
     return {"cleared": True}
