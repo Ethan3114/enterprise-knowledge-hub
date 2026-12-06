@@ -23,7 +23,7 @@ const WorkbenchPage = lazy(() => import('./pages/WorkbenchPage'));
 
 /** 没登录就送去登录页，并记住原来想去的地方，登录后回到那里。 */
 function RequireLogin() {
-  const { data, ready } = useAppState();
+  const { data, ready, justLoggedOut } = useAppState();
   const location = useLocation();
   if (!ready) {
     return (
@@ -32,7 +32,7 @@ function RequireLogin() {
       </div>
     );
   }
-  return data.user ? <Outlet /> : <Navigate to="/login" replace state={{ from: location.pathname }} />;
+  return data.user ? <Outlet /> : <Navigate to="/login" replace state={justLoggedOut ? null : { from: location.pathname }} />;
 }
 
 function RoleGuard({ roles, children }: { roles: Role[]; children: ReactNode }) {

@@ -58,6 +58,8 @@ interface AppStateContextValue {
   /** 账号密码登录；成功后浏览器自动保存登录状态。失败会抛出带中文提示的错误。 */
   login: (account: string, password: string) => Promise<CurrentUser>;
   logout: () => Promise<void>;
+  /** 刚刚主动退出：路由守卫据此不记「原来想去的页面」 */
+  justLoggedOut: boolean;
   refresh: () => Promise<void>;
   createKnowledgeBase: (input: CreateKnowledgeBaseInput) => Promise<string>;
   updateKnowledgeBase: (
@@ -86,6 +88,7 @@ export function AppStateProvider({ children }: PropsWithChildren) {
   const [data, setData] = useState<HubData>(emptyHubData);
   const [ready, setReady] = useState(false);
   const [backendOnline, setBackendOnline] = useState(false);
+  const [justLoggedOut, setJustLoggedOut] = useState(false);
 
   /** 读取「我是谁」和各类基础数据；没登录就清空，页面会回到登录页。 */
   const refresh = useCallback(async () => {
@@ -137,16 +140,19 @@ export function AppStateProvider({ children }: PropsWithChildren) {
       data,
       ready,
       backendOnline,
+      justLoggedOut,
       login: async (account, password) => {
         const result = await api<{ user: CurrentUser }>('/auth/login', {
           method: 'POST',
           body: JSON.stringify({ account, password }),
         });
+        setJustLoggedOut(false);
         await refresh();
         return result.user;
       },
       logout: async () => {
         await api('/auth/logout', { method: 'POST' }).catch(() => undefined);
+        setJustLoggedOut(true);
         setData({ ...emptyHubData });
       },
       refresh,
@@ -241,7 +247,7 @@ export function AppStateProvider({ children }: PropsWithChildren) {
         setBackendOnline(true);
       },
     }),
-    [backendOnline, data, ready, refresh],
+    [backendOnline, data, justLoggedOut, ready, refresh],
   );
 
   return <AppStateContext.Provider value={value}>{children}</AppStateContext.Provider>;

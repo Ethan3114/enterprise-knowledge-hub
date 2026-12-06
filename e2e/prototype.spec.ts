@@ -157,6 +157,15 @@ test('登录、退出和未登录拦截', async ({ page }) => {
   await page.getByRole('button', { name: '账号菜单' }).click();
   await page.getByText('退出登录', { exact: true }).click();
   await expect(page).toHaveURL(/\/login$/);
+
+  // 主动退出后换人登录，进入的是他自己的首页，而不是上一个人停留的页面
+  await page.getByLabel('账号').fill('admin');
+  await page.getByLabel('密码').fill('admin123');
+  await page.getByRole('button', { name: /登\s?录/ }).click();
+  await expect(page).toHaveURL(/\/overview$/);
+  await page.getByRole('button', { name: '账号菜单' }).click();
+  await page.getByText('退出登录', { exact: true }).click();
+
   await page.goto('/knowledge-bases');
   await expect(page).toHaveURL(/\/login$/);
 
