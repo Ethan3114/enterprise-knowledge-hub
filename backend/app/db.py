@@ -29,6 +29,11 @@ CREATE TABLE IF NOT EXISTS models (
   model_id TEXT NOT NULL,
   capability TEXT NOT NULL,
   supports_vision INTEGER NOT NULL DEFAULT 0,
+  context_window INTEGER,
+  tags TEXT NOT NULL DEFAULT '[]',
+  dims INTEGER,
+  supports_tools INTEGER NOT NULL DEFAULT 0,
+  is_default INTEGER NOT NULL DEFAULT 0,
   created_at TEXT NOT NULL,
   UNIQUE(provider_id, model_id)
 );
@@ -53,6 +58,10 @@ CREATE TABLE IF NOT EXISTS knowledge_bases (
   chunk_overlap INTEGER NOT NULL,
   chunk_method TEXT NOT NULL DEFAULT 'recursive',
   child_chunk_size INTEGER NOT NULL DEFAULT 200,
+  rows_per_chunk INTEGER NOT NULL DEFAULT 1,
+  header_as_context INTEGER NOT NULL DEFAULT 1,
+  type TEXT NOT NULL DEFAULT 'general',
+  color TEXT NOT NULL DEFAULT '#6757e8',
   retrieval_mode TEXT NOT NULL,
   retrieval_count INTEGER NOT NULL,
   score_threshold REAL NOT NULL,
@@ -75,6 +84,9 @@ CREATE TABLE IF NOT EXISTS documents (
   error TEXT,
   metadata TEXT NOT NULL DEFAULT '',
   chunk_count INTEGER NOT NULL DEFAULT 0,
+  chunk_config TEXT NOT NULL DEFAULT '',
+  stage TEXT NOT NULL DEFAULT '',
+  progress INTEGER NOT NULL DEFAULT 0,
   selected_at TEXT NOT NULL,
   updated_at TEXT NOT NULL
 );
@@ -90,7 +102,10 @@ CREATE TABLE IF NOT EXISTS chunks (
   token_count INTEGER NOT NULL,
   embedding BLOB,
   embedding_dim INTEGER,
-  tags TEXT NOT NULL DEFAULT ''
+  tags TEXT NOT NULL DEFAULT '',
+  title_path TEXT NOT NULL DEFAULT '',
+  hit_count INTEGER NOT NULL DEFAULT 0,
+  edited INTEGER NOT NULL DEFAULT 0
 );
 
 CREATE VIRTUAL TABLE IF NOT EXISTS chunks_fts USING fts5(
@@ -158,6 +173,15 @@ CREATE TABLE IF NOT EXISTS apps (
   draft_saved_at TEXT,
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL
+);
+
+-- 导入任务：一次「导入向导」确认后创建，页面轮询它看每个文件的进度。
+CREATE TABLE IF NOT EXISTS import_jobs (
+  id TEXT PRIMARY KEY,
+  knowledge_base_id TEXT NOT NULL REFERENCES knowledge_bases(id) ON DELETE CASCADE,
+  document_ids TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  finished_at TEXT
 );
 
 CREATE INDEX IF NOT EXISTS idx_documents_kb ON documents(knowledge_base_id);

@@ -36,6 +36,7 @@ from .dialogue import (
 )
 from .errors import AppError, redact
 from .process_steps import StepLog
+from .store_kb import bump_hit_counts
 from .store import (
     finish_message,
     get_conversation,
@@ -230,6 +231,7 @@ def run_turn(plan: TurnPlan, previous: tuple[str, str], output: TurnOutput) -> I
         if search_query != plan.request_text:
             detail += f"，改写问题：{search_query}"
         yield steps.finish("retrieval", detail)
+    bump_hit_counts([hit.chunk_id for hit in hits])
     output.citations = [hit_out(hit) for hit in hits]
     yield {"type": "citations", "items": output.citations}
 

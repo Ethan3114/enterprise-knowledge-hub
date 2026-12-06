@@ -8,26 +8,19 @@ import csv
 import io
 import re
 from collections.abc import Callable
-from dataclasses import dataclass
 from pathlib import Path
 
 import fitz
 from docx import Document
 from openpyxl import load_workbook
 
+from .blocks import ParseError, TextBlock, read_text
 from .limits import MAX_PDF_PAGES, MAX_TABLE_ROWS, LimitError, extension_of
+from .parse_formats import markdown_to_blocks, parse_html, parse_pptx, parse_txt
+
+__all__ = ["ParseError", "TextBlock", "parse_file"]
 
 VisionRecognizer = Callable[[bytes, str], str]
-
-
-@dataclass(frozen=True)
-class TextBlock:
-    text: str
-    location: str
-
-
-class ParseError(Exception):
-    pass
 
 
 def parse_file(
@@ -39,16 +32,24 @@ def parse_file(
     recognize: VisionRecognizer | None,
     max_pdf_pages: int = MAX_PDF_PAGES,
     max_table_rows: int = MAX_TABLE_ROWS,
+    heading_sections: bool = False,
 ) -> list[TextBlock]:
+    """heading_sections=True 时（选了「按标题」切块），Word 会按标题样式分节；默认保持原来的整段「正文」。"""
     extension = extension_of(path.name)
     if extension == "md":
         return _markdown(path)
+    if extension == "txt":
+        return parse_txt(path)
+    if extension in {"html", "htm"}:
+        return parse_html(path)
+    if extension == "pptx":
+        return parse_pptx(path)
     if extension == "csv":
         return _csv(path, max_table_rows)
     if extension == "xlsx":
         return _xlsx(path, max_table_rows)
     if extension == "docx":
-        return _docx(path, max_table_rows)
+        return _docx(path, max_table_rows, heading_sections)
     if extension == "pdf":
         return _pdf(
             path,
@@ -62,34 +63,8 @@ def parse_file(
     raise ParseError(f"不支持 .{extension or '未知'} 文件")
 
 
-def _read_text(path: Path) -> str:
-    data = path.read_bytes()
-    for encoding in ("utf-8-sig", "utf-8", "gb18030"):
-        try:
-            return data.decode(encoding)
-        except UnicodeDecodeError:
-            continue
-    raise ParseError("文件编码无法识别，请另存为 UTF-8")
-
-
 def _markdown(path: Path) -> list[TextBlock]:
-    text = _read_text(path).strip()
-    if not text:
-        return []
-    matches = list(re.finditer(r"(?m)^#{1,6} .+$", text))
-    if not matches:
-        return [TextBlock(text, "全文")]
-    blocks: list[TextBlock] = []
-    preamble = text[: matches[0].start()].strip()
-    if preamble:
-        blocks.append(TextBlock(preamble, "全文"))
-    for index, match in enumerate(matches):
-        end = matches[index + 1].start() if index + 1 < len(matches) else len(text)
-        body = text[match.start() : end].strip()
-        title = match.group().lstrip("#").strip() or "全文"
-        if body:
-            blocks.append(TextBlock(body, title))
-    return blocks
+    return markdown_to_blocks(read_text(path))
 
 
 def _rows_to_blocks(rows: list[list[str]], location_prefix: str, max_rows: int) -> list[TextBlock]:
@@ -112,12 +87,22 @@ def _rows_to_blocks(rows: list[list[str]], location_prefix: str, max_rows: int) 
             key = header[index].strip() if has_header and index < len(header) and header[index].strip() else f"列{index + 1}"
             pairs.append(f"{key}：{value}")
         if pairs:
-            blocks.append(TextBlock("；".join(pairs), f"{location_prefix}第{start + offset}行"))
+            blocks.append(
+                TextBlock(
+                    "；".join(pairs),
+                    f"{location_prefix}第{start + offset}行",
+                    kind="row",
+                    cells=tuple(cell.strip() for cell in row),
+                    header=tuple(cell.strip() for cell in header) if has_header else (),
+                    prefix=location_prefix,
+                    row_no=start + offset,
+                )
+            )
     return blocks
 
 
 def _csv(path: Path, max_rows: int) -> list[TextBlock]:
-    text = _read_text(path)
+    text = read_text(path)
     rows = [[str(cell) for cell in row] for row in csv.reader(io.StringIO(text))]
     return _rows_to_blocks(rows, "", max_rows)
 
@@ -138,16 +123,38 @@ def _xlsx(path: Path, max_rows: int) -> list[TextBlock]:
     return blocks
 
 
-def _docx(path: Path, max_rows: int) -> list[TextBlock]:
+_HEADING_STYLE = re.compile(r"^(?:heading|标题)\s*(\d)", re.IGNORECASE)
+
+
+def _docx(path: Path, max_rows: int, heading_sections: bool = False) -> list[TextBlock]:
     document = Document(str(path))
     blocks: list[TextBlock] = []
-    paragraphs = [paragraph.text.strip() for paragraph in document.paragraphs if paragraph.text.strip()]
-    if paragraphs:
-        blocks.append(TextBlock("\n".join(paragraphs), "正文"))
+    if heading_sections:
+        blocks.extend(markdown_to_blocks(_docx_as_markdown(document)))
+    else:
+        paragraphs = [paragraph.text.strip() for paragraph in document.paragraphs if paragraph.text.strip()]
+        if paragraphs:
+            blocks.append(TextBlock("\n".join(paragraphs), "正文"))
     for index, table in enumerate(document.tables, start=1):
         rows = [[cell.text.strip() for cell in row.cells] for row in table.rows]
         blocks.extend(_rows_to_blocks(rows, f"表格{index} ", max_rows))
     return blocks
+
+
+def _docx_as_markdown(document) -> str:
+    """把 Word 里用「标题 1/2/3」样式的段落改写成 # 标题，方便按标题层级分节。"""
+    lines: list[str] = []
+    for paragraph in document.paragraphs:
+        text = paragraph.text.strip()
+        if not text:
+            continue
+        style = paragraph.style.name if paragraph.style is not None else ""
+        match = _HEADING_STYLE.match(style or "")
+        if match and 1 <= int(match.group(1)) <= 6:
+            lines.append("#" * int(match.group(1)) + " " + text)
+        else:
+            lines.append(text)
+    return "\n".join(lines)
 
 
 def _pdf(
@@ -173,11 +180,11 @@ def _pdf(
             location = f"第{index}页"
             # 只有几乎抽不出文字的页面才交给视觉模型，避免把短标题页当成扫描件。
             if len(text) >= 8:
-                blocks.append(TextBlock(text, location))
+                blocks.append(TextBlock(text, location, kind="page"))
                 continue
             if not ocr_enabled:
                 if text:
-                    blocks.append(TextBlock(text, location))
+                    blocks.append(TextBlock(text, location, kind="page"))
                 else:
                     skipped_scan = True
                 continue
@@ -186,7 +193,7 @@ def _pdf(
             image = page.get_pixmap(matrix=fitz.Matrix(1.4, 1.4), alpha=False).tobytes("png")
             recognized = recognize(image, "image/png").strip()
             if recognized:
-                blocks.append(TextBlock(recognized, location))
+                blocks.append(TextBlock(recognized, location, kind="page"))
         if not blocks and skipped_scan:
             raise ParseError("没有提取到文字。扫描页需要打开“扫描页识别”并选择视觉模型")
         return blocks

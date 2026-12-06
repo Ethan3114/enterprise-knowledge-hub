@@ -28,6 +28,11 @@ class Hit:
     document_metadata: dict | None = None
     # 用于页面「在知识库中打开」：定位到引用的分块和所属文件。
     document_id: str = ""
+    # 各路检索的成绩，检索测试页用来解释「为什么是它」：名次从 1 开始，没上榜就是 None。
+    semantic_rank: int | None = None
+    keyword_rank: int | None = None
+    rrf_score: float | None = None
+    title_path: str = ""
 
 
 def _document_metadata(row: dict) -> dict | None:
@@ -94,11 +99,17 @@ def keyword_ranking(connection, knowledge_base_ids: list[str], query: str) -> li
     return [row["chunk_id"] for row in found]
 
 
-def _fuse(rankings: list[list[str]]) -> list[str]:
+def _fuse_scores(rankings: list[list[str]]) -> dict[str, float]:
+    """倒数排名融合（RRF）：每一路的名次越靠前，加的分越多，几路的分数相加。"""
     scores: dict[str, float] = {}
     for ranking in rankings:
         for position, chunk_id in enumerate(ranking):
             scores[chunk_id] = scores.get(chunk_id, 0) + 1 / (60 + position + 1)
+    return scores
+
+
+def _fuse(rankings: list[list[str]]) -> list[str]:
+    scores = _fuse_scores(rankings)
     return sorted(scores, key=lambda chunk_id: scores[chunk_id], reverse=True)
 
 
@@ -123,12 +134,16 @@ def search(
     )
     if keyword_ids is None:
         keyword_ids = []
+    rrf_scores: dict[str, float] = {}
+    semantic_ranks = {chunk_id: index + 1 for index, (chunk_id, _score) in enumerate(semantic)}
+    keyword_ranks = {chunk_id: index + 1 for index, chunk_id in enumerate(keyword_ids)}
     if retrieval_mode == "semantic":
         ordered = [chunk_id for chunk_id, _score in semantic]
     elif retrieval_mode == "keyword":
         ordered = keyword_ids
     else:
         ordered = _fuse([[chunk_id for chunk_id, _score in semantic], keyword_ids])
+        rrf_scores = _fuse_scores([[chunk_id for chunk_id, _score in semantic], keyword_ids])
 
     semantic_scores = dict(semantic)
     chosen_ids = [chunk_id for chunk_id in ordered if chunk_id in by_id][:CANDIDATE_LIMIT]
@@ -168,6 +183,10 @@ def search(
                 rerank_score=rerank_scores.get(chunk_id),
                 document_metadata=_document_metadata(row),
                 document_id=row.get("document_id") or "",
+                semantic_rank=semantic_ranks.get(chunk_id),
+                keyword_rank=keyword_ranks.get(chunk_id) if retrieval_mode != "semantic" else None,
+                rrf_score=rrf_scores.get(chunk_id),
+                title_path=row.get("title_path") or "",
             )
         )
         used_tokens += token_count
