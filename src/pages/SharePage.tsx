@@ -129,6 +129,7 @@ export default function SharePage() {
           onSend={(question, fields) => void send(question, fields)}
           onResume={(message, answer) => void resume(message, answer)}
           blockedReason={usedUp ? '这个链接的使用次数已用完' : undefined}
+          outputFormat={info.outputFormat}
         />
       </div>
       <footer className="share-footer">

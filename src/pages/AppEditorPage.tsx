@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import { ArrowLeftOutlined, CloudUploadOutlined, PauseCircleOutlined, SaveOutlined } from '@ant-design/icons';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { ArrowLeftOutlined, CloudUploadOutlined, PauseCircleOutlined, SaveOutlined, SyncOutlined } from '@ant-design/icons';
 import { Alert, App, Button, Card, Empty, Modal, Tabs, Tag, Typography } from 'antd';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { ApiError, api } from '../api';
@@ -21,7 +21,23 @@ import VersionsPanel from '../components/editor/VersionsPanel';
 import VisibilitySection from '../components/editor/VisibilitySection';
 import PageFrame from '../components/PageFrame';
 import type { Tool } from '../toolsDomain';
+import { useAutosave, type AutosaveResult } from '../useAutosave';
 import { useAppState } from '../state/AppState';
+
+/** 草稿或基本信息有没有改过（和服务器上已保存的对比）。 */
+function hasChanges(app: AppDetail | null, draft: AppDraft | null, meta: AppMeta): boolean {
+  if (!app || !draft) {
+    return false;
+  }
+  return (
+    JSON.stringify(draft) !== JSON.stringify(app.draft) ||
+    meta.name !== app.name ||
+    meta.description !== app.description ||
+    meta.scene !== app.scene ||
+    meta.icon !== app.icon ||
+    meta.color !== app.color
+  );
+}
 
 /** 简易应用和 Agent 的编排页：左边改配置，右边实时调试；保存的是「草稿」，点「上线」后使用者才看得到。 */
 export default function AppEditorPage() {
@@ -67,19 +83,18 @@ export default function AppEditorPage() {
     };
   }, [appId]);
 
-  const dirty = useMemo(() => {
-    if (!app || !draft) {
-      return false;
+  const dirty = useMemo(() => hasChanges(app, draft, meta), [app, draft, meta]);
+  // 改过一次之后「保存」按钮一直可点（自动保存可能已经存好了，这时点它只提示「已保存」）。
+  const [touched, setTouched] = useState(false);
+  useEffect(() => {
+    if (dirty) {
+      setTouched(true);
     }
-    return (
-      JSON.stringify(draft) !== JSON.stringify(app.draft) ||
-      meta.name !== app.name ||
-      meta.description !== app.description ||
-      meta.scene !== app.scene ||
-      meta.icon !== app.icon ||
-      meta.color !== app.color
-    );
-  }, [app, draft, meta]);
+  }, [dirty]);
+  // 保存时总是用最新的数据；同一时间只允许一次保存在进行（手动保存和自动保存排队）。
+  const latest = useRef({ app, draft, meta });
+  latest.current = { app, draft, meta };
+  const inflight = useRef<Promise<unknown> | null>(null);
 
   useEffect(() => {
     if (!dirty) {
@@ -90,32 +105,64 @@ export default function AppEditorPage() {
     return () => window.removeEventListener('beforeunload', warn);
   }, [dirty]);
 
-  /** 保存：先存配置（草稿），再存名称、图标这些基本信息。成功返回最新的应用。 */
-  const save = async (): Promise<AppDetail | null> => {
-    if (!app || !draft) {
-      return null;
+  /**
+   * 保存：先存配置（草稿），再存名称、图标这些基本信息。手动保存和自动保存共用。
+   * 保存期间用户又改了内容时，只把「刚存下去的那一份」记为已保存，不会用服务器返回的内容覆盖用户新改的。
+   */
+  const persist = async (): Promise<AutosaveResult> => {
+    while (inflight.current) {
+      await inflight.current.catch(() => undefined);
     }
-    if (!meta.name.trim()) {
-      messageApi.error('请填写应用名称');
-      return null;
+    const { app: base, draft: sent, meta: sentMeta } = latest.current;
+    if (!base || !sent) {
+      return { ok: false, reason: '应用还没读取完成' };
     }
+    if (!hasChanges(base, sent, sentMeta)) {
+      return { ok: true };
+    }
+    if (!sentMeta.name.trim()) {
+      return { ok: false, reason: '请填写应用名称', blocked: true };
+    }
+    const task = (async () => {
+      await api(`/apps/${base.id}/draft`, { method: 'PUT', body: JSON.stringify(sent) });
+      return api<AppDetail>(`/apps/${base.id}`, { method: 'PATCH', body: JSON.stringify({ ...sentMeta, name: sentMeta.name.trim() }) });
+    })();
+    inflight.current = task;
+    try {
+      const updated = await task;
+      const untouched = latest.current.draft === sent;
+      setApp({ ...updated, draft: untouched ? updated.draft : sent });
+      if (untouched) {
+        setDraft(updated.draft);
+      }
+      return { ok: true };
+    } catch (reason) {
+      return { ok: false, reason: reason instanceof ApiError ? reason.message : '保存失败' };
+    } finally {
+      inflight.current = null;
+    }
+  };
+
+  /** 点「保存」按钮（或发布 / 返回前保存）：失败时弹出原因。成功（包括「已经被自动保存了」）返回 true。 */
+  const save = async (): Promise<boolean> => {
     setSaving(true);
     try {
-      await api(`/apps/${app.id}/draft`, { method: 'PUT', body: JSON.stringify(draft) });
-      const updated = await api<AppDetail>(`/apps/${app.id}`, {
-        method: 'PATCH',
-        body: JSON.stringify({ ...meta, name: meta.name.trim() }),
-      });
-      setApp(updated);
-      setDraft(updated.draft);
-      return updated;
-    } catch (reason) {
-      messageApi.error(reason instanceof ApiError ? reason.message : '保存失败');
-      return null;
+      const result = await persist();
+      if (!result.ok) {
+        messageApi.error(result.reason);
+      }
+      return result.ok;
     } finally {
       setSaving(false);
     }
   };
+
+  const autosave = useAutosave({
+    enabled: Boolean(app && draft),
+    dirty,
+    changeKey: `${JSON.stringify(draft)}|${meta.name}|${meta.description}|${meta.scene}|${meta.icon}|${meta.color}`,
+    run: persist,
+  });
 
   const handleSave = async () => {
     if (await save()) {
@@ -179,8 +226,9 @@ export default function AppEditorPage() {
     });
   };
 
-  const goBack = () => {
-    if (dirty && !window.confirm('有修改还没保存，确定离开吗？')) {
+  /** 返回前先把没存的修改存下来；存不了才问用户是不是放弃。 */
+  const goBack = async () => {
+    if (dirty && !(await persist()).ok && !window.confirm('有修改还没保存成功，确定离开吗？')) {
       return;
     }
     navigate('/apps');
@@ -217,8 +265,8 @@ export default function AppEditorPage() {
       }
       actions={
         <>
-          <Button icon={<ArrowLeftOutlined />} onClick={goBack}>返回应用</Button>
-          <Button icon={<SaveOutlined />} loading={saving} disabled={!dirty} onClick={() => void handleSave()}>
+          <Button icon={<ArrowLeftOutlined />} onClick={() => void goBack()}>返回应用</Button>
+          <Button icon={<SaveOutlined />} loading={saving} disabled={!dirty && !touched} onClick={() => void handleSave()}>
             保存
           </Button>
           {app.status === 'published' ? (
@@ -239,7 +287,19 @@ export default function AppEditorPage() {
         {app.liveVersion ? <Tag color="blue">线上 v{app.liveVersion}</Tag> : null}
         {app.status === 'published' && app.hasUnpublishedChanges ? <Tag color="gold">草稿有未发布的修改</Tag> : null}
         {isFlow ? <Button size="small" onClick={() => setInfoOpen(true)}>应用信息与可见范围</Button> : null}
-        {dirty ? <Tag color="warning">有未保存的修改</Tag> : <Typography.Text type="secondary" className="small-text">已保存{app.draftSavedAt ? ` · ${shortTime(app.draftSavedAt)}` : ''}</Typography.Text>}
+        <span data-testid="save-status" className="save-status">
+          {autosave.status === 'saving' ? (
+            <Tag icon={<SyncOutlined spin />} color="processing">正在自动保存…</Tag>
+          ) : autosave.status === 'error' ? (
+            <Tag color="error">自动保存失败：{autosave.reason}。点右上角「保存」重试</Tag>
+          ) : autosave.status === 'blocked' ? (
+            <Tag color="warning">{autosave.reason}，暂时不能自动保存</Tag>
+          ) : dirty ? (
+            <Tag color="warning">有未保存的修改，稍后自动保存</Tag>
+          ) : (
+            <Typography.Text type="secondary" className="small-text">已保存{app.draftSavedAt ? ` · ${shortTime(app.draftSavedAt)}` : ''}</Typography.Text>
+          )}
+        </span>
       </div>
       {data.models.every((model) => model.capability !== 'llm') ? (
         <Alert showIcon type="warning" title="还没有配置对话模型，调试前请先到「模型」页添加。" className="page-alert" />

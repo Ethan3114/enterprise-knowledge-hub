@@ -10,7 +10,7 @@ from collections.abc import Iterator
 from . import access
 from .dialogue import grounded_context, hit_out, retrieve_knowledge_bases
 from .errors import AppError
-from .flow_exec_common import ExecContext, NodeResult, call_model, clip
+from .flow_exec_common import ExecContext, NodeResult, call_model, clip, stream_model
 from .store_kb import bump_hit_counts
 
 OTHER_LABELS = ("其他", "其它", "以上都不是")
@@ -51,14 +51,13 @@ def run_doc_parse(ctx: ExecContext, node: dict) -> Iterator[dict]:
 def run_llm(ctx: ExecContext, node: dict) -> Iterator[dict]:
     config = node["config"]
     history = ctx.state["history"][-config["historyTurns"] * 2:] if config["historyTurns"] else []
-    answer = call_model(
+    answer = yield from stream_model(
         ctx, config["modelConfigId"], ctx.pool.render(config["system"]), ctx.pool.render(config["prompt"]),
-        temperature=config["temperature"], max_tokens=config["maxTokens"], history=history,
+        temperature=config["temperature"], max_tokens=config["maxTokens"], history=history, preview_node=node["id"],
     )
     if not answer:
         raise AppError("模型没有返回内容")
     return NodeResult({"回答": answer}, detail=f"生成 {len(answer)} 字", output=clip(answer))
-    yield
 
 
 def run_classify(ctx: ExecContext, node: dict) -> Iterator[dict]:

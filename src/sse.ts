@@ -3,7 +3,7 @@ import type { PendingConfirm, ProcessStep, RetrievalHit } from './domain';
 
 /** 后端流式接口（SSE）发来的一个事件。不同 type 带不同字段。 */
 export interface StreamEvent {
-  type: 'route' | 'citations' | 'token' | 'step' | 'done' | 'error' | 'confirm_required' | 'input_required' | 'handoff' | 'paused' | 'resumed';
+  type: 'route' | 'citations' | 'token' | 'step' | 'done' | 'error' | 'confirm_required' | 'input_required' | 'handoff' | 'paused' | 'resumed' | 'preview';
   /** token：新增的一小段文字 */
   text?: string;
   /** citations：引用的资料 */
@@ -43,6 +43,8 @@ export interface StreamEvent {
   options?: { id: string; label: string }[];
   allowNote?: boolean;
   round?: number;
+  /** preview（Chat Flow 的 AI 节点正在写的草稿）：reset 表示这个节点的第一段，页面据此换掉上一份草稿 */
+  reset?: boolean;
   /** paused（分享链接）：续答凭证，只有第一次暂停才有明文；expiresAt 是它的过期时间 */
   resumeToken?: string | null;
   expiresAt?: string;

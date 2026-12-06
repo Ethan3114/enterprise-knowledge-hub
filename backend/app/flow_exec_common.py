@@ -54,18 +54,41 @@ def add_usage(ctx: ExecContext, usage_box: dict) -> None:
         ctx.state["usage"][key] = int(ctx.state["usage"].get(key) or 0) + int(usage_box.get(key) or 0)
 
 
-def call_model(ctx: ExecContext, model_id: str | None, system: str, prompt: str, *,
-               temperature: float, max_tokens: int | None, history: list[dict] | None = None) -> str:
-    """调一次模型，返回完整文字。AI 对话、问题分类、信息提取都走这里。"""
+def stream_model(ctx: ExecContext, model_id: str | None, system: str, prompt: str, *,
+                 temperature: float, max_tokens: int | None, history: list[dict] | None = None,
+                 preview_node: str | None = None) -> Iterator[dict]:
+    """调一次模型。边生成边发 preview 事件（只给「AI 对话」节点用，让访客看到文字一个个出来），
+    生成结束时返回完整文字（用 `text = yield from stream_model(...)` 接收）。
+
+    preview 事件只是「正在写的草稿」，不进最终回答，也不落库：最终回答仍然由「指定回复」节点决定。
+    配置了敏感词、或没有人在场的运行（评测）不发预览：敏感词要整段替换后才能给人看。
+    """
     provider, model = _bundle(model_id, "llm", "对话")
     messages: list = [SystemMessage(content=system)] if system.strip() else []
     for item in history or []:
         messages.append(HumanMessage(content=item["content"]) if item["role"] == "user" else _assistant(item["content"]))
     messages.append(HumanMessage(content=prompt))
+    show = bool(preview_node) and not ctx.auto and not ctx.state["settings"]["security"]["sensitiveWords"]
     box: dict = {}
-    text = "".join(clients.stream_answer(provider, model, messages, box, temperature=temperature, max_tokens=max_tokens))
+    pieces: list[str] = []
+    for piece in clients.stream_answer(provider, model, messages, box, temperature=temperature, max_tokens=max_tokens):
+        if show:
+            # reset：这是这个节点的第一段文字（重试时也会重新开始），页面据此清掉上一份草稿。
+            yield {"type": "preview", "nodeId": preview_node, "text": piece, **({"reset": True} if not pieces else {})}
+        pieces.append(piece)
     add_usage(ctx, box)
-    return text.strip()
+    return "".join(pieces).strip()
+
+
+def call_model(ctx: ExecContext, model_id: str | None, system: str, prompt: str, *,
+               temperature: float, max_tokens: int | None, history: list[dict] | None = None) -> str:
+    """调一次模型，返回完整文字（不发预览）。问题分类、信息提取走这里。"""
+    generator = stream_model(ctx, model_id, system, prompt, temperature=temperature, max_tokens=max_tokens, history=history)
+    try:
+        while True:
+            next(generator)
+    except StopIteration as done:
+        return done.value
 
 
 def _assistant(content: str):

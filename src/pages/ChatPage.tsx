@@ -22,6 +22,7 @@ import {
 } from 'antd';
 import { Link } from 'react-router-dom';
 import { ApiError, api, apiStream } from '../api';
+import AnswerText from '../components/AnswerText';
 import ChunkTags from '../components/ChunkTags';
 import FeedbackButtons from '../components/FeedbackButtons';
 import StepBar from '../components/StepBar';
@@ -231,7 +232,11 @@ export default function ChatPage() {
               {messages.map((message) => (
                 <div key={message.id} className={message.role === 'user' ? 'bubble bubble-user' : 'bubble bubble-assistant'}>
                   {message.role === 'assistant' ? <StepBar steps={message.steps} /> : null}
-                  <Typography.Text>{message.content || (streaming ? '正在组织回答' : '')}</Typography.Text>
+                  {message.role === 'assistant' && message.content ? (
+                    <AnswerText text={message.content} live={streaming && message.status === 'building' && message === messages[messages.length - 1]} />
+                  ) : (
+                    <Typography.Text>{message.content || (streaming ? '正在组织回答' : '')}</Typography.Text>
+                  )}
                   {message.role === 'assistant' && message.status === 'success' && !message.id.startsWith('local-') ? (
                     <FeedbackButtons
                       message={message}

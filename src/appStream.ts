@@ -38,6 +38,8 @@ export function applyStreamEvent(messages: ChatMessage[], event: StreamEvent): C
     updated = { ...last, citations: event.items ?? [] };
   } else if (event.type === 'token' && event.text) {
     updated = { ...last, content: last.content + event.text };
+  } else if (event.type === 'preview' && event.text) {
+    updated = { ...last, preview: event.reset ? event.text : (last.preview ?? '') + event.text };
   } else if (event.type === 'confirm_required' || event.type === 'input_required') {
     updated = { ...last, status: 'waiting', pending: pendingFromEvent(event) };
   } else if (event.type === 'paused') {
@@ -47,11 +49,24 @@ export function applyStreamEvent(messages: ChatMessage[], event: StreamEvent): C
   } else if (event.type === 'handoff') {
     updated = { ...last, handoff: true };
   } else if (event.type === 'done') {
-    updated = { ...last, status: 'success', id: event.messageId ?? last.id };
+    updated = { ...last, status: 'success', id: event.messageId ?? last.id, preview: undefined };
   } else if (event.type === 'error') {
     updated = { ...last, status: 'failed', content: last.content || event.message || '回答失败' };
   }
   return [...messages.slice(0, -1), updated];
+}
+
+/**
+ * 流结束后会重新读一遍服务器上的对话。草稿（preview）不落库，但「停下来等用户」的那条消息
+ * 还要让用户看到刚才 AI 写的草稿（比如大纲），所以把本地的草稿接到新读到的同一条消息上。
+ */
+export function carryPreview(current: ChatMessage[], loaded: ChatMessage[]): ChatMessage[] {
+  const last = loaded[loaded.length - 1];
+  if (!last || last.role !== 'assistant' || last.status !== 'waiting' || last.content) {
+    return loaded;
+  }
+  const preview = current.find((item) => item.id === last.id)?.preview;
+  return preview ? [...loaded.slice(0, -1), { ...last, preview }] : loaded;
 }
 
 /** 表单应用发送时，「我的问题」那条气泡显示填写内容，而不是空白。 */
