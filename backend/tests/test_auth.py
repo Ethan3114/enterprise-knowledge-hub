@@ -170,7 +170,8 @@ def test_workspace_reset_is_admin_only_and_keeps_accounts(client: TestClient):
 def test_audit_log_records_actions_for_admin_only(client: TestClient):
     admin = admin_headers(client)
     user = make_user(client, admin, "kim", "user")
-    logs = client.get("/api/audit-logs", headers=admin).json()
+    # B4 起登录成功也会记审计，所以按动作筛出「创建成员」再看
+    logs = client.get("/api/audit-logs?action=创建成员", headers=admin).json()
     assert logs[0]["action"] == "创建成员" and logs[0]["targetName"] == "kim" and logs[0]["userName"] == "管理员"
     assert client.get("/api/audit-logs", headers=user["headers"]).status_code == 403
     assert client.get("/api/audit-logs?q=kim", headers=admin).json()

@@ -8,14 +8,19 @@
   GET/POST/PATCH /api/users 成员管理（仅平台管理员）
   GET/POST/PATCH/DELETE /api/departments  部门管理（读取所有人可用，修改仅平台管理员）
   GET  /api/directory       部门和成员的简要名单，给「选择可见范围/协作者」用
-  GET  /api/audit-logs      审计日志（仅平台管理员）
+  GET  /api/audit-logs      审计日志（仅平台管理员，可按关键词、动作、起止日期筛）
+  GET  /api/audit-logs/export  把筛选结果导出成 CSV（仅平台管理员）；登录成功 / 失败也会记进审计日志
 """
 
-from fastapi import APIRouter, Depends, Query, Response
+from datetime import datetime
+
+from fastapi import APIRouter, Depends, Query, Request, Response
+from fastapi.responses import Response as RawResponse
 from pydantic import BaseModel, ConfigDict, Field
 
 from . import audit
 from .auth import (
+    LoginFailed,
     ROLE_LABELS,
     ROLES,
     SESSION_COOKIE,
@@ -115,8 +120,18 @@ def _clean_text(value: str, label: str, limit: int) -> str:
 
 
 @router.post("/auth/login")
-def login_route(payload: LoginIn, response: Response) -> dict:
-    user = login(payload.account, payload.password)
+def login_route(payload: LoginIn, request: Request, response: Response) -> dict:
+    where = f"来自 {request.client.host}" if request.client else "来源未知"
+    try:
+        user = login(payload.account, payload.password)
+    except LoginFailed as error:
+        # 登录失败也记审计：时间、填的账号、原因、来源 IP（绝不记密码）。
+        audit.record(
+            None, "登录失败", "login", "", payload.account.strip()[:60], f"{error.reason}；{where}",
+            actor_name=payload.account.strip() or "（空账号）",
+        )
+        raise
+    audit.record(user, "登录成功", "login", user.id, user.account, where)
     token, expires = create_session(user.id)
     # HttpOnly：页面上的脚本读不到这个 Cookie；SameSite=Lax：别的网站发起的请求不会带上它。
     response.set_cookie(
@@ -278,8 +293,31 @@ def read_directory(_user: User = Depends(current_user)) -> dict:
 def read_audit_logs(
     q: str | None = None,
     action: str | None = None,
+    since: str | None = None,
+    until: str | None = None,
     limit: int = Query(default=200, ge=1, le=500),
     _user: User = Depends(require_role("admin")),
 ) -> list[dict]:
-    return audit.list_audit(q=q, action=action, limit=limit)
+    return audit.list_audit(q=q, action=action, limit=limit, since=since, until=until)
 
+
+@router.get("/audit-logs/export")
+def export_audit_logs(
+    q: str | None = None,
+    action: str | None = None,
+    since: str | None = None,
+    until: str | None = None,
+    user: User = Depends(require_role("admin")),
+) -> RawResponse:
+    """把当前筛选结果导出成 CSV 下载（仅管理员）。导出这个动作本身也会记进审计日志。"""
+    text, count = audit.export_csv(q=q, action=action, since=since, until=until)
+    conditions = "；".join(
+        f"{label} {value}" for label, value in (("关键词", q), ("动作", action), ("从", since), ("到", until)) if value
+    )
+    audit.record(user, "导出审计日志", "audit", "", "审计日志", f"{count} 行" + (f"（{conditions}）" if conditions else ""))
+    filename = f"audit-logs-{datetime.now().strftime('%Y%m%d-%H%M%S')}.csv"
+    return RawResponse(
+        content=text.encode("utf-8"),
+        media_type="text/csv; charset=utf-8",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"', "Cache-Control": "no-store"},
+    )

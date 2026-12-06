@@ -149,7 +149,7 @@ def test_http_tool_runs_with_path_parameter_and_encrypted_secret(client, fake, m
     # 密钥的值：库里是密文，接口里没有明文
     with transaction() as connection:
         stored = connection.execute("SELECT value FROM secrets").fetchone()["value"]
-    assert stored.startswith("enc:v1:") and "SECRET" not in stored
+    assert stored.startswith("enc:v2:") and "SECRET" not in stored
     assert secret_value(secret["id"]) == "tok-SECRET-123456"
     for response in (client.get("/api/secrets", headers=admin), client.get("/api/tools", headers=admin),
                      client.get(f"/api/tools/{created['id']}", headers=admin)):

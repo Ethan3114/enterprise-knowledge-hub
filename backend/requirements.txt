@@ -12,3 +12,4 @@ numpy==2.5.4
 jieba==0.42.1
 pytest==9.1.1
 tiktoken==0.14.0
+cryptography==51.0.1

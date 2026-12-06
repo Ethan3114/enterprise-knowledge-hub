@@ -18,7 +18,7 @@ interface SecretForm {
   note: string;
 }
 
-/** 密钥库：存放工具要用的 API 密钥。值加密保存，页面上永远看不到，只能新增或换成新的。 */
+/** 密钥库：存放工具要用的 API 密钥，以及模型服务商的 API Key（B4 起，自动放进来）。值加密保存，页面上永远看不到，只能新增或换成新的。 */
 export default function SecretsPanel({ secrets, canManage, onChanged }: SecretsPanelProps) {
   const { message: messageApi, modal } = App.useApp();
   const [editing, setEditing] = useState<Secret | 'new' | null>(null);
@@ -58,7 +58,7 @@ export default function SecretsPanel({ secrets, canManage, onChanged }: SecretsP
   const remove = (secret: Secret) => {
     modal.confirm({
       title: `删除密钥「${secret.name}」？`,
-      content: secret.usedBy.length ? `它正被这些工具使用：${secret.usedBy.join('、')}，需要先改掉它们。` : '删除后无法恢复。',
+      content: secret.usedBy.length ? `它正被这些地方使用：${secret.usedBy.join('、')}，需要先改掉它们。` : '删除后无法恢复。',
       okText: '确认删除',
       cancelText: '取消',
       okButtonProps: { danger: true },
@@ -80,7 +80,7 @@ export default function SecretsPanel({ secrets, canManage, onChanged }: SecretsP
         showIcon
         type="info"
         title="密钥只进不出"
-        description="密钥的值加密保存在服务器上，保存后页面上不会再显示；工具调用日志里也不会出现它。"
+        description="密钥的值加密保存在服务器上，保存后页面上不会再显示；工具调用日志里也不会出现它。「模型服务商」用途的密钥是添加服务商时自动放进来的：想轮换就点「修改」换新值；要删除请到「模型」页删除对应的服务商。"
         className="page-alert"
       />
       <div className="secrets-toolbar">
@@ -98,9 +98,15 @@ export default function SecretsPanel({ secrets, canManage, onChanged }: SecretsP
         locale={{ emptyText: '还没有密钥' }}
         columns={[
           { title: '名称', dataIndex: 'name', render: (name: string) => <code>{name}</code> },
+          {
+            title: '用途',
+            dataIndex: 'purpose',
+            width: 110,
+            render: (purpose: Secret['purpose']) => (purpose === 'provider' ? <Tag color="purple">模型服务商</Tag> : <Tag>工具鉴权</Tag>),
+          },
           { title: '备注', dataIndex: 'note' },
           {
-            title: '被哪些工具使用',
+            title: '被谁使用',
             dataIndex: 'usedBy',
             render: (used: string[]) => (used.length ? used.map((name) => <Tag key={name}>{name}</Tag>) : <Typography.Text type="secondary">暂无</Typography.Text>),
           },
@@ -115,7 +121,7 @@ export default function SecretsPanel({ secrets, canManage, onChanged }: SecretsP
                       <Button size="small" icon={<EditOutlined />} onClick={() => open(secret)} aria-label={`修改密钥 ${secret.name}`}>
                         修改
                       </Button>
-                      <Button size="small" danger icon={<DeleteOutlined />} onClick={() => remove(secret)} aria-label={`删除密钥 ${secret.name}`} />
+                      <Button size="small" danger icon={<DeleteOutlined />} disabled={secret.purpose === 'provider'} title={secret.purpose === 'provider' ? '随模型服务商一起删除' : undefined} onClick={() => remove(secret)} aria-label={`删除密钥 ${secret.name}`} />
                     </div>
                   ),
                 },

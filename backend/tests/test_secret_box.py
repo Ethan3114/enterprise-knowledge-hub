@@ -18,7 +18,7 @@ from helpers import admin_headers
 
 def test_roundtrip_and_empty_value():
     token = secret_box.encrypt("sk-abc-123")
-    assert token.startswith("enc:v1:") and "sk-abc-123" not in token
+    assert token.startswith("enc:v2:") and "sk-abc-123" not in token
     assert secret_box.decrypt(token) == "sk-abc-123"
     assert secret_box.encrypt("") == "" and secret_box.decrypt("") == ""
     # 已经加密过的不会再加密一次；没加密的旧数据原样读出
@@ -67,9 +67,11 @@ def test_provider_key_is_stored_encrypted_and_never_returned():
             json={"kind": "deepseek", "name": "DS", "baseUrl": "https://api.deepseek.com", "apiKey": "sk-secret-value"},
         ).json()
         assert created["hasApiKey"] is True and "sk-secret-value" not in str(client.get("/api/providers", headers=admin).json())
+        # B4：密钥放进密钥库，providers.api_key 留空，密钥库里存的是密文
         with transaction() as connection:
-            stored = connection.execute("SELECT api_key FROM providers").fetchone()[0]
-        assert stored.startswith("enc:v1:") and "sk-secret-value" not in stored
+            assert connection.execute("SELECT api_key FROM providers").fetchone()[0] == ""
+            stored = connection.execute("SELECT value FROM secrets WHERE purpose = 'provider'").fetchone()[0]
+        assert stored.startswith("enc:v2:") and "sk-secret-value" not in stored
         assert get_provider_row(created["id"])["api_key"] == "sk-secret-value"
         model = insert_model(created["id"], "对话", "deepseek-chat", "llm", False)
         assert get_model_bundle(model["id"])[0]["api_key"] == "sk-secret-value"
@@ -78,11 +80,15 @@ def test_provider_key_is_stored_encrypted_and_never_returned():
 def test_plaintext_keys_from_before_are_encrypted_on_startup():
     with TestClient(create_app()):
         provider = insert_provider("custom", "旧服务商", "https://old.example.com", "sk-old")
+        # 造一条「升级前」的老数据：明文密钥直接放在 providers.api_key，没有进密钥库
         with transaction() as connection:
-            connection.execute("UPDATE providers SET api_key = 'sk-legacy-plain' WHERE id = ?", (provider["id"],))
+            connection.execute("DELETE FROM secrets")
+            connection.execute(
+                "UPDATE providers SET api_key = 'sk-legacy-plain', secret_id = NULL WHERE id = ?", (provider["id"],)
+            )
         assert encrypt_plain_api_keys() == 1
         with transaction() as connection:
             stored = connection.execute("SELECT api_key FROM providers").fetchone()[0]
-        assert stored.startswith("enc:v1:")
+        assert stored.startswith("enc:v2:")
         assert get_provider_row(provider["id"])["api_key"] == "sk-legacy-plain"
         assert encrypt_plain_api_keys() == 0

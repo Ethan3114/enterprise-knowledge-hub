@@ -9,7 +9,7 @@ import numpy as np
 
 from .config import files_dir
 from .db import init_db, transaction
-from . import secret_box
+from . import provider_vault, secret_box
 from .metadata import normalize_metadata, tag_text
 from .migrate_enterprise import adopt_legacy_conversations, encrypt_plain_api_keys, migrate_enterprise
 from .schema_eval import EPOCH_TRIGGERS
@@ -33,7 +33,8 @@ def provider_out(row) -> dict:
         "kind": row["kind"],
         "name": row["name"],
         "baseUrl": row["base_url"],
-        "hasApiKey": bool(row["api_key"]),
+        "hasApiKey": bool(row["api_key"] or (row["secret_id"] if "secret_id" in row.keys() else None)),
+        "keyInVault": bool(row["secret_id"]) if "secret_id" in row.keys() else False,
         "connectionStatus": row["connection_status"] if "connection_status" in row.keys() else "unknown",
         "connectionMessage": row["connection_message"] if "connection_message" in row.keys() else "",
         "createdAt": row["created_at"],
@@ -206,22 +207,27 @@ def get_provider_row(provider_id: str) -> dict | None:
     """服务商一行（字典）。api_key 已解密，只在后端内部使用，绝不返回给页面。"""
     with transaction() as connection:
         row = connection.execute("SELECT * FROM providers WHERE id = ?", (provider_id,)).fetchone()
-    if row is None:
-        return None
-    return {**dict(row), "api_key": secret_box.decrypt(row["api_key"])}
+        if row is None:
+            return None
+        api_key = provider_vault.read_key(connection, row["secret_id"], row["api_key"])
+    return {**dict(row), "api_key": api_key}
 
 
 def insert_provider(kind: str, name: str, base_url: str, api_key: str) -> dict:
+    """新建服务商。真密钥自动放进密钥库（provider_vault.py）；本机服务商的占位符直接存在原处。"""
     timestamp = now()
     provider_id = new_id()
+    in_vault = bool(api_key) and not provider_vault.keeps_inline(kind)
     with transaction() as connection:
         connection.execute(
             """
             INSERT INTO providers(id, kind, name, base_url, api_key, created_at)
             VALUES (?, ?, ?, ?, ?, ?)
             """,
-            (provider_id, kind, name, base_url, secret_box.encrypt(api_key), timestamp),
+            (provider_id, kind, name, base_url, "" if in_vault else secret_box.encrypt(api_key), timestamp),
         )
+        if in_vault:
+            provider_vault.save_key(connection, provider_id, name, api_key)
         row = connection.execute("SELECT * FROM providers WHERE id = ?", (provider_id,)).fetchone()
     return provider_out(row)
 
@@ -250,7 +256,10 @@ def delete_provider(provider_id: str) -> None:
                 f"UPDATE vision_settings SET model_config_id = NULL, saved_at = NULL WHERE model_config_id IN ({placeholders})",
                 model_ids,
             )
+        owned = connection.execute("SELECT secret_id FROM providers WHERE id = ?", (provider_id,)).fetchone()
         connection.execute("DELETE FROM providers WHERE id = ?", (provider_id,))
+        # 服务商的密钥是跟着它建的，服务商删了密钥也一起删
+        provider_vault.drop_key(connection, owned["secret_id"] if owned else None)
 
 
 def list_models() -> list[dict]:
@@ -263,12 +272,16 @@ def get_model_bundle(model_config_id: str) -> tuple[dict, dict] | None:
     with transaction() as connection:
         row = connection.execute(
             """
-            SELECT models.*, providers.kind AS provider_kind, providers.base_url, providers.api_key, providers.name AS provider_name
+            SELECT models.*, providers.kind AS provider_kind, providers.base_url, providers.api_key,
+                   providers.secret_id AS provider_secret_id, providers.name AS provider_name
             FROM models JOIN providers ON providers.id = models.provider_id
             WHERE models.id = ?
             """,
             (model_config_id,),
         ).fetchone()
+        api_key = (
+            provider_vault.read_key(connection, row["provider_secret_id"], row["api_key"]) if row is not None else ""
+        )
     if row is None:
         return None
     provider = {
@@ -276,7 +289,7 @@ def get_model_bundle(model_config_id: str) -> tuple[dict, dict] | None:
         "kind": row["provider_kind"],
         "name": row["provider_name"],
         "base_url": row["base_url"],
-        "api_key": secret_box.decrypt(row["api_key"]),
+        "api_key": api_key,
     }
     model = {
         "id": row["id"],
@@ -593,7 +606,7 @@ def get_llm_bundle():
             """
             SELECT models.id
             FROM models JOIN providers ON providers.id = models.provider_id
-            WHERE models.capability = 'llm' AND providers.api_key != ''
+            WHERE models.capability = 'llm' AND (providers.api_key != '' OR providers.secret_id IS NOT NULL)
             ORDER BY models.is_default DESC, models.created_at
             LIMIT 1
             """
@@ -977,6 +990,8 @@ def reset_workspace() -> None:
             "providers",
         ):
             connection.execute(f"DELETE FROM {table}")
+        # 服务商没了，它们在密钥库里的密钥也要清掉（工具用的密钥不动）
+        connection.execute("DELETE FROM secrets WHERE purpose = 'provider'")
         connection.execute("UPDATE vision_settings SET model_config_id = NULL, saved_at = NULL WHERE id = 1")
     for child in files_dir().iterdir():
         if child.is_dir():
