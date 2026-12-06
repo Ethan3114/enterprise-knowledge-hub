@@ -812,3 +812,38 @@
 .diff-added { box-shadow: inset 3px 0 0 #34c759; padding-left: 8px; }
 .diff-removed { box-shadow: inset 3px 0 0 #ff3b30; padding-left: 8px; }
 .diff-changed { box-shadow: inset 3px 0 0 #ff9500; padding-left: 8px; }
+
+/* Chat Flow 停下来等用户：填表卡片、选择卡片 */
+.pending-card {
+  max-width: 520px;
+}
+
+.pending-prompt {
+  margin-top: 4px;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.pending-fields {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 10px 0 12px;
+}
+
+.pending-note {
+  margin: 10px 0;
+}
+
+.pending-options {
+  flex-wrap: wrap;
+  margin-top: 10px;
+}
+
+.pending-round {
+  margin-left: 8px;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 400;
+}

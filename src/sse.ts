@@ -1,8 +1,9 @@
+import type { FormField } from './appDomain';
 import type { PendingConfirm, ProcessStep, RetrievalHit } from './domain';
 
 /** 后端流式接口（SSE）发来的一个事件。不同 type 带不同字段。 */
 export interface StreamEvent {
-  type: 'route' | 'citations' | 'token' | 'step' | 'done' | 'error' | 'confirm_required' | 'handoff' | 'paused' | 'resumed';
+  type: 'route' | 'citations' | 'token' | 'step' | 'done' | 'error' | 'confirm_required' | 'input_required' | 'handoff' | 'paused' | 'resumed';
   /** token：新增的一小段文字 */
   text?: string;
   /** citations：引用的资料 */
@@ -18,7 +19,7 @@ export interface StreamEvent {
   /** done / paused / resumed：落库后的消息编号 */
   messageId?: string;
   /** step（Agent）：步骤类型、工具参数、返回摘要 */
-  kind?: ProcessStep['kind'];
+  kind?: ProcessStep['kind'] | 'form' | 'choice' | 'confirm';
   args?: Record<string, unknown>;
   output?: string;
   /** confirm_required / paused：待确认的运行编号；confirm_required 还带工具名、说明、参数、调用编号 */
@@ -31,6 +32,17 @@ export interface StreamEvent {
   handoffId?: string | null;
   /** resumed：用户选了确认（true）还是取消（false） */
   approved?: boolean;
+  /** Chat Flow：step 对应的画布节点、类型、第几次尝试 */
+  nodeId?: string;
+  nodeType?: string;
+  attempt?: number;
+  /** Chat Flow 的 input_required：要用户填表（form）、选一项（choice）或确认工具（confirm） */
+  title?: string;
+  prompt?: string;
+  fields?: FormField[];
+  options?: { id: string; label: string }[];
+  allowNote?: boolean;
+  round?: number;
 }
 
 export function pendingFromEvent(event: StreamEvent): PendingConfirm {
@@ -40,6 +52,14 @@ export function pendingFromEvent(event: StreamEvent): PendingConfirm {
     toolName: event.toolName ?? '',
     description: event.description ?? '',
     args: event.args ?? {},
+    ...(event.kind === 'form' || event.kind === 'choice' || event.kind === 'confirm' ? { kind: event.kind } : {}),
+    ...(event.nodeId && event.type === 'input_required' ? { nodeId: event.nodeId } : {}),
+    ...(event.title ? { title: event.title } : {}),
+    ...(event.prompt ? { prompt: event.prompt } : {}),
+    ...(event.fields ? { fields: event.fields } : {}),
+    ...(event.options ? { options: event.options } : {}),
+    ...(event.allowNote !== undefined ? { allowNote: event.allowNote } : {}),
+    ...(event.round ? { round: event.round } : {}),
   };
 }
 
@@ -74,9 +94,12 @@ export function mergeStep(steps: ProcessStep[], event: StreamEvent): ProcessStep
     status: event.status ?? 'running',
     detail: event.detail ?? '',
     durationMs: event.durationMs ?? null,
-    ...(event.kind ? { kind: event.kind } : {}),
+    ...(event.kind === 'plan' || event.kind === 'tool' ? { kind: event.kind } : {}),
     ...(event.args ? { args: event.args } : {}),
     ...(event.output ? { output: event.output } : {}),
+    ...(event.nodeId ? { nodeId: event.nodeId } : {}),
+    ...(event.nodeType ? { nodeType: event.nodeType } : {}),
+    ...(event.attempt ? { attempt: event.attempt } : {}),
   };
   const index = steps.findIndex((item) => item.id === step.id);
   if (index === -1) {

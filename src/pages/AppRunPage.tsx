@@ -6,6 +6,7 @@ import { ApiError, api, apiStream } from '../api';
 import { appStatusLabels, type AppDetail } from '../appDomain';
 import { applyStreamEvent, describeRequest, startLocalExchange } from '../appStream';
 import AppChat from '../components/AppChat';
+import type { ResumeBody } from '../components/PendingCard';
 import AppIcon from '../components/AppIcon';
 import PageFrame from '../components/PageFrame';
 import { canEditApps } from '../enterprise';
@@ -131,14 +132,14 @@ export default function AppRunPage() {
     }
   };
 
-  /** Agent 在等用户确认时，点「确认执行」或「取消」：让它从暂停的地方继续。 */
-  const confirmPending = async (message: ChatMessage, approve: boolean) => {
+  /** 对话在等用户时（工具确认 / 填表 / 选择），提交答复：让它从暂停的地方继续。 */
+  const resumePending = async (message: ChatMessage, answer: ResumeBody) => {
     if (!message.pending || streaming) {
       return;
     }
     setStreaming(true);
     try {
-      const body = await apiStream(`/runs/${message.pending.runId}/resume`, { approve });
+      const body = await apiStream(`/runs/${message.pending.runId}/resume`, answer);
       await readEvents(body, (event) => {
         setMessages((current) => applyStreamEvent(current, event));
         if (event.type === 'error') {
@@ -177,8 +178,9 @@ export default function AppRunPage() {
   }
 
   const isAgent = app.type === 'agent';
-  const needsSetup = !isAgent && !knowledgeBaseIds.length && app.draft.retrieval.noHitPolicy === 'refuse';
-  const blockedReason = !canEdit
+  const isFlow = app.type === 'chatflow';
+  const needsSetup = !isAgent && !isFlow && !knowledgeBaseIds.length && app.draft.retrieval.noHitPolicy === 'refuse';
+  const blockedReason = !canEdit || isFlow
     ? undefined
     : !modelId
       ? '请先在上方选择对话模型。'
@@ -241,7 +243,7 @@ export default function AppRunPage() {
         </Card>
 
         <Card className="app-run-main" styles={{ body: { padding: 0 } }}>
-          {canEdit ? (
+          {canEdit && !isFlow ? (
           <div className="chat-config-bar">
             {isAgent ? null : <Select
               mode="multiple"
@@ -277,7 +279,7 @@ export default function AppRunPage() {
             messages={messages}
             streaming={streaming}
             onSend={(question, fields, uploadIds) => void send(question, fields, uploadIds)}
-            onConfirm={(message, approve) => void confirmPending(message, approve)}
+            onResume={(message, answer) => void resumePending(message, answer)}
             onUpload={app.draft.experience.allowUpload ? uploadChatFile : undefined}
             onMessageChange={replaceMessage}
             blockedReason={blockedReason}
