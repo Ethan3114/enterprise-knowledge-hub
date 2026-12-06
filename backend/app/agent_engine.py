@@ -51,7 +51,7 @@ from .store import (
 from .store_kb import bump_hit_counts
 from .store_tools import tools_by_ids
 from .tool_params import to_json_schema
-from .tool_runner import run_tool, tool_parameters
+from .tool_runner import needs_confirm_by_default, run_tool, tool_parameters
 
 SEARCH_KEY = "knowledge_search"
 HANDOFF_KEY = "handoff"
@@ -76,8 +76,11 @@ class Binding:
         return {"type": "function", "function": {"name": self.key, "description": self.description, "parameters": self.schema}}
 
 
-def build_bindings(draft: dict, knowledge_base_ids: list[str]) -> dict[str, Binding]:
-    """按应用配置整理出模型可用的工具：工具库里启用的 + 知识库搜索（绑了知识库才有）+ 转人工（开了开关才有）。"""
+def build_bindings(draft: dict, knowledge_base_ids: list[str], guest: dict | None = None) -> dict[str, Binding]:
+    """按应用配置整理出模型可用的工具：工具库里启用的 + 知识库搜索（绑了知识库才有）+ 转人工（开了开关才有）。
+
+    guest 是匿名访问的策略 {"writeTools": "off" | "confirm"}：会改数据的工具要么不提供给模型（off），
+    要么无论应用里怎么配，都强制每次由访问者确认（confirm）。只读工具不受影响。"""
     agent = draft["agent"]
     bindings: dict[str, Binding] = {}
     loaded = tools_by_ids([item["toolId"] for item in agent["tools"]])
@@ -85,6 +88,11 @@ def build_bindings(draft: dict, knowledge_base_ids: list[str]) -> dict[str, Bind
         tool = loaded.get(item["toolId"])
         if tool is None or not tool["enabled"]:
             continue
+        confirm = bool(item["confirm"])
+        if guest and needs_confirm_by_default(tool):
+            if guest["writeTools"] != "confirm":
+                continue
+            confirm = True
         bindings[tool["key"]] = Binding(
             key=tool["key"],
             name=tool["name"],
@@ -92,7 +100,7 @@ def build_bindings(draft: dict, knowledge_base_ids: list[str]) -> dict[str, Bind
             description=tool["description"],
             schema=to_json_schema(tool_parameters(tool)),
             tool=tool,
-            confirm=bool(item["confirm"]),
+            confirm=confirm,
         )
     if knowledge_base_ids:
         bindings[SEARCH_KEY] = Binding(
@@ -154,11 +162,12 @@ def history_messages(rows: list[dict], turns: int) -> list[dict]:
     return messages
 
 
-def new_state(plan: TurnPlan, history: list[dict], turns: int) -> dict:
-    """一次 Agent 运行的全部进度。是纯 JSON，暂停时原样存库。"""
+def new_state(plan: TurnPlan, history: list[dict], turns: int, guest: dict | None = None) -> dict:
+    """一次 Agent 运行的全部进度。是纯 JSON，暂停时原样存库。guest 只有匿名访问才有（见 build_bindings）。"""
     draft = plan.draft
-    bindings = build_bindings(draft, plan.knowledge_base_ids)
+    bindings = build_bindings(draft, plan.knowledge_base_ids, guest)
     return {
+        "guest": guest,
         "config": draft,
         "version": plan.app_version,
         "kbIds": plan.knowledge_base_ids,
@@ -226,7 +235,7 @@ class AgentRun:
             steps=self.steps, citations=state["citations"], pieces=state["pieces"], usage=state["usage"]
         )
         self.draft = state["config"]
-        self.bindings = build_bindings(self.draft, state["kbIds"])
+        self.bindings = build_bindings(self.draft, state["kbIds"], state.get("guest"))
         self.status = "running"
 
     # ---------- 主循环 ----------

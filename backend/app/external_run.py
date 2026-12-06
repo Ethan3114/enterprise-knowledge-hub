@@ -4,7 +4,7 @@
   1. 提问人是一个「访客」账号（没有部门、没有任何知识库权限）。检索时按访客身份过滤，
      所以限定了部门可见的文档，对外永远检索不到——对外只会用到公开资料；
   2. 只能用「已发布的线上版本」，应用下线后立刻失效；
-  3. Agent 应用不开放：它需要「等待确认」的对话来承载，而且会真正执行工具，对外暂不支持。
+  3. Chat Flow 和 Agent 也开放，但会停下来等人的节点 / 会改数据的工具有额外的安全约束（见 guest_run.py）。
 日志记在 api / share 渠道，算业务数据，但不算「活跃用户」。
 """
 
@@ -29,14 +29,12 @@ def guest_user(kind: str, ident: str, label: str) -> User:
 
 
 def runnable_app(app_id: str) -> tuple[dict, dict, int]:
-    """取对外可用的应用和线上配置。没发布、不存在、是 Agent 都拒绝。"""
+    """取对外可用的应用和线上配置。没发布、不存在都拒绝。"""
     row = get_app_row(app_id)
     if row is None or row["status"] != "published":
         raise AppError("这个应用当前没有上线", 404)
     app = get_app(app_id)
     assert app is not None
-    if app["type"] == "agent":
-        raise AppError("Agent 应用暂不支持对外 API 和分享链接", 400)
     config = live_config(app_id)
     if config is None:
         raise AppError("这个应用当前没有上线", 404)

@@ -44,6 +44,7 @@ def key_out(row, used_today: int = 0) -> dict:
         "dailyTokenQuota": row["daily_token_quota"],
         "usedToday": used_today,
         "rateLimitPerMin": row["rate_limit_per_min"],
+        "writeTools": row["write_tools"],
         "lastUsedAt": row["last_used_at"],
         "revoked": row["revoked_at"] is not None,
         "createdByName": row["created_by_name"],
@@ -51,7 +52,7 @@ def key_out(row, used_today: int = 0) -> dict:
     }
 
 
-def create_api_key(app_id: str, name: str, quota: int | None, rate: int, user) -> tuple[dict, str]:
+def create_api_key(app_id: str, name: str, quota: int | None, rate: int, user, *, write_tools: str = "off") -> tuple[dict, str]:
     name = name.strip()
     if not name or len(name) > 40:
         raise AppError("密钥名称需要在 1 到 40 个字符之间")
@@ -70,10 +71,10 @@ def create_api_key(app_id: str, name: str, quota: int | None, rate: int, user) -
         connection.execute(
             """
             INSERT INTO api_keys(id, app_id, name, key_hash, key_prefix, key_hint, daily_token_quota,
-                                 rate_limit_per_min, created_by, created_by_name, created_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                                 rate_limit_per_min, write_tools, created_by, created_by_name, created_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
-            (key_id, app_id, name, hash_token(plaintext), API_KEY_PREFIX, plaintext[-4:], quota, rate,
+            (key_id, app_id, name, hash_token(plaintext), API_KEY_PREFIX, plaintext[-4:], quota, rate, write_tools,
              user.id, user.name, now()),
         )
         row = connection.execute("SELECT * FROM api_keys WHERE id = ?", (key_id,)).fetchone()
@@ -168,6 +169,7 @@ def link_out(row, *, with_token: bool = False) -> dict:
         "maxUses": row["max_uses"],
         "uses": row["uses"],
         "views": row["views"],
+        "writeTools": row["write_tools"],
         "status": link_status(row),
         "lastUsedAt": row["last_used_at"],
         "createdByName": row["created_by_name"],
@@ -178,7 +180,7 @@ def link_out(row, *, with_token: bool = False) -> dict:
     return payload
 
 
-def create_link(app_id: str, name: str, expires_days: int | None, max_uses: int | None, user) -> dict:
+def create_link(app_id: str, name: str, expires_days: int | None, max_uses: int | None, user, *, write_tools: str = "off") -> dict:
     name = name.strip()
     if len(name) > 40:
         raise AppError("链接备注不能超过 40 个字符")
@@ -200,11 +202,11 @@ def create_link(app_id: str, name: str, expires_days: int | None, max_uses: int 
         link_id = new_id()
         connection.execute(
             """
-            INSERT INTO share_links(id, app_id, name, token_hash, token_enc, expires_at, max_uses, created_by,
-                                    created_by_name, created_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            INSERT INTO share_links(id, app_id, name, token_hash, token_enc, expires_at, max_uses, write_tools,
+                                    created_by, created_by_name, created_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
-            (link_id, app_id, name, hash_token(token), secret_box.encrypt(token), expires_at, max_uses,
+            (link_id, app_id, name, hash_token(token), secret_box.encrypt(token), expires_at, max_uses, write_tools,
              user.id, user.name, now()),
         )
         row = connection.execute("SELECT * FROM share_links WHERE id = ?", (link_id,)).fetchone()

@@ -34,6 +34,9 @@ def migrate_enterprise(connection) -> None:
     _add_columns(connection, "conversations", {"user_id": "TEXT"})
     # M4：消息可以是「等待确认」「已转人工」。pending 是待确认的工具调用（JSON 文本，空串表示没有）。
     _add_columns(connection, "messages", {"handoff": "INTEGER NOT NULL DEFAULT 0", "pending": "TEXT NOT NULL DEFAULT ''"})
+    # B1：匿名访问时，会改数据的工具怎么处理（off 不提供 / confirm 必须访问者确认）。
+    _add_columns(connection, "share_links", {"write_tools": "TEXT NOT NULL DEFAULT 'off'"})
+    _add_columns(connection, "api_keys", {"write_tools": "TEXT NOT NULL DEFAULT 'off'"})
     _add_columns(connection, "users", {"must_change_password": "INTEGER NOT NULL DEFAULT 0"})
     _add_columns(connection, "query_logs", {
         "app_id": "TEXT",
