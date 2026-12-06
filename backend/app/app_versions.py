@@ -37,6 +37,13 @@ LABELS = {
     "experience.outputFormat": "输出格式",
     "security.requireCitation": "回答必须带引用",
     "security.forbiddenTopics": "禁止话题",
+    "security.sensitiveWords": "敏感词",
+    "experience.allowUpload": "允许对话中上传文件",
+    "experience.handoffMessage": "转人工提示语",
+    "agent.tools": "Agent 工具",
+    "agent.handoff": "允许转人工",
+    "agent.maxSteps": "最大步数",
+    "agent.historyTurns": "带入历史轮数",
 }
 
 
@@ -182,6 +189,11 @@ def _show(path: str, value: object, names: dict[str, dict[str, str]]) -> str:
         return "、".join(names["kb"].get(item, item) for item in value) or "（无）"
     if path == "model.modelConfigId":
         return names["model"].get(str(value), "（使用时自选）") if value else "（使用时自选）"
+    if path == "agent.tools" and isinstance(value, list):
+        names_map = names.get("tool", {})
+        return "、".join(
+            names_map.get(item["toolId"], item["toolId"]) + ("（需确认）" if item.get("confirm") else "") for item in value
+        ) or "（无）"
     if path == "fields" and isinstance(value, list):
         return "、".join(f"{item['label']}{'*' if item.get('required') else ''}" for item in value) or "（无）"
     if isinstance(value, bool):

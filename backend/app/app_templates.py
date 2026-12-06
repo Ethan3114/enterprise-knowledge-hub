@@ -111,6 +111,44 @@ TEMPLATES: list[dict] = [
         },
     },
     {
+        "key": "service-agent",
+        "type": "agent",
+        "name": "智能客服 Agent",
+        "description": "能查订单、建售后工单、必要时转人工的客服助手（演示用本地订单数据）。",
+        "scene": "service",
+        "icon": "robot",
+        "color": "#2f6bff",
+        "flow": "理解问题 → 查订单 / 查客户 → 创建工单（需确认）→ 转人工",
+        # 工具按调用名引用，创建应用时换成工具库里的真实编号（见 routes_apps.create_from_template）。
+        "agentTools": [
+            {"key": "order_query", "confirm": False},
+            {"key": "customer_lookup", "confirm": False},
+            {"key": "ticket_create", "confirm": True},
+        ],
+        "draft": {
+            "prompt": (
+                "你是企业的智能客服，帮客户查询订单、办理售后，必要时转人工。\n\n"
+                "# 工作方式\n"
+                "1. 客户问订单进度、物流时，先问清订单号（形如 SO20261001）；只给了手机号就先用「客户查询」找到订单。\n"
+                "2. 创建售后工单前，先向客户复述订单号和问题；工单会在客户点确认后才真正创建。\n"
+                "3. 订单、物流、工单信息必须来自工具返回的结果，不要编造。工具查不到就如实告诉客户。\n"
+                "4. 客户明确要求人工、要投诉或索赔、情绪激动，或你解决不了时，调用「转人工」。\n"
+                "5. 回复简洁、有礼貌，使用简体中文。"
+            ),
+            "retrieval": {"noHitPolicy": "free"},
+            "security": {"requireCitation": False},
+            "agent": {"handoff": True, "maxSteps": 6, "historyTurns": 6},
+            "experience": {
+                "opening": "你好，我是智能客服。可以帮你查订单、建售后工单，也可以转人工。",
+                "suggestions": [
+                    "帮我查一下订单 SO20261001 到哪了",
+                    "订单 SO20261003 一直没发货，帮我建个售后工单",
+                    "我要投诉，转人工",
+                ],
+            },
+        },
+    },
+    {
         "key": "meeting-minutes",
         "name": "会议纪要整理",
         "description": "粘贴会议记录，提炼结论、待办与负责人，输出标准格式。",
@@ -156,7 +194,7 @@ def template_summary(template: dict) -> dict:
         "key": template["key"],
         "name": template["name"],
         "description": template["description"],
-        "type": "simple",
+        "type": template.get("type", "simple"),
         "scene": template["scene"],
         "icon": template["icon"],
         "color": template["color"],

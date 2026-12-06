@@ -11,6 +11,7 @@ from .app_store import seed_builtin_apps
 from .errors import AppError
 from .migrate_enterprise import adopt_legacy_conversations, encrypt_plain_api_keys
 from .routes import router
+from .routes_agent import router as agent_router
 from .routes_apps import router as apps_router
 from .routes_auth import router as auth_router
 from .routes_enterprise import router as enterprise_router
@@ -62,6 +63,7 @@ def create_app() -> FastAPI:
     app.include_router(auth_router)
     app.include_router(enterprise_router)
     app.include_router(tools_router)
+    app.include_router(agent_router)
     return app
 
 

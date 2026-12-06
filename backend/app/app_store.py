@@ -8,7 +8,7 @@
 import json
 
 from .app_logs import app_stats
-from .app_schema import SCENES, default_draft, validate_draft
+from .app_schema import SCENES, default_agent_draft, default_draft, validate_draft
 from .app_templates import BUILTIN_KEYS, get_template, template_draft
 from .auth import User
 from .db import transaction
@@ -45,7 +45,9 @@ def app_out(row, *, with_draft: bool = False, ctx: dict) -> dict:
     draft = json.loads(row["draft_config"])
     version = ctx["versions"].get(row["id"])
     live_no = version["live_no"] if version and row["status"] == "published" else None
-    changed = bool(live_no and version["live_config"] and json.loads(version["live_config"]) != draft)
+    # 比较前都补齐默认值，老版本缺少后加的配置项不算「有未发布的改动」。
+    changed = bool(live_no and version["live_config"]
+                   and validate_draft(json.loads(version["live_config"])) != validate_draft(draft))
     payload = {
         "id": row["id"],
         "name": row["name"],
@@ -73,7 +75,7 @@ def app_out(row, *, with_draft: bool = False, ctx: dict) -> dict:
         "stats": ctx["stats"].get(row["id"], {"runs7d": 0, "users7d": 0, "satisfaction": None}),
     }
     if with_draft:
-        payload["draft"] = draft
+        payload["draft"] = validate_draft(draft)
     return payload
 
 
@@ -168,7 +170,7 @@ def create_app(*, name: str, description: str, scene: str, app_type: str = "simp
             icon=icon,
             color=color,
             status="draft",
-            draft=draft if draft is not None else default_draft(),
+            draft=draft if draft is not None else (default_agent_draft() if app_type == "agent" else default_draft()),
             builtin=False,
             template_key=template_key,
         )
@@ -222,7 +224,7 @@ def get_draft(app_id: str) -> dict | None:
     row = get_app_row(app_id)
     if row is None:
         return None
-    return {"draft": json.loads(row["draft_config"]), "savedAt": row["draft_saved_at"]}
+    return {"draft": validate_draft(json.loads(row["draft_config"])), "savedAt": row["draft_saved_at"]}
 
 
 def save_draft(app_id: str, draft: dict) -> dict:

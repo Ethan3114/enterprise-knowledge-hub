@@ -139,9 +139,14 @@ def test_create_app_validates_input(client: TestClient):
     assert client.post("/api/apps", headers=ADMIN, json={"name": "  "}).status_code == 400
     assert client.post("/api/apps", headers=ADMIN, json={"name": "x" * 41}).status_code == 400
     assert client.post("/api/apps", headers=ADMIN, json={"name": "a", "scene": "nope"}).status_code == 400
+    # M4 起 Agent 可以创建；Chat Flow 仍然没开放。
+    chatflow = client.post("/api/apps", headers=ADMIN, json={"name": "a", "type": "chatflow"})
+    assert chatflow.status_code == 400
+    assert "Chat Flow" in chatflow.json()["detail"]
+    assert client.post("/api/apps", headers=ADMIN, json={"name": "a", "type": "nope"}).status_code == 400
     agent = client.post("/api/apps", headers=ADMIN, json={"name": "a", "type": "agent"})
-    assert agent.status_code == 400
-    assert "简易应用" in agent.json()["detail"]
+    assert agent.status_code == 200 and agent.json()["type"] == "agent"
+    assert agent.json()["draft"]["agent"]["tools"] == []
 
 
 def test_draft_apps_are_hidden_from_users_until_published(client: TestClient):
@@ -159,7 +164,7 @@ def test_list_filters_by_scene_type_and_keyword(client: TestClient):
     by_scene = client.get("/api/apps?scene=service", headers=ADMIN).json()
     assert [item["name"] for item in by_scene] == ["客服小助手"]
     assert [item["id"] for item in client.get("/api/apps?q=周报", headers=ADMIN).json()] == ["weekly-report"]
-    assert client.get("/api/apps?type=agent", headers=ADMIN).json() == []
+    assert client.get("/api/apps?type=agent", headers=ADMIN).json() == []  # 还没有人建 Agent
     assert len(client.get("/api/apps?type=simple", headers=ADMIN).json()) == 3
 
 

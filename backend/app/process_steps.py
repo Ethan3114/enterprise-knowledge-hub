@@ -28,12 +28,29 @@ class StepLog:
         self._started_at[step_id] = time.perf_counter()
         return {"type": "step", **step}
 
-    def finish(self, step_id: str, detail: str = "", status: str = "done") -> dict:
+    def finish(self, step_id: str, detail: str = "", status: str = "done", duration_ms: int | None = None,
+               **extra) -> dict:
         step = next(item for item in self.steps if item["id"] == step_id)
         step["status"] = status
         step["detail"] = detail
-        step["durationMs"] = int((time.perf_counter() - self._started_at[step_id]) * 1000)
+        if duration_ms is None and step_id in self._started_at:
+            duration_ms = int((time.perf_counter() - self._started_at[step_id]) * 1000)
+        step["durationMs"] = duration_ms
+        step.update(extra)
         return {"type": "step", **step}
+
+    def start_with(self, step_id: str, name: str, **extra) -> dict:
+        """开始一步并带上额外信息（比如工具调用的参数），页面可以展开查看。"""
+        event = self.start(step_id, name)
+        self.steps[-1].update(extra)
+        return {**event, **extra}
+
+    @classmethod
+    def restore(cls, steps: list[dict]) -> "StepLog":
+        """从存下来的步骤恢复（Agent 暂停后继续时用）。"""
+        log = cls()
+        log.steps = steps
+        return log
 
     def fail_open_steps(self, message: str) -> None:
         """回答中途出错时，把还在进行中的步骤标成失败，过程条才不会一直转圈。"""

@@ -169,6 +169,8 @@ class MessageIn(BaseModel):
     knowledge_base_ids: list[str] | None = Field(default=None, alias="knowledgeBaseIds")
     model_config_id: str | None = Field(default=None, alias="modelConfigId")
     fields: dict[str, str] = Field(default_factory=dict)
+    # 对话里上传的文件编号（先 POST /api/uploads 拿到）。
+    upload_ids: list[str] = Field(default_factory=list, alias="uploadIds", max_length=10)
 
 
 class FeedbackIn(BaseModel):
@@ -680,6 +682,7 @@ def create_message(
                     knowledge_base_ids=payload.knowledge_base_ids,
                     model_config_id=payload.model_config_id,
                     user=user,
+                    upload_ids=payload.upload_ids,
                 )
             else:
                 # 「在线对话」页的普通对话：知识库和模型由页面手动选择，必须是我有只读以上权限的库

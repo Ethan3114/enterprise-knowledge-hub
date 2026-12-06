@@ -15,9 +15,10 @@ from pydantic import BaseModel
 
 from . import access, audit
 from .app_logs import CHANNELS, OUTCOMES, RANGES, get_log, list_app_logs, month_summary
-from .app_schema import SCENES
+from .app_schema import SCENES, validate_draft
 from .app_store import get_app, get_app_row, list_apps
 from .app_versions import diff_configs, get_version, list_versions, publish, rollback, unpublish
+from .store_tools import list_tools
 from .auth import User, current_user, require_role
 from .db import transaction
 from .errors import AppError
@@ -108,8 +109,11 @@ def read_version_diff(
         before, label = json.loads(base["config"]), f"v{target}"
     names = {
         "kb": {item["id"]: item["name"] for item in list_knowledge_bases()},
+        "tool": {item["id"]: item["name"] for item in list_tools()},
         "model": {item["id"]: item["displayName"] for item in list_models()},
     }
+    # 老版本没有后加的配置项：先都补成默认值再对比，免得出现「（空）→ 默认值」的假变化。
+    before, after = validate_draft(before), validate_draft(after)
     # 「从 before 变成 after」：对比的是 v{n} 相对 against 改了什么。
     return {"versionNo": version_no, "against": label, "changes": diff_configs(before, after, names)}
 

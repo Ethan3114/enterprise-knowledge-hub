@@ -116,6 +116,54 @@ def stream_answer(
             yield text
 
 
+def stream_agent(
+    provider: Row,
+    model: Row,
+    messages: list,
+    tools: list[dict],
+    usage_box: dict,
+    *,
+    temperature: float = 0.2,
+    max_tokens: int | None = None,
+) -> Iterator[tuple[str, object]]:
+    """带工具的一次模型调用（function calling）。
+
+    依次产出：
+      ("text", 一小段文字)  模型边想边说的话
+      ("calls", [{"id", "name", "args", "error"?}])  这次调用结束时模型想调用的工具（可能是空列表）
+    tools 是 OpenAI 格式的工具描述；为空就当普通对话用。
+    """
+    import uuid
+
+    llm = chat_model(provider, model, temperature=temperature, max_tokens=max_tokens)
+    if tools:
+        llm = llm.bind_tools(tools)
+    merged = None
+    for chunk in llm.stream(messages):
+        usage = getattr(chunk, "usage_metadata", None)
+        if usage:
+            usage_box.update(usage)
+        text = message_text(chunk.content)
+        if text:
+            yield "text", text
+        # 工具调用的参数是一小段一小段流过来的，这里拼成完整的再交出去。
+        merged = chunk if merged is None else merged + chunk
+    calls: list[dict] = []
+    if merged is not None:
+        for call in getattr(merged, "tool_calls", []) or []:
+            calls.append({"id": call.get("id") or f"call_{uuid.uuid4().hex[:8]}", "name": call["name"], "args": call["args"]})
+        for call in getattr(merged, "invalid_tool_calls", []) or []:
+            calls.append(
+                {
+                    "id": call.get("id") or f"call_{uuid.uuid4().hex[:8]}",
+                    "name": call.get("name") or "unknown_tool",
+                    "args": {},
+                    "error": "工具参数不是合法的 JSON，请重新生成",
+                }
+            )
+    yield "calls", calls
+
+
 def _rerank_url(provider: Row) -> str:
     if provider["kind"] == "tongyi":
         base = provider["base_url"]

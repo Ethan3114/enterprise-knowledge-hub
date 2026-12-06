@@ -314,6 +314,12 @@ def get_tool_row(tool_id: str):
         return connection.execute("SELECT * FROM tools WHERE id = ?", (tool_id,)).fetchone()
 
 
+def get_tool_by_key(key: str) -> dict | None:
+    with transaction() as connection:
+        row = connection.execute("SELECT id FROM tools WHERE key = ?", (key,)).fetchone()
+    return {"id": row["id"]} if row else None
+
+
 def tools_by_ids(tool_ids: list[str]) -> dict[str, dict]:
     """运行时用：按编号取一批工具（含完整配置，不经过 tool_out 的脱敏）。"""
     if not tool_ids:
