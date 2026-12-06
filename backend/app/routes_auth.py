@@ -2,6 +2,7 @@
 
   POST /api/auth/login      账号密码登录，成功后浏览器拿到登录 Cookie
   POST /api/auth/logout     退出登录，Cookie 立即作废
+  GET  /api/auth/session    页面启动时确认是否已登录（没登录也返回 200，user 为空）
   GET  /api/me              我是谁（姓名、部门、角色）
   POST /api/me/password     改自己的密码
   GET/POST/PATCH /api/users 成员管理（仅平台管理员）
@@ -27,6 +28,7 @@ from .auth import (
     login,
     require_role,
     session_token,
+    user_from_token,
     verify_password,
 )
 from .errors import AppError
@@ -128,6 +130,13 @@ def logout_route(response: Response, token: str | None = Depends(session_token))
         delete_session(token)
     response.delete_cookie(SESSION_COOKIE, path="/")
     return {"loggedOut": True}
+
+
+@router.get("/auth/session")
+def read_session(token: str | None = Depends(session_token)) -> dict:
+    """页面启动时问一句「我登录了吗」：没登录也返回 200（user 为空），免得浏览器控制台出现一条红色的 401。"""
+    user = user_from_token(token) if token else None
+    return {"user": me_out(user) if user else None}
 
 
 @router.get("/me")

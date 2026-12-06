@@ -174,3 +174,12 @@ def test_audit_log_records_actions_for_admin_only(client: TestClient):
     assert logs[0]["action"] == "创建成员" and logs[0]["targetName"] == "kim" and logs[0]["userName"] == "管理员"
     assert client.get("/api/audit-logs", headers=user["headers"]).status_code == 403
     assert client.get("/api/audit-logs?q=kim", headers=admin).json()
+
+
+def test_session_endpoint_answers_200_even_when_logged_out(client: TestClient):
+    # 页面启动时用它确认登录状态：没登录不能报 401（浏览器控制台会出现红色错误）
+    assert client.get("/api/auth/session").json() == {"user": None}
+    token = login(client, "admin", "admin123").json()["token"]
+    assert client.get("/api/auth/session", headers=bearer(token)).json()["user"]["account"] == "admin"
+    client.post("/api/auth/logout", headers=bearer(token))
+    assert client.get("/api/auth/session", headers=bearer(token)).json() == {"user": None}

@@ -54,6 +54,16 @@ export interface AppSummary {
   createdAt: string;
   updatedAt: string;
   draftSavedAt: string | null;
+  ownerId: string | null;
+  ownerName: string;
+  deptId: string | null;
+  deptName: string;
+  /** 线上版本号（没发布为 null）和最新版本号 */
+  liveVersion: number | null;
+  latestVersion: number | null;
+  /** 草稿比线上版本新（改过但还没发布） */
+  hasUnpublishedChanges: boolean;
+  stats: { runs7d: number; users7d: number; satisfaction: number | null };
 }
 
 export interface AppDetail extends AppSummary {

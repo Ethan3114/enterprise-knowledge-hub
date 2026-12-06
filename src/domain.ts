@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
-export const roleSchema = z.enum(['admin', 'manager', 'user']);
+/** 四种角色：平台管理员、应用开发者、知识库管理员、业务使用者（后端 auth.py 里的 ROLES 与此一致）。 */
+export const roleSchema = z.enum(['admin', 'developer', 'manager', 'user']);
 export type Role = z.infer<typeof roleSchema>;
 
 export const documentStatusSchema = z.enum(['uploaded', 'building', 'ready', 'failed']);
@@ -115,6 +116,11 @@ export const knowledgeBaseSchema = z.object({
   healthLabel: z.string(),
   /** 哪些应用绑定了这个知识库（删除前提醒用） */
   usedByApps: z.array(z.object({ id: z.string(), name: z.string() })),
+  /** 我对它的权限：edit 可编辑 / read 只读 / app 仅通过应用使用（企业化后由后端补上） */
+  myPerm: z.enum(['edit', 'read', 'app']).optional(),
+  myPermLabel: z.string().optional(),
+  ownerName: z.string().optional(),
+  deptName: z.string().optional(),
 });
 export type KnowledgeBase = z.infer<typeof knowledgeBaseSchema>;
 
@@ -154,6 +160,8 @@ export type VisionConfig = z.infer<typeof visionConfigSchema>;
 
 export interface HubData {
   role: Role | null;
+  /** 当前登录的人（未登录为 null） */
+  user: CurrentUser | null;
   knowledgeBases: KnowledgeBase[];
   providers: Provider[];
   models: ModelConfig[];
@@ -161,10 +169,22 @@ export interface HubData {
 }
 
 export const roleLabels: Record<Role, string> = {
-  admin: '管理员',
-  manager: '知识库管理人员',
-  user: '使用者',
+  admin: '平台管理员',
+  developer: '应用开发者',
+  manager: '知识库管理员',
+  user: '业务使用者',
 };
+
+/** 当前登录用户（GET /api/me） */
+export interface CurrentUser {
+  id: string;
+  account: string;
+  name: string;
+  role: Role;
+  roleLabel: string;
+  deptId: string | null;
+  deptName: string;
+}
 
 export const providerLabels: Record<ProviderKind, string> = {
   aihubmix: 'AIHubMix',
@@ -264,6 +284,7 @@ export const emptyVision: VisionConfig = {
 
 export const emptyHubData: HubData = {
   role: null,
+  user: null,
   knowledgeBases: [],
   providers: [],
   models: [],

@@ -1,11 +1,13 @@
 import { lazy, type ReactNode } from 'react';
-import { Navigate, Outlet, Route, Routes } from 'react-router-dom';
+import { Navigate, Outlet, Route, Routes, useLocation } from 'react-router-dom';
+import { Spin } from 'antd';
 import AppShell from './components/AppShell';
 import type { Role } from './domain';
+import { homePathFor, pageRoles } from './routing';
 import { useAppState } from './state/AppState';
+import LoginPage from './pages/LoginPage';
 import NoAccessPage from './pages/NoAccessPage';
 import NotFoundPage from './pages/NotFoundPage';
-import RoleSelectPage from './pages/RoleSelectPage';
 
 const AppEditorPage = lazy(() => import('./pages/AppEditorPage'));
 const AppRunPage = lazy(() => import('./pages/AppRunPage'));
@@ -16,10 +18,21 @@ const KnowledgeBaseDetailPage = lazy(() => import('./pages/KnowledgeBaseDetailPa
 const KnowledgeBasesPage = lazy(() => import('./pages/KnowledgeBasesPage'));
 const LogsPage = lazy(() => import('./pages/LogsPage'));
 const ModelSettingsPage = lazy(() => import('./pages/ModelSettingsPage'));
+const SettingsPage = lazy(() => import('./pages/SettingsPage'));
+const WorkbenchPage = lazy(() => import('./pages/WorkbenchPage'));
 
-function RequireRole() {
-  const { data } = useAppState();
-  return data.role ? <Outlet /> : <Navigate to="/role" replace />;
+/** 没登录就送去登录页，并记住原来想去的地方，登录后回到那里。 */
+function RequireLogin() {
+  const { data, ready } = useAppState();
+  const location = useLocation();
+  if (!ready) {
+    return (
+      <div className="route-loading" role="status" aria-live="polite">
+        <Spin size="large" />
+      </div>
+    );
+  }
+  return data.user ? <Outlet /> : <Navigate to="/login" replace state={{ from: location.pathname }} />;
 }
 
 function RoleGuard({ roles, children }: { roles: Role[]; children: ReactNode }) {
@@ -29,34 +42,32 @@ function RoleGuard({ roles, children }: { roles: Role[]; children: ReactNode }) 
 
 function HomeRedirect() {
   const { data } = useAppState();
-  if (!data.role) {
-    return <Navigate to="/role" replace />;
-  }
-  return <Navigate to={data.role === 'user' ? '/chat' : '/overview'} replace />;
+  return <Navigate to={data.role ? homePathFor(data.role) : '/login'} replace />;
 }
 
 export default function App() {
   return (
     <Routes>
-      <Route path="/role" element={<RoleSelectPage />} />
-      <Route element={<RequireRole />}>
+      <Route path="/login" element={<LoginPage />} />
+      <Route element={<RequireLogin />}>
         <Route element={<AppShell />}>
           <Route index element={<HomeRedirect />} />
           <Route
             path="overview"
             element={
-              <RoleGuard roles={['admin', 'manager']}>
+              <RoleGuard roles={pageRoles.overview}>
                 <DashboardPage />
               </RoleGuard>
             }
           />
+          <Route path="workbench" element={<WorkbenchPage />} />
           <Route path="chat" element={<ChatPage />} />
           <Route path="apps" element={<AppsPage />} />
           <Route path="apps/:appId" element={<AppRunPage />} />
           <Route
             path="apps/:appId/edit"
             element={
-              <RoleGuard roles={['admin', 'manager']}>
+              <RoleGuard roles={pageRoles.appEditor}>
                 <AppEditorPage />
               </RoleGuard>
             }
@@ -64,7 +75,7 @@ export default function App() {
           <Route
             path="knowledge-bases"
             element={
-              <RoleGuard roles={['admin', 'manager']}>
+              <RoleGuard roles={pageRoles.knowledgeBases}>
                 <KnowledgeBasesPage />
               </RoleGuard>
             }
@@ -72,7 +83,7 @@ export default function App() {
           <Route
             path="knowledge-bases/:knowledgeBaseId"
             element={
-              <RoleGuard roles={['admin', 'manager']}>
+              <RoleGuard roles={pageRoles.knowledgeBases}>
                 <KnowledgeBaseDetailPage />
               </RoleGuard>
             }
@@ -80,7 +91,7 @@ export default function App() {
           <Route
             path="models"
             element={
-              <RoleGuard roles={['admin']}>
+              <RoleGuard roles={pageRoles.models}>
                 <ModelSettingsPage />
               </RoleGuard>
             }
@@ -88,8 +99,16 @@ export default function App() {
           <Route
             path="logs"
             element={
-              <RoleGuard roles={['admin']}>
+              <RoleGuard roles={pageRoles.logs}>
                 <LogsPage />
+              </RoleGuard>
+            }
+          />
+          <Route
+            path="settings"
+            element={
+              <RoleGuard roles={pageRoles.settings}>
+                <SettingsPage />
               </RoleGuard>
             }
           />
@@ -99,4 +118,3 @@ export default function App() {
     </Routes>
   );
 }
-

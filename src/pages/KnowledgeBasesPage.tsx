@@ -143,6 +143,7 @@ export default function KnowledgeBasesPage() {
                 <Space size={4}>
                   <Tag color={knowledgeBase.color}>{knowledgeBase.typeLabel}</Tag>
                   <Tag color={knowledgeBaseHealthColors[knowledgeBase.health]}>{knowledgeBase.healthLabel}</Tag>
+                  {knowledgeBase.myPerm && knowledgeBase.myPerm !== 'edit' ? <Tag>{knowledgeBase.myPermLabel}</Tag> : null}
                 </Space>
               </div>
               <Typography.Title level={4}>{knowledgeBase.name}</Typography.Title>
@@ -161,11 +162,13 @@ export default function KnowledgeBasesPage() {
               <Space size={14} className="knowledge-meta" wrap>
                 <span><FileTextOutlined /> {knowledgeBase.embeddingModelName ?? '未选向量模型'}</span>
                 <span>更新于 {dateFormatter.format(new Date(knowledgeBase.updatedAt))}</span>
+                {knowledgeBase.ownerName ? <span>负责人 {knowledgeBase.ownerName}</span> : null}
               </Space>
               <div className="knowledge-card-actions">
                 <Link to={`/knowledge-bases/${knowledgeBase.id}`}>
                   <Button type="primary">打开知识库</Button>
                 </Link>
+                {knowledgeBase.myPerm === 'edit' ? (
                 <Popconfirm
                   title={`删除“${knowledgeBase.name}”`}
                   description={
@@ -187,6 +190,7 @@ export default function KnowledgeBasesPage() {
                 >
                   <Button danger type="text" icon={<DeleteOutlined />} aria-label={`删除${knowledgeBase.name}`} />
                 </Popconfirm>
+                ) : null}
               </div>
             </Card>
           ))}

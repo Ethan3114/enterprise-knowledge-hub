@@ -8,6 +8,7 @@ import { AppStateProvider } from './state/AppState';
 import './styles.css';
 import './apps.css';
 import './kb.css';
+import './enterprise.css';
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

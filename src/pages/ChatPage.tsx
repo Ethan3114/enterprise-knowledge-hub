@@ -261,7 +261,7 @@ export default function ChatPage() {
             {!data.knowledgeBases.length ? (
               <div className="chat-requirement">
                 <Typography.Text type="secondary">尚未创建知识库。</Typography.Text>
-                {data.role === 'user' ? null : <Link to="/knowledge-bases">前往创建</Link>}
+                {data.role === 'admin' || data.role === 'manager' ? <Link to="/knowledge-bases">前往创建</Link> : null}
               </div>
             ) : null}
             {!llmModels.length ? (

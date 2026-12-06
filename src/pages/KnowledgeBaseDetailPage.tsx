@@ -9,6 +9,7 @@ import {
   InboxOutlined,
   SaveOutlined,
   SettingOutlined,
+  TeamOutlined,
 } from '@ant-design/icons';
 import {
   Alert,
@@ -43,6 +44,7 @@ import { ApiError, api } from '../api';
 import ChunkColumnTable from '../components/ChunkColumnTable';
 import ChunkManager from '../components/kb/ChunkManager';
 import ImportWizard from '../components/kb/ImportWizard';
+import KnowledgeBaseMembers from '../components/kb/KnowledgeBaseMembers';
 import RetrievalTester from '../components/kb/RetrievalTester';
 import { chunkMethodLabels } from '../domain';
 import { effectiveOf, summarizeConfig } from '../components/kb/chunkConfigUtils';
@@ -809,6 +811,11 @@ export default function KnowledgeBaseDetailPage() {
       label: <Space><SettingOutlined aria-hidden="true" />知识库设置</Space>,
       children: <SettingsPanel knowledgeBaseId={knowledgeBaseId} />,
     },
+    {
+      key: 'members',
+      label: <Space><TeamOutlined aria-hidden="true" />协作者</Space>,
+      children: <KnowledgeBaseMembers knowledgeBaseId={knowledgeBaseId} />,
+    },
   ];
 
   return (
@@ -821,6 +828,9 @@ export default function KnowledgeBaseDetailPage() {
         </Link>
       }
     >
+      {knowledgeBase.myPerm === 'read' ? (
+        <Alert showIcon type="info" className="page-alert" title="你对这个知识库只有「只读」权限：可以查看文件和片段、做检索测试，但不能修改。" />
+      ) : null}
       <div className="detail-status-row">
         <Tag color={knowledgeBase.status === 'ready' ? 'green' : knowledgeBase.status === 'failed' ? 'red' : 'gold'}>
           {knowledgeBaseStatusLabels[knowledgeBase.status]}
