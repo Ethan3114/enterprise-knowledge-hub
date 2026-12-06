@@ -17,7 +17,10 @@ FIELD_LABELS = {
     "modelConfigId": "对话模型", "temperature": "创造性", "maxTokens": "回复长度上限", "system": "系统提示词",
     "historyTurns": "带入历史轮数", "toolId": "工具", "args": "工具参数", "confirm": "调用前需确认",
     "conditions": "判断条件", "input": "输入内容", "categories": "类别", "template": "拼接模板", "content": "回复内容", "reason": "转人工原因",
+    "source": "要处理的内容", "split": "拆分方式", "separator": "分隔符", "maxItems": "最多处理几项", "collect": "每项收集的内容",
+    "branches": "并行分支",
 }
+LOOP_SPLIT_LABELS = {"files": "按上传的文件", "lines": "每行一项", "blocks": "每段（空行隔开）一项", "separator": "自定义分隔符", "json": "JSON 数组"}
 ON_ERROR = {"stop": "终止流程", "retry": "重试 2 次"}
 
 
@@ -39,7 +42,9 @@ def _show(key: str, value: object, names: dict[str, dict[str, str]]) -> str:
         return ON_ERROR.get(str(value), str(value))
     if key == "fields" and isinstance(value, list):
         return "、".join(f"{item.get('label', item.get('key'))}{'*' if item.get('required') else ''}" for item in value) or "（无）"
-    if key in ("options", "categories") and isinstance(value, list):
+    if key == "split":
+        return LOOP_SPLIT_LABELS.get(str(value), str(value))
+    if key in ("options", "categories", "branches") and isinstance(value, list):
         return "、".join(item["label"] for item in value) or "（无）"
     if key == "conditions" and isinstance(value, list):
         parts = []

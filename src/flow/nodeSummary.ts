@@ -51,6 +51,14 @@ export function nodeSummary(node: FlowNode, names: NameLookup): string[] {
     }
     case 'text_join':
       return [config.template ? clip(config.template) : '还没写拼接内容'];
+    case 'loop': {
+      const splitLabels: Record<string, string> = { files: '按上传的文件', lines: '每行一项', blocks: '每段一项', separator: '自定义分隔符', json: 'JSON 数组' };
+      return [config.source ? clip(config.source.replace(/[{}]/g, '')) : '还没填要处理的内容', `${splitLabels[config.split] ?? config.split}，最多 ${config.maxItems} 项`];
+    }
+    case 'parallel':
+      return [`同时跑 ${config.branches.length} 个分支：${config.branches.map((item: { label: string }) => item.label).join('、')}`];
+    case 'join':
+      return [config.template ? clip(config.template) : '还没写汇总内容'];
     case 'reply':
       return [config.content ? clip(config.content) : '还没写回复内容'];
     case 'handoff':

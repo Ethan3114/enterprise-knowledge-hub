@@ -42,8 +42,9 @@ export function connectionProblem(flow: FlowGraph, source: string, handle: strin
   if (flow.edges.some((edge) => edge.source === source && edge.sourceHandle === handle && edge.target === target)) {
     return '这两个节点之间已经有一条同样的连线了';
   }
-  if (!skipLoop && from.type !== 'choice' && reaches(flow, target, source)) {
-    return `这条连线会让流程绕圈（「${to.title}」后面又走回「${from.title}」），运行起来会死循环。想「不满意就重来」，请用「用户选择」节点连回去`;
+  // 连回「循环」节点是受控的回头路（循环自己数着项数），和「用户选择」重来一样不算绕圈。
+  if (!skipLoop && from.type !== 'choice' && to.type !== 'loop' && reaches(flow, target, source)) {
+    return `这条连线会让流程绕圈（「${to.title}」后面又走回「${from.title}」），运行起来会死循环。想「不满意就重来」，请用「用户选择」节点连回去；想「每一项都处理一遍」，请用「循环」节点`;
   }
   return null;
 }
@@ -66,7 +67,7 @@ export function duplicateNode(flow: FlowGraph, id: string): { flow: FlowGraph; n
   }
   const config: NodeConfig = JSON.parse(JSON.stringify(node.config));
   // 选项、分支、类别带有各自的编号，复制后要换新的，免得和原节点混淆。
-  for (const key of ['options', 'categories', 'conditions']) {
+  for (const key of ['options', 'categories', 'conditions', 'branches']) {
     if (Array.isArray(config[key])) {
       config[key] = config[key].map((item: { id: string }) => ({ ...item, id: `${item.id.slice(0, 1)}${shortId()}` }));
     }
@@ -111,4 +112,23 @@ export function updateNode(flow: FlowGraph, id: string, change: NodeChange): Flo
   }
   const handles = new Set(nodeHandles(after).map((item) => item.id));
   return { ...next, edges: next.edges.filter((edge) => edge.source !== id || handles.has(edge.sourceHandle)) };
+}
+
+/** 循环体连回「循环」节点的那些连线（画布上用虚线表示「回头路」）。 */
+export function loopBackEdgeIds(flow: FlowGraph): Set<string> {
+  const result = new Set<string>();
+  for (const loop of flow.nodes.filter((node) => node.type === 'loop')) {
+    const body = new Set<string>();
+    const todo = flow.edges.filter((edge) => edge.source === loop.id && edge.sourceHandle === 'body').map((edge) => edge.target);
+    while (todo.length) {
+      const current = todo.pop() as string;
+      if (current === loop.id || body.has(current)) {
+        continue;
+      }
+      body.add(current);
+      todo.push(...flow.edges.filter((edge) => edge.source === current).map((edge) => edge.target));
+    }
+    flow.edges.filter((edge) => edge.target === loop.id && body.has(edge.source)).forEach((edge) => result.add(edge.id));
+  }
+  return result;
 }

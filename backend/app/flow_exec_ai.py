@@ -10,7 +10,7 @@ from collections.abc import Iterator
 from . import access
 from .dialogue import grounded_context, hit_out, retrieve_knowledge_bases
 from .errors import AppError
-from .flow_exec_common import ExecContext, NodeResult, call_model, clip, stream_model
+from .flow_exec_common import STATE_LOCK, ExecContext, NodeResult, call_model, clip, stream_model
 from .store_kb import bump_hit_counts
 
 OTHER_LABELS = ("其他", "其它", "以上都不是")
@@ -25,15 +25,17 @@ def run_knowledge(ctx: ExecContext, node: dict) -> Iterator[dict]:
     hits, _ = retrieve_knowledge_bases(
         config["knowledgeBaseIds"], query, None, overrides, access.viewer_of(ctx.user) if ctx.user else None
     )
-    ctx.state["kbSearches"] += 1
     bump_hit_counts([hit.chunk_id for hit in hits])
-    known = {item["chunkId"] for item in ctx.state["citations"]}
-    for item in (hit_out(hit) for hit in hits):
-        if item["chunkId"] not in known:
-            ctx.state["citations"].append(item)
-            known.add(item["chunkId"])
+    with STATE_LOCK:
+        ctx.state["kbSearches"] += 1
+        known = {item["chunkId"] for item in ctx.state["citations"]}
+        for item in (hit_out(hit) for hit in hits):
+            if item["chunkId"] not in known:
+                ctx.state["citations"].append(item)
+                known.add(item["chunkId"])
+        snapshot = list(ctx.state["citations"])
     if hits:
-        yield {"type": "citations", "items": ctx.state["citations"]}
+        yield {"type": "citations", "items": snapshot}
     context = grounded_context(hits) if hits else ""
     detail = f"命中 {len(hits)} 条资料" if hits else "没有找到相关资料"
     return NodeResult({"引用内容": context, "引用数量": str(len(hits))}, detail=detail, output=clip(context) or detail)

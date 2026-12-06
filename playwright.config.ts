@@ -1,5 +1,8 @@
 import { defineConfig, devices } from '@playwright/test';
 
+// 项目没有安装 Node 的类型声明，这里只声明用到的 process.env，免得 `npm run build` 的类型检查报错。
+declare const process: { env: Record<string, string | undefined> };
+
 export default defineConfig({
   testDir: './e2e',
   fullyParallel: false,

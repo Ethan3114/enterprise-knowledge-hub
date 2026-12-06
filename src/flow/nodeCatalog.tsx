@@ -6,8 +6,8 @@
 import type { ReactNode } from 'react';
 import {
   ApartmentOutlined, CheckCircleOutlined, CustomerServiceOutlined, DatabaseOutlined, FileSearchOutlined,
-  FormOutlined, MergeCellsOutlined, MessageOutlined, PlayCircleOutlined, RobotOutlined, ScissorOutlined,
-  SelectOutlined, TagsOutlined, ToolOutlined,
+  ForkOutlined, FormOutlined, MergeCellsOutlined, MergeOutlined, MessageOutlined, PlayCircleOutlined, RobotOutlined, ScissorOutlined,
+  SelectOutlined, SyncOutlined, TagsOutlined, ToolOutlined,
 } from '@ant-design/icons';
 import type { FlowNode, NodeCategory, NodeConfig, NodeType } from './flowTypes';
 
@@ -99,6 +99,21 @@ export const nodeCatalog: NodeMeta[] = [
     defaultConfig: () => ({ template: '' }),
   },
   {
+    type: 'loop', label: '循环', category: 'logic', icon: <SyncOutlined />, color: '#00a8a0',
+    description: '把一份内容拆成多项（比如多份合同），每一项都把「循环体」里的节点跑一遍，最后汇总每一项的结果。循环体最后一个节点要连回这个循环。',
+    defaultConfig: () => ({ source: '', split: 'files', separator: '', maxItems: 10, collect: '' }),
+  },
+  {
+    type: 'parallel', label: '并行', category: 'logic', icon: <ForkOutlined />, color: '#a2845e',
+    description: '同时跑几个分支（每个分支是一个出口），都跑完后在「汇合」节点碰头。分支里只能放检索、AI 对话、提取这类节点。',
+    defaultConfig: () => ({ branches: [{ id: `p${uid()}`, label: '分支一' }, { id: `p${uid()}`, label: '分支二' }] }),
+  },
+  {
+    type: 'join', label: '汇合', category: 'logic', icon: <MergeOutlined />, color: '#a2845e',
+    description: '等并行的每个分支都跑完，把各分支的结果拼成一段「汇总」。',
+    defaultConfig: () => ({ template: '' }),
+  },
+  {
     type: 'form', label: '表单确认', category: 'interact', icon: <FormOutlined />, color: '#ff375f',
     description: '流程停下来，请用户填写或核对一组信息，填完后继续。',
     defaultConfig: () => ({ prompt: '', fields: [{ key: '字段1', label: '字段1', type: 'text', required: true, placeholder: '', options: [] }] }),
@@ -152,6 +167,12 @@ export function nodeHandles(node: Pick<FlowNode, 'type' | 'config'>): HandleInfo
   if (type === 'classify') {
     return config.categories.map((item: { id: string; label: string }) => ({ id: item.id, label: item.label }));
   }
+  if (type === 'parallel') {
+    return config.branches.map((item: { id: string; label: string }) => ({ id: item.id, label: item.label }));
+  }
+  if (type === 'loop') {
+    return [{ id: 'body', label: '循环体' }, { id: 'done', label: '完成后' }];
+  }
   return [{ id: 'out', label: '' }];
 }
 
@@ -181,10 +202,18 @@ export function nodeOutputs(node: Pick<FlowNode, 'type' | 'config'>): string[] {
       return ['命中分支'];
     case 'text_join':
       return ['文本'];
+    case 'loop':
+      return [...loopItemFields, ...loopResultFields];
+    case 'join':
+      return ['汇总'];
     default:
       return [];
   }
 }
+
+/** 循环里每一项自己的变量（只能在循环体里用）和汇总类变量（循环结束后才完整），和后端 flow_nodes.py 一致。 */
+export const loopItemFields = ['当前项', '当前项名称', '序号'];
+export const loopResultFields = ['总数', '结果', '已处理数'];
 
 export const systemVariables = ['当前日期', '当前时间', '用户名'];
 

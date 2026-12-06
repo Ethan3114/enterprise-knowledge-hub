@@ -10,6 +10,7 @@ import { nodeMeta, nodeOutputs } from './nodeCatalog';
 import { ClassifyForm, ExtractForm, KnowledgeForm, LlmForm } from './forms/aiForms';
 import { ChoiceForm, DocParseForm, EndForm, FormNodeForm, HandoffForm, ReplyForm, StartForm, TextJoinForm } from './forms/basicForms';
 import { BranchForm, ToolForm } from './forms/logicForms';
+import { JoinForm, LoopForm, ParallelForm } from './forms/flowControlForms';
 import { FieldRow, type FormCtx } from './forms/shared';
 
 export interface NodePatch {
@@ -35,7 +36,7 @@ interface Props {
 }
 
 /** 需要真人填写、或只是起止标记的节点，单独跑没有意义 */
-const notSingle = new Set(['start', 'end', 'form', 'choice']);
+const notSingle = new Set(['start', 'end', 'form', 'choice', 'loop', 'parallel', 'join']);
 const retryable = new Set(['knowledge', 'doc_parse', 'llm', 'classify', 'extract', 'tool']);
 
 function renderForm(node: FlowNode, ctx: FormCtx) {
@@ -53,6 +54,9 @@ function renderForm(node: FlowNode, ctx: FormCtx) {
     case 'text_join': return <TextJoinForm ctx={ctx} />;
     case 'reply': return <ReplyForm ctx={ctx} />;
     case 'handoff': return <HandoffForm ctx={ctx} />;
+    case 'loop': return <LoopForm ctx={ctx} />;
+    case 'parallel': return <ParallelForm ctx={ctx} />;
+    case 'join': return <JoinForm ctx={ctx} />;
     default: return <EndForm />;
   }
 }

@@ -16,7 +16,10 @@ from .flow_nodes import NODE_SPECS, VARIABLE_REF, GLOBAL_NS, SYSTEM_NS
 from .flow_schema import normalize_flow, sync_start_fields
 from .flow_vars import VariablePool
 
-NOT_SINGLE = {"start": "「开始」", "end": "「结束」", "form": "「表单确认」", "choice": "「用户选择」"}
+NOT_SINGLE = {
+    "start": "「开始」", "end": "「结束」", "form": "「表单确认」", "choice": "「用户选择」",
+    "loop": "「循环」", "parallel": "「并行」", "join": "「汇合」",
+}
 
 
 def needed_variables(node: dict) -> list[dict]:
