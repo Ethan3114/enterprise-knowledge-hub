@@ -376,6 +376,15 @@ def _iter_stateless(
     app_version: int,
     history: list[dict] | None = None,
 ) -> Iterator[dict]:
+    if app["type"] == "chatflow":
+        # Chat Flow 可能停下来等人填写，只能在对话里用；评测没有人在场，表单和选择自动作答。
+        if channel != "eval":
+            raise AppError("Chat Flow 请在对话里使用，或在编排页用「运行调试」")
+        from .flow_entry import iter_flow_stateless
+
+        yield from iter_flow_stateless(app, draft, app_version, question=question, fields=fields, user=user,
+                                       channel=channel, log_prefix=log_prefix)
+        return
     plan = prepare_turn(
         app, draft, question=question, fields=fields,
         knowledge_base_ids=knowledge_base_ids, model_config_id=model_config_id,
@@ -420,8 +429,6 @@ def _load_app(app_id: str, user: User) -> dict:
     access.ensure_can_use(user, row)
     app = get_app(app_id)
     assert app is not None
-    if app["type"] == "chatflow":
-        raise AppError("Chat Flow 的流程还不能运行，目前只能搭建和保存流程；运行与调试功能下一阶段开放", 409)
     return app
 
 
@@ -491,6 +498,12 @@ def iter_app_conversation_turn(
         raise AppError("对话不存在", 404)
     app = _load_app(conversation["appId"], user)
     config, version = _runtime(app)
+    if app["type"] == "chatflow":
+        from .flow_entry import iter_flow_conversation_turn
+
+        yield from iter_flow_conversation_turn(app, config, version, conversation, user, question=question,
+                                               fields=fields, upload_ids=upload_ids or [])
+        return
     plan = prepare_turn(
         app, config, question=question, fields=fields,
         knowledge_base_ids=knowledge_base_ids, model_config_id=model_config_id,

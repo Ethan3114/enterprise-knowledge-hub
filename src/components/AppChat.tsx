@@ -1,11 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
-import { CheckOutlined, CloseOutlined, CustomerServiceOutlined, PaperClipOutlined, RobotOutlined, SendOutlined } from '@ant-design/icons';
-import { App, Button, Checkbox, Collapse, Drawer, Input, Select, Space, Tag, Typography } from 'antd';
+import { CustomerServiceOutlined, PaperClipOutlined, RobotOutlined, SendOutlined } from '@ant-design/icons';
+import { App, Button, Collapse, Drawer, Input, Space, Tag, Typography } from 'antd';
 import type { FormField } from '../appDomain';
 import type { ChatMessage, RetrievalHit } from '../domain';
 import type { UploadedFile } from '../uploads';
 import ChunkTags from './ChunkTags';
 import FeedbackButtons from './FeedbackButtons';
+import FieldInput from './FieldInput';
+import PendingCard, { type ResumeBody } from './PendingCard';
 import StepBar from './StepBar';
 
 interface AppChatProps {
@@ -17,56 +19,14 @@ interface AppChatProps {
   streaming: boolean;
   /** 发送：question 是输入框里的话（表单应用可以为空），fields 是表单当前的填写内容，uploadIds 是这次附上的文件 */
   onSend: (question: string, fields: Record<string, string>, uploadIds: string[]) => void;
-  /** Agent 在等确认时，用户点「确认」或「取消」 */
-  onConfirm?: (message: ChatMessage, approve: boolean) => void;
+  /** 对话在等用户时（工具确认 / 填表 / 选择），用户答复后调用 */
+  onResume?: (message: ChatMessage, body: ResumeBody) => void;
   /** 传了它，输入框旁边就会出现「附件」按钮 */
   onUpload?: (file: File) => Promise<UploadedFile>;
   /** 传了它就会显示 👍👎；调试预览里的消息没有存库，所以不传 */
   onMessageChange?: (message: ChatMessage) => void;
   /** 不能发送时给用户看的原因，例如「请先选择对话模型」 */
   blockedReason?: string;
-}
-
-/** 多选的值在表单里用「、」连成一段文字，和后端约定一致。 */
-const MULTI_SEPARATOR = '、';
-
-function FieldInput({ field, value, onChange }: { field: FormField; value: string; onChange: (value: string) => void }) {
-  if (field.type === 'textarea') {
-    return (
-      <Input.TextArea
-        value={value}
-        placeholder={field.placeholder}
-        aria-label={field.label}
-        autoSize={{ minRows: 3, maxRows: 8 }}
-        onChange={(event) => onChange(event.target.value)}
-      />
-    );
-  }
-  if (field.type === 'select') {
-    return (
-      <Select
-        value={value || undefined}
-        allowClear
-        placeholder={field.placeholder || '请选择'}
-        aria-label={field.label}
-        options={field.options.map((option) => ({ value: option, label: option }))}
-        onChange={(next) => onChange(next ?? '')}
-      />
-    );
-  }
-  if (field.type === 'multiselect') {
-    const selected = value ? value.split(MULTI_SEPARATOR) : [];
-    return (
-      <Checkbox.Group
-        value={selected}
-        options={field.options}
-        onChange={(next) => onChange(next.join(MULTI_SEPARATOR))}
-      />
-    );
-  }
-  return (
-    <Input value={value} placeholder={field.placeholder} aria-label={field.label} onChange={(event) => onChange(event.target.value)} />
-  );
 }
 
 /**
@@ -80,7 +40,7 @@ export default function AppChat({
   messages,
   streaming,
   onSend,
-  onConfirm,
+  onResume,
   onUpload,
   onMessageChange,
   blockedReason,
@@ -213,26 +173,7 @@ export default function AppChat({
                   </div>
                 ) : null}
                 {message.pending && message.status === 'waiting' ? (
-                  <div className="confirm-card" role="group" aria-label="需要你确认">
-                    <div className="confirm-card-title">需要你确认：{message.pending.toolName}</div>
-                    {message.pending.description ? <div className="confirm-card-desc">{message.pending.description}</div> : null}
-                    <dl className="confirm-card-args">
-                      {Object.entries(message.pending.args).map(([key, value]) => (
-                        <div key={key}>
-                          <dt>{key}</dt>
-                          <dd>{String(value)}</dd>
-                        </div>
-                      ))}
-                    </dl>
-                    <div className="confirm-card-actions">
-                      <Button type="primary" size="small" icon={<CheckOutlined />} disabled={streaming} onClick={() => onConfirm?.(message, true)}>
-                        确认执行
-                      </Button>
-                      <Button size="small" icon={<CloseOutlined />} disabled={streaming} onClick={() => onConfirm?.(message, false)}>
-                        取消
-                      </Button>
-                    </div>
-                  </div>
+                  <PendingCard pending={message.pending} disabled={streaming} onResume={(body) => onResume?.(message, body)} />
                 ) : null}
                 {message.handoff ? (
                   <div className="handoff-tag">
@@ -299,7 +240,7 @@ export default function AppChat({
             value={draft}
             onChange={(event) => setDraft(event.target.value)}
             autoSize={{ minRows: 1, maxRows: 5 }}
-            placeholder={waitingConfirm ? '请先确认或取消上面的操作' : hasForm ? '补充要求，例如：再简短一点' : '输入问题，按 Enter 发送'}
+            placeholder={waitingConfirm ? '请先处理上面的提问' : hasForm ? '补充要求，例如：再简短一点' : '输入问题，按 Enter 发送'}
             aria-label="输入问题"
             disabled={streaming || waitingConfirm}
             onKeyDown={(event) => {

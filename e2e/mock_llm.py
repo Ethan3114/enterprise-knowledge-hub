@@ -39,6 +39,27 @@ def _describe_tool_result(text: str) -> str:
     return f"我查到的结果是：{text[:140]}"
 
 
+def _flow_reply(text: str) -> str | None:
+    """Chat Flow 节点的提示词里带有记号，按记号给出像样的演示结果；不是流程的请求返回 None。"""
+    if "【分类】可选类别：" in text:
+        labels = text.split("【分类】可选类别：")[1].splitlines()[0].split("|")
+        return labels[0]
+    if "【提取】需要的项：" in text:
+        keys = text.split("【提取】需要的项：")[1].splitlines()[0].split("|")
+        return json.dumps({key: f"演示{key}" for key in keys}, ensure_ascii=False)
+    if "请输出风险清单" in text:
+        if "无风险合同" in text:
+            return "整体风险较低：条款对等，未发现明显风险点。"
+        return "高风险：第 5 条付款条款为「先款后货」且无违约金上限，对我方明显不利；建议改为分期付款并约定违约金上限。"
+    if "请给出分章节的报告大纲" in text:
+        note = text.split("修改意见（可能为空）：", 1)[-1].split("\n\n请给出", 1)[0].strip()
+        extra = f"\n四、补充章节（按你的意见：{note[:30]}）" if note else ""
+        return "报告大纲：\n一、行业背景\n二、竞争格局\n三、趋势判断" + extra
+    if "请按大纲写出完整的报告正文" in text:
+        return "【演示正文】一、行业背景：储能需求快速增长。二、竞争格局：头部企业集中度提升。三、趋势判断：成本下降带动应用扩大。"
+    return None
+
+
 def _decide(messages: list[dict], tools: list[str]) -> tuple[str, dict | str]:
     """返回 ("tool", {name, args}) 或 ("text", 回答)。"""
     last = next((item for item in reversed(messages) if item.get("role") in ("user", "tool")), None)
@@ -48,6 +69,9 @@ def _decide(messages: list[dict], tools: list[str]) -> tuple[str, dict | str]:
     if "【期望要点】" in text:
         # 评测里「模型裁判」的请求：固定给 4 分，只用来演示打分流程
         return "text", '{"score": 4, "reason": "演示裁判：回答基本覆盖了期望要点（假模型，不是真实打分）"}'
+    flow_reply = _flow_reply(text)
+    if flow_reply is not None:
+        return "text", flow_reply
     if last["role"] == "tool":
         return "text", f"【演示回答】{_describe_tool_result(text)}"
     order = ORDER_PATTERN.search(text)

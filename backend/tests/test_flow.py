@@ -1,4 +1,4 @@
-"""Chat Flow（M6a）：流程格式、校验、草稿/发布/版本对比/回滚、权限、「尚未执行」提示。"""
+"""Chat Flow（M6a）：流程格式、校验、草稿/发布/版本对比/回滚、权限。执行器的测试在 test_flow_run.py。"""
 
 import copy
 
@@ -300,19 +300,20 @@ def test_graph_diff_rollback_and_moves_are_not_changes(client, team, monkeypatch
     assert [item["id"] for item in live["flow"]["nodes"]] == ["start", "kb", "llm", "reply", "end"]
 
 
-def test_chatflow_cannot_run_yet(client, team, monkeypatch):
+def test_chatflow_stateless_run_and_share_stay_closed(client, team, monkeypatch):
+    """Chat Flow 要在对话里用（可能停下来等人），无状态运行、分享链接、对外 API 不开放。"""
     world = make_world(client, monkeypatch)
     app = create_flow_app(client, team["dev"])
     draft = client.get(f"/api/apps/{app['id']}/draft", headers=team["dev"]).json()["draft"]
     draft["flow"] = filled(draft["flow"], world)
     client.put(f"/api/apps/{app['id']}/draft", headers=team["dev"], json=draft)
     publish(client, team["dev"], app["id"])
-    response = client.post(f"/api/apps/{app['id']}/conversations", headers=team["dev"])
-    assert response.status_code in (200, 409)
-    run = client.post(f"/api/apps/{app['id']}/run", headers=team["dev"], json={"fields": {}})
-    assert "还不能运行" in run.text
+    run = client.post(f"/api/apps/{app['id']}/run", headers=team["dev"], json={"fields": {}, "question": "你好"})
+    assert "请在对话里使用" in run.text
     share = client.post(f"/api/apps/{app['id']}/share-links", headers=team["dev"], json={"name": "x"})
     assert share.status_code == 400
+    key = client.post(f"/api/apps/{app['id']}/api-keys", headers=team["dev"], json={"name": "x"})
+    assert key.status_code == 400
 
 
 def test_flow_templates_create_chatflow_apps(client, team):

@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import type { FormField } from './appDomain';
 
 /** 四种角色：平台管理员、应用开发者、知识库管理员、业务使用者（后端 auth.py 里的 ROLES 与此一致）。 */
 export const roleSchema = z.enum(['admin', 'developer', 'manager', 'user']);
@@ -322,15 +323,28 @@ export interface ProcessStep {
   kind?: 'plan' | 'tool';
   args?: Record<string, unknown>;
   output?: string;
+  /** Chat Flow 的步骤：对应画布上哪个节点、什么类型、第几次尝试 */
+  nodeId?: string;
+  nodeType?: string;
+  attempt?: number;
 }
 
-/** Agent 想执行、正等用户点「确认」的一次工具调用 */
+/** 对话停下来等用户答复的内容：Agent 的工具确认，或 Chat Flow 的「表单 / 选择 / 工具确认」 */
 export interface PendingConfirm {
   runId: string;
   callId: string;
   toolName: string;
   description: string;
   args: Record<string, unknown>;
+  /** Chat Flow 才有：confirm（默认，工具确认）、form（填表）、choice（选一项） */
+  kind?: 'confirm' | 'form' | 'choice';
+  nodeId?: string;
+  title?: string;
+  prompt?: string;
+  fields?: FormField[];
+  options?: { id: string; label: string }[];
+  allowNote?: boolean;
+  round?: number;
 }
 
 /** 对一条回答的评价：up=👍，down=👎，空字符串=还没评价。 */

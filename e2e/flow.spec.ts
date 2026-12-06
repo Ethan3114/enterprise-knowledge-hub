@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { ADMIN_PASSWORD, adminApiLogin } from './support';
 
-/** Chat Flow（M6a）画布：搭流程、连线、变量、校验、撤销重做、保存、发布和版本对比。只在桌面视口执行。 */
+/** Chat Flow 画布（M6a）：搭流程、连线、变量、校验、撤销重做、保存、发布和版本对比。只在桌面视口执行。 */
 
 async function loginAsAdmin(page: Page) {
   await page.goto('/login');
@@ -55,9 +55,9 @@ test('Chat Flow：新建、搭流程、连线、变量、校验、撤销重做',
   await page.getByRole('button', { name: /创\s?建/ }).click();
   await expect(page).toHaveURL(/\/apps\/.+\/edit/);
 
-  // 「尚未执行」提示常驻，运行调试按钮不可点
-  await expect(page.getByTestId('flow-not-run')).toContainText('尚未执行');
-  await expect(page.getByRole('button', { name: '运行调试' })).toBeDisabled();
+  // 流程已经可以运行：不再有「尚未执行」提示，运行调试按钮可点
+  await expect(page.getByTestId('flow-not-run')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: '运行调试' })).toBeEnabled();
   await expect(page.getByTestId('flow-node-start')).toBeVisible();
   await expect(page.getByTestId('flow-node-end')).toBeVisible();
 
