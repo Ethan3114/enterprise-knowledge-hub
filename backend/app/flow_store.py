@@ -1,0 +1,89 @@
+"""Chat Flow 运行记录的数据读写（只管数据库，不判断「谁能做」）。
+
+status：running 运行中 / waiting 停下来等用户 / done 完成 / failed 出错 / cancelled 被取消或中断。
+mode：chat 对话里的一轮 / debug 画布整体调试 / node 单节点调试 / eval 评测。
+"""
+
+import json
+
+from .db import transaction
+from .store import new_id, now
+
+
+def create_run(*, app_id: str, app_version: int, user_id: str | None, mode: str, question: str, state: dict,
+               conversation_id: str | None = None, message_id: str | None = None, run_id: str | None = None) -> str:
+    run_id = run_id or new_id()
+    with transaction() as connection:
+        connection.execute(
+            """
+            INSERT INTO flow_runs(id, app_id, app_version, conversation_id, message_id, user_id, mode, status,
+                                  question, state, created_at, updated_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, 'running', ?, ?, ?, ?)
+            """,
+            (run_id, app_id, app_version, conversation_id, message_id, user_id, mode, question[:500],
+             json.dumps(state, ensure_ascii=False), now(), now()),
+        )
+    return run_id
+
+
+def save_run(run_id: str, status: str, state: dict, *, error: str = "", duration_ms: int = 0) -> None:
+    with transaction() as connection:
+        connection.execute(
+            "UPDATE flow_runs SET status = ?, state = ?, error = ?, duration_ms = ?, updated_at = ? WHERE id = ?",
+            (status, json.dumps(state, ensure_ascii=False), error[:500], duration_ms, now(), run_id),
+        )
+
+
+def set_status(run_id: str, status: str) -> None:
+    with transaction() as connection:
+        connection.execute("UPDATE flow_runs SET status = ?, updated_at = ? WHERE id = ?", (status, now(), run_id))
+
+
+def get_run(run_id: str) -> dict | None:
+    with transaction() as connection:
+        row = connection.execute("SELECT * FROM flow_runs WHERE id = ?", (run_id,)).fetchone()
+    if row is None:
+        return None
+    return {**dict(row), "state": json.loads(row["state"])}
+
+
+def waiting_runs(conversation_id: str) -> list[dict]:
+    with transaction() as connection:
+        rows = connection.execute(
+            "SELECT id, message_id FROM flow_runs WHERE conversation_id = ? AND status = 'waiting'", (conversation_id,)
+        ).fetchall()
+    return [dict(row) for row in rows]
+
+
+def list_runs(app_id: str, *, mode: str | None = None, user_id: str | None = None, limit: int = 30) -> list[dict]:
+    """某个应用最近的运行记录（不带 state，列表用）。user_id 给了就只看这个人的。"""
+    sql = "SELECT * FROM flow_runs WHERE app_id = ?"
+    params: list = [app_id]
+    if mode:
+        sql += " AND mode = ?"
+        params.append(mode)
+    if user_id:
+        sql += " AND user_id = ?"
+        params.append(user_id)
+    sql += " ORDER BY created_at DESC, rowid DESC LIMIT ?"
+    params.append(limit)
+    with transaction() as connection:
+        rows = connection.execute(sql, params).fetchall()
+    return [run_summary(row) for row in rows]
+
+
+def run_summary(row) -> dict:
+    state = json.loads(row["state"])
+    steps = state.get("steps", [])
+    return {
+        "id": row["id"],
+        "appId": row["app_id"],
+        "appVersion": row["app_version"],
+        "mode": row["mode"],
+        "status": row["status"],
+        "question": row["question"],
+        "error": row["error"],
+        "durationMs": row["duration_ms"],
+        "nodeCount": len(steps),
+        "createdAt": row["created_at"],
+    }

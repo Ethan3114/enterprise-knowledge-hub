@@ -1,6 +1,6 @@
 /** 右侧属性面板：选中一个节点后，用表单改它的名称、说明和各项设置（不用写 JSON）。 */
 
-import { CopyOutlined, DeleteOutlined } from '@ant-design/icons';
+import { BugOutlined, CopyOutlined, DeleteOutlined } from '@ant-design/icons';
 import { Alert, Button, Input, Select, Tag, Typography } from 'antd';
 import type { KnowledgeBase, ModelConfig } from '../domain';
 import type { Tool } from '../toolsDomain';
@@ -31,8 +31,11 @@ interface Props {
   onPatch: (patch: NodePatch) => void;
   onDuplicate: () => void;
   onDelete: () => void;
+  onDebug: () => void;
 }
 
+/** 需要真人填写、或只是起止标记的节点，单独跑没有意义 */
+const notSingle = new Set(['start', 'end', 'form', 'choice']);
 const retryable = new Set(['knowledge', 'doc_parse', 'llm', 'classify', 'extract', 'tool']);
 
 function renderForm(node: FlowNode, ctx: FormCtx) {
@@ -54,7 +57,7 @@ function renderForm(node: FlowNode, ctx: FormCtx) {
   }
 }
 
-export default function NodeConfigPanel({ node, flow, issues, models, knowledgeBases, tools, onPatch, onDuplicate, onDelete }: Props) {
+export default function NodeConfigPanel({ node, flow, issues, models, knowledgeBases, tools, onPatch, onDuplicate, onDelete, onDebug }: Props) {
   const meta = nodeMeta(node.type);
   const mine = issues.filter((item) => item.nodeId === node.id);
   const outputs = nodeOutputs(node);
@@ -73,6 +76,9 @@ export default function NodeConfigPanel({ node, flow, issues, models, knowledgeB
         <span className="flow-node-icon" style={{ background: meta.color }}>{meta.icon}</span>
         <strong>{meta.label}</strong>
         <span className="flow-side-actions">
+          {notSingle.has(node.type) ? null : (
+            <Button size="small" type="text" icon={<BugOutlined />} aria-label="调试此节点" onClick={onDebug}>调试</Button>
+          )}
           <Button size="small" type="text" icon={<CopyOutlined />} aria-label="复制节点" disabled={meta.singleton} onClick={onDuplicate} />
           <Button size="small" type="text" danger icon={<DeleteOutlined />} aria-label="删除节点" disabled={node.type === 'start'} onClick={onDelete} />
         </span>

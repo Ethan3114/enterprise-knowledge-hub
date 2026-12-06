@@ -1,10 +1,11 @@
 /**
- * Chat Flow 画布编辑器（M6a：只能搭建和保存，还不能运行）。
+ * Chat Flow 画布编辑器：搭建、保存、运行调试。
  *
  * 布局：左边节点库 | 中间画布（顶部是工具条）| 右边「流程检查」或选中节点的设置。
  * 数据：流程存在应用草稿的 draft.flow 里，这里不另存一份——每次修改都通过 onChange 交回页面，
  * 页面原有的「保存草稿 / 有未保存修改提示 / 发布」就直接可用。
  * 撤销重做：改动前把旧流程压进历史栈；连续输入同一个节点的文字会合并成一步。
+ * 运行调试：点工具条的「运行调试」，右边换成调试面板；跑的是画布上当前的流程（不用先保存），节点按状态变色。
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent } from 'react';
@@ -17,13 +18,16 @@ import {
   AlignLeftOutlined, ApartmentOutlined, BorderTopOutlined, CheckCircleFilled, ColumnWidthOutlined, ExpandOutlined,
   PlayCircleOutlined, RedoOutlined, SettingOutlined, UndoOutlined, VerticalAlignMiddleOutlined, WarningFilled,
 } from '@ant-design/icons';
-import { Alert, App, Button, Dropdown, Space, Tooltip } from 'antd';
+import { App, Button, Dropdown, Space, Tooltip } from 'antd';
 import type { AppDraft } from '../appDomain';
 import type { KnowledgeBase, ModelConfig } from '../domain';
 import type { Tool } from '../toolsDomain';
 import './flow.css';
 import FlowNodeCard, { type FlowRFNode } from './FlowNodeCard';
+import DebugPanel from './DebugPanel';
 import FlowSettingsModal from './FlowSettingsModal';
+import { nodeRunStates, useFlowRun } from './flowRun';
+import NodeDebugModal from './NodeDebugModal';
 import IssuePanel from './IssuePanel';
 import NodeConfigPanel, { type NodePatch } from './NodeConfigPanel';
 import NodeLibrary, { DRAG_TYPE } from './NodeLibrary';
@@ -62,6 +66,11 @@ function Editor({ appId, draft, onChange, models, knowledgeBases, tools }: Props
   selectedIdsRef.current = selectedIds;
   const [selectedEdge, setSelectedEdge] = useState<string | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [debugOpen, setDebugOpen] = useState(false);
+  const [debugNodeId, setDebugNodeId] = useState<string | null>(null);
+  const runner = useFlowRun(appId);
+  const [recordsKey, setRecordsKey] = useState(0);
+  const runStates = useMemo(() => nodeRunStates(runner.view), [runner.view]);
   // 撤销/重做栈放在 ref 里（避免在状态更新函数里做副作用），再用两个数字驱动按钮是否可点。
   const pastRef = useRef<FlowGraph[]>([]);
   const futureRef = useRef<FlowGraph[]>([]);
@@ -69,6 +78,11 @@ function Editor({ appId, draft, onChange, models, knowledgeBases, tools }: Props
   const syncHistory = () => setHistorySize({ past: pastRef.current.length, future: futureRef.current.length });
   const lastRecord = useRef<{ key: string; at: number }>({ key: '', at: 0 });
   const checking = useFlowValidation(appId, flow);
+
+  // 刷新页面后，如果上次调试停在「等你填写」，自动打开调试面板找回现场。
+  useEffect(() => {
+    void runner.restore().then((found) => found && setDebugOpen(true)).catch(() => undefined);
+  }, [appId]);
 
   // 打开时的视角：能完整放下就整条显示；流程太长时保持看得清字的缩放（不低于 0.5），从「开始」节点那头看起。
   useEffect(() => {
@@ -189,9 +203,9 @@ function Editor({ appId, draft, onChange, models, knowledgeBases, tools }: Props
         position: node.position,
         selected: selectedIds.includes(node.id),
         deletable: node.type !== 'start',
-        data: { node, issues: issueCount[node.id] ?? 0, summary: nodeSummary(node, names) },
+        data: { node, issues: issueCount[node.id] ?? 0, summary: nodeSummary(node, names), run: runStates[node.id] },
       })),
-    [flow.nodes, selectedIds, issueCount, names],
+    [flow.nodes, selectedIds, issueCount, names, runStates],
   );
   const rfEdges = useMemo(
     () =>
@@ -335,18 +349,6 @@ function Editor({ appId, draft, onChange, models, knowledgeBases, tools }: Props
 
   return (
     <div className="flow-wrap" data-testid="flow-editor">
-      <Alert
-        showIcon
-        type="warning"
-        className="flow-not-run"
-        data-testid="flow-not-run"
-        title="尚未执行：这条流程现在只能搭建和保存，还不能运行或调试（运行功能下一阶段开放）"
-        action={
-          <Tooltip title="运行与调试功能下一阶段开放">
-            <Button icon={<PlayCircleOutlined />} disabled>运行调试</Button>
-          </Tooltip>
-        }
-      />
       <div className="flow-editor">
         <NodeLibrary hasStart={flow.nodes.some((node) => node.type === 'start')} onAdd={(type) => addNode(type)} />
         <div className="flow-center">
@@ -379,6 +381,16 @@ function Editor({ appId, draft, onChange, models, knowledgeBases, tools }: Props
               </Dropdown>
               <Button size="small" icon={<ExpandOutlined />} onClick={() => void fitView({ duration: 300, padding: 0.15 })} aria-label="适应画面">适应画面</Button>
               <Button size="small" icon={<SettingOutlined />} onClick={() => setSettingsOpen(true)} aria-label="系统配置">系统配置</Button>
+              <Button
+                size="small"
+                type={debugOpen ? 'primary' : 'default'}
+                icon={<PlayCircleOutlined />}
+                onClick={() => setDebugOpen((value) => !value)}
+                aria-label="运行调试"
+                data-testid="flow-debug-toggle"
+              >
+                运行调试
+              </Button>
             </Space>
             <button
               type="button"
@@ -419,7 +431,23 @@ function Editor({ appId, draft, onChange, models, knowledgeBases, tools }: Props
             </ReactFlow>
           </div>
         </div>
-        {selectedNode ? (
+        {debugOpen ? (
+          <DebugPanel
+            appId={appId}
+            draft={draft}
+            view={runner.view}
+            errorCount={errorTotal}
+            refreshKey={recordsKey}
+            onStart={(question, fields, uploadIds) => {
+              void runner.start({ flow: flowRef.current, question, fields, uploadIds }).then(() => setRecordsKey((value) => value + 1));
+            }}
+            onResume={(body) => void runner.resume(body).then(() => setRecordsKey((value) => value + 1))}
+            onOpenRun={(runId) => void runner.openRun(runId).catch(() => messageApi.error('读取这次运行失败'))}
+            onReset={runner.reset}
+            onClose={() => setDebugOpen(false)}
+            onFocusNode={focusNode}
+          />
+        ) : selectedNode ? (
           <NodeConfigPanel
             key={selectedNode.id}
             node={selectedNode}
@@ -440,11 +468,13 @@ function Editor({ appId, draft, onChange, models, knowledgeBases, tools }: Props
               commit(removeNodes(flowRef.current, [selectedNode.id]));
               setSelectedIds([]);
             }}
+            onDebug={() => setDebugNodeId(selectedNode.id)}
           />
         ) : (
           <IssuePanel flow={flow} issues={checking.issues} checking={checking.checking} error={checking.error} onFocus={focusNode} />
         )}
       </div>
+      <NodeDebugModal appId={appId} flow={flow} node={flow.nodes.find((node) => node.id === debugNodeId) ?? null} onClose={() => setDebugNodeId(null)} />
       <FlowSettingsModal open={settingsOpen} draft={draft} onChange={onChange} onClose={() => setSettingsOpen(false)} />
     </div>
   );

@@ -200,6 +200,7 @@ def delete_app(app_id: str) -> None:
     with transaction() as connection:
         # 应用的对话一起删掉（消息会跟着级联删除）。
         connection.execute("DELETE FROM conversations WHERE app_id = ?", (app_id,))
+        connection.execute("DELETE FROM flow_runs WHERE app_id = ?", (app_id,))
         connection.execute("DELETE FROM apps WHERE id = ?", (app_id,))
 
 

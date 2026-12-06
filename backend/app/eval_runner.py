@@ -94,6 +94,10 @@ def ask_once(app: dict, config: dict, version_no: int, case: dict, user: User) -
 def judge_model(config: dict):
     """裁判用哪个模型：应用自己配置的对话模型。没有可用模型就返回 None（这次只跑规则指标）。"""
     model_id = config["model"]["modelConfigId"]
+    if not model_id:
+        # Chat Flow 没有应用级模型：用流程里第一个 AI 节点选的模型。
+        model_id = next((node["config"].get("modelConfigId") for node in config.get("flow", {}).get("nodes", [])
+                         if node["type"] in ("llm", "classify", "extract") and node["config"].get("modelConfigId")), None)
     bundle = get_model_bundle(model_id) if model_id else None
     if bundle is None or bundle[1]["capability"] != "llm" or not bundle[0]["api_key"]:
         return None

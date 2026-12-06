@@ -38,7 +38,7 @@ export function applyStreamEvent(messages: ChatMessage[], event: StreamEvent): C
     updated = { ...last, citations: event.items ?? [] };
   } else if (event.type === 'token' && event.text) {
     updated = { ...last, content: last.content + event.text };
-  } else if (event.type === 'confirm_required') {
+  } else if (event.type === 'confirm_required' || event.type === 'input_required') {
     updated = { ...last, status: 'waiting', pending: pendingFromEvent(event) };
   } else if (event.type === 'paused') {
     updated = { ...last, id: event.messageId ?? last.id };
