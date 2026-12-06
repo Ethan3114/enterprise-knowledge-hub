@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { ArrowLeftOutlined, CloudUploadOutlined, PauseCircleOutlined, SaveOutlined } from '@ant-design/icons';
-import { Alert, App, Button, Card, Empty, Input, Select, Space, Tabs, Tag, Typography } from 'antd';
+import { Alert, App, Button, Card, Empty, Modal, Tabs, Tag, Typography } from 'antd';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { ApiError, api } from '../api';
-import { appStatusLabels, sceneOptions, shortTime, type AppDetail, type AppDraft } from '../appDomain';
+import { appStatusLabels, shortTime, type AppDetail, type AppDraft } from '../appDomain';
 import AppIcon from '../components/AppIcon';
+import BasicInfoFields, { type AppMeta } from '../components/editor/BasicInfoFields';
+import FlowCanvas from '../flow/FlowCanvas';
 import DebugPreview from '../components/editor/DebugPreview';
 import { AgentRunSection, AgentToolsSection } from '../components/editor/AgentSections';
 import { ExperienceSection, SecuritySection } from '../components/editor/ExperienceSecuritySection';
@@ -21,17 +23,6 @@ import PageFrame from '../components/PageFrame';
 import type { Tool } from '../toolsDomain';
 import { useAppState } from '../state/AppState';
 
-const iconOptions = [
-  { value: 'article', label: '文章' },
-  { value: 'report', label: '周报' },
-  { value: 'qa', label: '问答' },
-  { value: 'copy', label: '文案' },
-  { value: 'minutes', label: '纪要' },
-  { value: 'robot', label: '机器人' },
-];
-
-const colorOptions = ['#5e5ce6', '#007aff', '#34c759', '#ff9500', '#ff3b30', '#af52de'];
-
 /** 简易应用和 Agent 的编排页：左边改配置，右边实时调试；保存的是「草稿」，点「上线」后使用者才看得到。 */
 export default function AppEditorPage() {
   const { appId = '' } = useParams();
@@ -41,7 +32,8 @@ export default function AppEditorPage() {
   const [app, setApp] = useState<AppDetail | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [draft, setDraft] = useState<AppDraft | null>(null);
-  const [meta, setMeta] = useState({ name: '', description: '', scene: 'office', icon: 'robot', color: '#5e5ce6' });
+  const [meta, setMeta] = useState<AppMeta>({ name: '', description: '', scene: 'office', icon: 'robot', color: '#5e5ce6' });
+  const [infoOpen, setInfoOpen] = useState(false);
   const [tools, setTools] = useState<Tool[]>([]);
   const [saving, setSaving] = useState(false);
   const [publishing, setPublishing] = useState(false);
@@ -61,7 +53,7 @@ export default function AppEditorPage() {
         setApp(result);
         setDraft(result.draft);
         setMeta({ name: result.name, description: result.description, scene: result.scene, icon: result.icon, color: result.color });
-        if (result.type === 'agent') {
+        if (result.type === 'agent' || result.type === 'chatflow') {
           void api<Tool[]>('/tools').then((list) => active && setTools(list)).catch(() => undefined);
         }
       })
@@ -211,14 +203,17 @@ export default function AppEditorPage() {
   }
 
   const isAgent = app.type === 'agent';
+  const isFlow = app.type === 'chatflow';
 
   return (
     <PageFrame
-      title={isAgent ? '编排 Agent' : '编排应用'}
+      title={isFlow ? '编排 Chat Flow' : isAgent ? '编排 Agent' : '编排应用'}
       description={
-        isAgent
-          ? '给 AI 配好角色、工具和转人工规则，右边马上试。试好了点「发布」，使用者才能用到。'
-          : '左边调配置，右边马上试。试好了点「发布」，使用者才能用到。'
+        isFlow
+          ? '像画流程图一样搭好每一步：从左边拖节点、连线、在右边填设置。搭好并通过检查后点「发布」。'
+          : isAgent
+            ? '给 AI 配好角色、工具和转人工规则，右边马上试。试好了点「发布」，使用者才能用到。'
+            : '左边调配置，右边马上试。试好了点「发布」，使用者才能用到。'
       }
       actions={
         <>
@@ -243,6 +238,7 @@ export default function AppEditorPage() {
         <Tag color={app.status === 'published' ? 'success' : 'default'}>{appStatusLabels[app.status]}</Tag>
         {app.liveVersion ? <Tag color="blue">线上 v{app.liveVersion}</Tag> : null}
         {app.status === 'published' && app.hasUnpublishedChanges ? <Tag color="gold">草稿有未发布的修改</Tag> : null}
+        {isFlow ? <Button size="small" onClick={() => setInfoOpen(true)}>应用信息与可见范围</Button> : null}
         {dirty ? <Tag color="warning">有未保存的修改</Tag> : <Typography.Text type="secondary" className="small-text">已保存{app.draftSavedAt ? ` · ${shortTime(app.draftSavedAt)}` : ''}</Typography.Text>}
       </div>
       {data.models.every((model) => model.capability !== 'llm') ? (
@@ -256,45 +252,13 @@ export default function AppEditorPage() {
           {
             key: 'compose',
             label: '编排',
-            children: (
+            children: isFlow ? (
+              <FlowCanvas appId={app.id} draft={draft} onChange={setDraft} models={data.models} knowledgeBases={data.knowledgeBases} tools={tools} />
+            ) : (
           <div className="editor-layout">
             <div className="editor-left">
               <Card title="基本信息" className="editor-card">
-                <Space orientation="vertical" size={12} className="full-width">
-                  <Input
-                    value={meta.name}
-                    maxLength={40}
-                    placeholder="应用名称"
-                    aria-label="应用名称"
-                    onChange={(event) => setMeta({ ...meta, name: event.target.value })}
-                  />
-                  <Input.TextArea
-                    value={meta.description}
-                    maxLength={200}
-                    autoSize={{ minRows: 2, maxRows: 4 }}
-                    placeholder="简介：一句话说明这个应用能做什么"
-                    aria-label="应用简介"
-                    onChange={(event) => setMeta({ ...meta, description: event.target.value })}
-                  />
-                  <div className="editor-meta-row">
-                    <Select value={meta.scene} options={sceneOptions} onChange={(scene) => setMeta({ ...meta, scene })} aria-label="业务场景" />
-                    <Select value={meta.icon} options={iconOptions} onChange={(icon) => setMeta({ ...meta, icon })} aria-label="图标" />
-                    <div className="editor-colors" role="radiogroup" aria-label="颜色">
-                      {colorOptions.map((color) => (
-                        <button
-                          key={color}
-                          type="button"
-                          role="radio"
-                          aria-checked={meta.color === color}
-                          aria-label={`颜色 ${color}`}
-                          className={meta.color === color ? 'editor-color editor-color-active' : 'editor-color'}
-                          style={{ background: color }}
-                          onClick={() => setMeta({ ...meta, color })}
-                        />
-                      ))}
-                    </div>
-                  </div>
-                </Space>
+                <BasicInfoFields meta={meta} onChange={setMeta} />
               </Card>
               <PromptSection draft={draft} onChange={setDraft} />
               {isAgent ? null : <FieldsSection draft={draft} onChange={setDraft} />}
@@ -326,6 +290,12 @@ export default function AppEditorPage() {
           { key: 'logs', label: '对话日志', children: <AppLogsPanel appId={app.id} /> },
         ]}
       />
+      <Modal open={infoOpen} title="应用信息与可见范围" footer={<Button type="primary" onClick={() => setInfoOpen(false)}>完成</Button>} onCancel={() => setInfoOpen(false)} width={560} destroyOnHidden>
+        <BasicInfoFields meta={meta} onChange={setMeta} />
+        <div style={{ marginTop: 16 }}>
+          <VisibilitySection appId={app.id} />
+        </div>
+      </Modal>
       <PublishModal
         open={publishing}
         app={app}

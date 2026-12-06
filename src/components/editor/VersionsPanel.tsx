@@ -144,7 +144,7 @@ export default function VersionsPanel({ app, onAppChanged, refreshKey, onViewEva
                     <strong>v{diff.versionNo}</strong>
                   </div>
                   {diff.changes.map((change) => (
-                    <div key={change.path} className="diff-row">
+                    <div key={change.path} className={change.kind ? `diff-row diff-${change.kind}` : 'diff-row'}>
                       <span>{change.label}</span>
                       <span className="diff-before">{change.before || '（空）'}</span>
                       <span className="diff-after">{change.after || '（空）'}</span>

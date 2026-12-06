@@ -30,8 +30,10 @@ from .app_store import (
     save_draft,
     update_app,
 )
+from .flow_schema import sync_start_fields
 from .app_templates import TEMPLATES, get_template, template_draft, template_summary
 from .app_versions import publish, unpublish
+from .flow_templates import default_flow_draft
 from .auth import User, current_user, require_role
 from .errors import AppError
 from .store_tools import get_tool_by_key, get_tool_row
@@ -192,13 +194,12 @@ def read_apps(
 def create_blank_app(payload: AppCreateIn, user: User = Depends(require_role(*EDITORS))) -> dict:
     if payload.type not in APP_TYPES:
         raise AppError("请选择应用类型")
-    if payload.type == "chatflow":
-        raise AppError("Chat Flow 以后再开放，现在可以创建简易应用或 Agent")
     created = create_app(
         name=_clean_name(payload.name),
         description=_clean_description(payload.description),
         scene=_check_scene(payload.scene),
         app_type=payload.type,
+        draft=default_flow_draft() if payload.type == "chatflow" else None,
         owner=user,
     )
     audit.record(user, "创建应用", "app", created["id"], created["name"])
@@ -317,9 +318,11 @@ def read_draft(app_id: str, user: User = Depends(require_role(*EDITORS))) -> dic
 
 @router.put("/apps/{app_id}/draft")
 def write_draft(app_id: str, payload: dict, user: User = Depends(require_role(*EDITORS))) -> dict:
-    _editable_row(app_id, user)
+    row = _editable_row(app_id, user)
     draft = validate_draft(payload)
     _check_draft_references(draft)
+    if row["type"] == "chatflow":
+        draft = sync_start_fields(draft)
     return save_draft(app_id, draft)
 
 

@@ -14,6 +14,7 @@ from .app_schema import validate_draft
 from .auth import User
 from .db import transaction
 from .errors import AppError
+from .flow_diff import diff_flows
 from .store import new_id, now
 
 # 配置里每一项在「对比」里怎么叫。键是 点号连接的路径。
@@ -218,7 +219,14 @@ def diff_configs(before: dict, after: dict, names: dict[str, dict[str, str]]) ->
     """逐项对比两份配置，只返回有变化的项。"""
     left, right = _flatten(before), _flatten(after)
     changes = []
+    is_flow = bool((before.get("flow") or {}).get("nodes") or (after.get("flow") or {}).get("nodes"))
     for path in [*LABELS, *[key for key in {**left, **right} if key not in LABELS]]:
+        if is_flow and path in ("fields", "experience.allowUpload"):
+            # Chat Flow 的表单和上传开关来自「开始」节点，已经在图对比里体现。
+            continue
+        if path.startswith("flow."):
+            # 流程图单独做「图对比」（见 flow_diff.py），不按普通配置项逐条比。
+            continue
         if path not in left and path not in right:
             continue
         if left.get(path) == right.get(path):
@@ -231,4 +239,5 @@ def diff_configs(before: dict, after: dict, names: dict[str, dict[str, str]]) ->
                 "after": _show(path, right.get(path), names),
             }
         )
+    changes.extend(diff_flows(before.get("flow"), after.get("flow"), names))
     return changes

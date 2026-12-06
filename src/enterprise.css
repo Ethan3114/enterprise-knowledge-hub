@@ -807,3 +807,8 @@
     grid-template-columns: 1fr 1fr;
   }
 }
+
+/* 流程图对比：新增 / 删除 / 修改的行加一道色条，一眼分清 */
+.diff-added { box-shadow: inset 3px 0 0 #34c759; padding-left: 8px; }
+.diff-removed { box-shadow: inset 3px 0 0 #ff3b30; padding-left: 8px; }
+.diff-changed { box-shadow: inset 3px 0 0 #ff9500; padding-left: 8px; }

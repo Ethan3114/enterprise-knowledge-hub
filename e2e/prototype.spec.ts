@@ -578,7 +578,8 @@ test('管理员在「成员与权限」里建部门、建成员，新成员能�
 
   await page.getByRole('button', { name: '账号菜单' }).click();
   await page.getByText('退出登录', { exact: true }).click();
-  await page.getByLabel('账号').fill(account);
+  await expect(page).toHaveURL(/\/login/);
+  await page.getByLabel('账号', { exact: true }).fill(account);
   await page.getByLabel('密码').fill('Another2026');
   await page.getByRole('button', { name: /登\s?录/ }).click();
   await expect(page.getByText('账号或密码不对', { exact: true })).toBeVisible();

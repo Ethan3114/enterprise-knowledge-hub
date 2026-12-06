@@ -139,10 +139,10 @@ def test_create_app_validates_input(client: TestClient):
     assert client.post("/api/apps", headers=ADMIN, json={"name": "  "}).status_code == 400
     assert client.post("/api/apps", headers=ADMIN, json={"name": "x" * 41}).status_code == 400
     assert client.post("/api/apps", headers=ADMIN, json={"name": "a", "scene": "nope"}).status_code == 400
-    # M4 起 Agent 可以创建；Chat Flow 仍然没开放。
+    # M4 起 Agent 可以创建；M6 起 Chat Flow 也可以创建（自带一条起步流程）。
     chatflow = client.post("/api/apps", headers=ADMIN, json={"name": "a", "type": "chatflow"})
-    assert chatflow.status_code == 400
-    assert "Chat Flow" in chatflow.json()["detail"]
+    assert chatflow.status_code == 200 and chatflow.json()["type"] == "chatflow"
+    assert len(chatflow.json()["draft"]["flow"]["nodes"]) == 5
     assert client.post("/api/apps", headers=ADMIN, json={"name": "a", "type": "nope"}).status_code == 400
     agent = client.post("/api/apps", headers=ADMIN, json={"name": "a", "type": "agent"})
     assert agent.status_code == 200 and agent.json()["type"] == "agent"

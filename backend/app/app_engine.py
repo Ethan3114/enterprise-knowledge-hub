@@ -420,6 +420,8 @@ def _load_app(app_id: str, user: User) -> dict:
     access.ensure_can_use(user, row)
     app = get_app(app_id)
     assert app is not None
+    if app["type"] == "chatflow":
+        raise AppError("Chat Flow 的流程还不能运行，目前只能搭建和保存流程；运行与调试功能下一阶段开放", 409)
     return app
 
 

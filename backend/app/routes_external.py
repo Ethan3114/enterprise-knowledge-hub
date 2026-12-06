@@ -72,6 +72,8 @@ def create_link(app_id: str, payload: LinkIn, user: User = Depends(require_role(
     row = _editable_row(app_id, user)
     if row["type"] == "agent":
         raise AppError("Agent 应用暂不支持分享链接")
+    if row["type"] == "chatflow":
+        raise AppError("Chat Flow 应用暂不支持分享链接，流程执行功能开放后再支持")
     link = external_store.create_link(app_id, payload.name, payload.expires_in_days, payload.max_uses, user)
     audit.record(user, "创建分享链接", "app", app_id, row["name"], f"备注：{link['name'] or '无'}，有效期 {payload.expires_in_days or '永久'} 天")
     return link
@@ -112,6 +114,8 @@ def create_key(app_id: str, payload: KeyIn, user: User = Depends(require_role(*E
     row = _editable_row(app_id, user)
     if row["type"] == "agent":
         raise AppError("Agent 应用暂不支持对外 API")
+    if row["type"] == "chatflow":
+        raise AppError("Chat Flow 应用暂不支持对外 API，流程执行功能开放后再支持")
     key, plaintext = external_store.create_api_key(
         app_id, payload.name, payload.daily_token_quota, payload.rate_limit_per_min, user
     )

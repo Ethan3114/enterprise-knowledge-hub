@@ -1,5 +1,7 @@
 /** 「应用」相关的数据类型和固定选项。和后端 app_schema.py 的字段一一对应。 */
 
+import type { FlowGraph } from './flow/flowTypes';
+
 export type FormFieldType = 'text' | 'textarea' | 'select' | 'multiselect';
 
 /** 「开始前需填写」的一个表单项 */
@@ -52,6 +54,8 @@ export interface AppDraft {
   };
   security: { requireCitation: boolean; forbiddenTopics: string[]; sensitiveWords: string[] };
   agent: AgentConfig;
+  /** Chat Flow 的流程图（简易应用和 Agent 里是空流程） */
+  flow: FlowGraph;
 }
 
 export type AppStatus = 'draft' | 'published';

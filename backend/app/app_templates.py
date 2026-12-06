@@ -8,6 +8,8 @@
 """
 
 from .app_schema import validate_draft
+from .flow_schema import sync_start_fields
+from .flow_templates import FLOW_TEMPLATES
 
 
 def _article_prompt(name: str, instruction: str) -> str:
@@ -172,6 +174,9 @@ TEMPLATES: list[dict] = [
     },
 ]
 
+# Chat Flow 的示例流程（节点和连线在 flow_templates.py）。
+TEMPLATES.extend(FLOW_TEMPLATES)
+
 # 服务启动时自动建好的内置应用（id 与模板 key 相同，所以 /apps/article 这样的网址保持不变）。
 BUILTIN_KEYS = ["article", "weekly-report"]
 
@@ -185,7 +190,7 @@ def get_template(key: str) -> dict | None:
 
 def template_draft(template: dict) -> dict:
     """返回通过校验的草稿（每次都是新字典，调用方可以随便改）。"""
-    return validate_draft(template["draft"])
+    return sync_start_fields(validate_draft(template["draft"]))
 
 
 def template_summary(template: dict) -> dict:

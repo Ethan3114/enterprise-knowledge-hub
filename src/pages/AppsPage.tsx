@@ -113,7 +113,7 @@ export default function AppsPage() {
             options={[
               { value: 'all', label: '全部' },
               { value: 'simple', label: '简易应用' },
-              { value: 'chatflow', label: <Tooltip title="下个阶段开放">Chat Flow</Tooltip>, disabled: true },
+              { value: 'chatflow', label: 'Chat Flow' },
               { value: 'agent', label: 'Agent' },
             ]}
           />
@@ -234,7 +234,7 @@ function NewAppModal({ onClose, onCreated }: { onClose: () => void; onCreated: (
   const [templates, setTemplates] = useState<AppTemplate[]>([]);
   const [busy, setBusy] = useState(false);
   const [form] = Form.useForm<{ name: string; scene: string }>();
-  const [blankType, setBlankType] = useState<'simple' | 'agent'>('simple');
+  const [blankType, setBlankType] = useState<'simple' | 'chatflow' | 'agent'>('simple');
 
   useEffect(() => {
     void api<AppTemplate[]>('/app-templates')
@@ -293,6 +293,7 @@ function NewAppModal({ onClose, onCreated }: { onClose: () => void; onCreated: (
                       <strong>
                         {template.name}
                         {template.type === 'agent' ? <Tag color="purple" className="app-template-tag">Agent</Tag> : null}
+                        {template.type === 'chatflow' ? <Tag color="geekblue" className="app-template-tag">Chat Flow</Tag> : null}
                       </strong>
                       <small>{template.flow}</small>
                     </span>
@@ -309,15 +310,15 @@ function NewAppModal({ onClose, onCreated }: { onClose: () => void; onCreated: (
                 <Form.Item label="应用类型">
                   <Radio.Group value={blankType} onChange={(event) => setBlankType(event.target.value)}>
                     <Radio.Button value="simple">简易应用</Radio.Button>
-                    <Tooltip title="下个阶段开放">
-                      <Radio.Button value="chatflow" disabled>Chat Flow</Radio.Button>
-                    </Tooltip>
+                    <Radio.Button value="chatflow">Chat Flow</Radio.Button>
                     <Radio.Button value="agent">Agent</Radio.Button>
                   </Radio.Group>
                   <div className="app-type-hint">
                     {blankType === 'agent'
                       ? 'Agent：AI 自己决定调用哪些工具（查订单、建工单……），需要时还能转人工。'
-                      : '简易应用：提示词 + 知识库 + 表单，几分钟配置完成。'}
+                      : blankType === 'chatflow'
+                        ? 'Chat Flow：像画流程图一样，把检索、AI 对话、条件判断、让用户确认等步骤连起来。'
+                        : '简易应用：提示词 + 知识库 + 表单，几分钟配置完成。'}
                   </div>
                 </Form.Item>
                 <Form.Item

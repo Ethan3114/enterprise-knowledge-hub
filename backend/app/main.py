@@ -15,6 +15,7 @@ from .routes_agent import router as agent_router
 from .routes_apps import router as apps_router
 from .routes_auth import router as auth_router
 from .routes_enterprise import router as enterprise_router
+from .routes_flow import router as flow_router
 from .routes_eval import router as eval_router
 from .routes_external import router as external_router, v1 as v1_router
 from .routes_insights import router as insights_router
@@ -74,6 +75,7 @@ def create_app() -> FastAPI:
     app.include_router(external_router)
     app.include_router(v1_router)
     app.include_router(insights_router)
+    app.include_router(flow_router)
     return app
 
 

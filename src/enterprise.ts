@@ -123,6 +123,9 @@ export interface VersionChange {
   label: string;
   before: string;
   after: string;
+  /** 流程图对比才有：新增 / 删除 / 修改，用来上色 */
+  kind?: 'added' | 'removed' | 'changed';
+  nodeId?: string | null;
 }
 
 export interface VersionDiff {
