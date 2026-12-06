@@ -213,7 +213,7 @@ export default function AppRunPage() {
             </div>
           </div>
           <div className="app-run-side-actions">
-            <Button block icon={<PlusOutlined />} onClick={startNewConversation}>新对话</Button>
+            <Button block icon={<PlusOutlined />} disabled={streaming} onClick={startNewConversation}>新对话</Button>
           </div>
           <Typography.Text type="secondary" className="app-run-side-title">历史记录</Typography.Text>
           {conversations.length ? (
@@ -222,6 +222,7 @@ export default function AppRunPage() {
                 <button
                   key={conversation.id}
                   type="button"
+                  disabled={streaming}
                   className={conversation.id === activeId ? 'session-item session-item-active' : 'session-item'}
                   onClick={() => {
                     setChatKey((value) => value + 1);

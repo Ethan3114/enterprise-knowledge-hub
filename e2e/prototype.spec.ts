@@ -1,5 +1,6 @@
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
 import path from 'node:path';
+import { ADMIN_PASSWORD, adminApiLogin } from './support';
 
 const STORAGE_KEY = 'enterprise-knowledge-hub-prototype-v1';
 const fixturePath = path.resolve('e2e/fixtures/employee-handbook.md');
@@ -41,7 +42,7 @@ function expectCleanBrowserSignals(signals: BrowserSignals) {
 /** 测试用的账号：密码都一样，部门在 beforeEach 里准备好。 */
 const TEST_PASSWORD = 'Passw0rd!x';
 const accounts = {
-  admin: { account: 'admin', password: 'admin123', home: /\/overview$/ },
+  admin: { account: 'admin', password: ADMIN_PASSWORD, home: /\/overview$/ },
   manager: { account: 'e2e-manager', password: TEST_PASSWORD, home: /\/overview$/ },
   developer: { account: 'e2e-dev', password: TEST_PASSWORD, home: /\/apps$/ },
   user: { account: 'e2e-user', password: TEST_PASSWORD, home: /\/workbench$/ },
@@ -122,8 +123,7 @@ async function createModel(
 }
 
 test.beforeEach(async ({ request }) => {
-  const login = await request.post('/api/auth/login', { data: { account: 'admin', password: 'admin123' } });
-  expect(login.ok()).toBeTruthy();
+  await adminApiLogin(request);
   const response = await request.delete('/api/workspace?confirm=true');
   expect(response.ok()).toBeTruthy();
   await seedAccounts(request);
@@ -136,6 +136,8 @@ test('登录、退出和未登录拦截', async ({ page }) => {
   await page.goto('/apps');
   await expect(page).toHaveURL(/\/login$/);
   await expect(page.getByRole('heading', { name: '企业知识库中台', exact: true })).toBeVisible();
+  // 登录页不再公开默认密码
+  await expect(page.getByText('admin123')).toHaveCount(0);
 
   // 密码错了：给出中文提示，不进入系统
   await page.getByLabel('账号').fill('e2e-manager');
@@ -160,7 +162,7 @@ test('登录、退出和未登录拦截', async ({ page }) => {
 
   // 主动退出后换人登录，进入的是他自己的首页，而不是上一个人停留的页面
   await page.getByLabel('账号').fill('admin');
-  await page.getByLabel('密码').fill('admin123');
+  await page.getByLabel('密码').fill(ADMIN_PASSWORD);
   await page.getByRole('button', { name: /登\s?录/ }).click();
   await expect(page).toHaveURL(/\/overview$/);
   await page.getByRole('button', { name: '账号菜单' }).click();
@@ -538,31 +540,49 @@ test('管理员在「成员与权限」里建部门、建成员，新成员能�
   await page.getByRole('tab', { name: '审计日志' }).click();
   await expect(page.getByRole('cell', { name: '创建成员' }).first()).toBeVisible();
 
-  // 新成员登录 → 业务使用者进工作台，显示自己的名字和部门；自己改密码后用新密码重新登录
+  // 新成员第一次登录：管理员默认勾选了「首次登录需改密码」，所以先被带到改密码页，改完才能用
   await page.context().clearCookies();
   await page.goto('/login');
   await page.getByLabel('账号').fill(account);
   await page.getByLabel('密码').fill('Welcome2026');
   await page.getByRole('button', { name: /登\s?录/ }).click();
-  await expect(page).toHaveURL(/\/workbench$/);
+  const forceTitle = page.getByRole('heading', { name: '请先设置新密码', exact: true });
+  await expect(forceTitle).toBeVisible();
+  // 没改密码之前，直接打开别的页面和接口都进不去
+  await page.goto('/apps');
+  await expect(forceTitle).toBeVisible();
+  expect((await page.request.get('/api/knowledge-bases')).status()).toBe(403);
+  // 新密码和原密码一样会被拒绝
+  await page.getByLabel('原密码').fill('Welcome2026');
+  await page.getByLabel('新密码', { exact: true }).fill('Welcome2026');
+  await page.getByLabel('再输一次新密码').fill('Welcome2026');
+  await page.getByRole('button', { name: '设置新密码并进入' }).click();
+  await expect(page.getByText('新密码不能和原密码一样')).toBeVisible();
+  await page.getByLabel('新密码', { exact: true }).fill('Another2026');
+  await page.getByLabel('再输一次新密码').fill('Another2026');
+  await page.getByRole('button', { name: '设置新密码并进入' }).click();
+  await expect(forceTitle).toHaveCount(0);
+
+  // 业务使用者进工作台，显示自己的名字和部门；之后自己再主动改一次密码，用新密码重新登录
+  await page.goto('/workbench');
   await expect(page.getByText(`市场部${suffix} · 点开一个应用就能开始用`)).toBeVisible();
 
   await page.getByRole('button', { name: '账号菜单' }).click();
   await page.getByText('修改密码', { exact: true }).click();
   const pwDialog = page.getByRole('dialog', { name: '修改密码' });
-  await pwDialog.getByLabel('原密码').fill('Welcome2026');
-  await pwDialog.getByLabel('新密码', { exact: true }).fill('Another2026');
-  await pwDialog.getByLabel('再输一次新密码').fill('Another2026');
+  await pwDialog.getByLabel('原密码').fill('Another2026');
+  await pwDialog.getByLabel('新密码', { exact: true }).fill('Third2026x');
+  await pwDialog.getByLabel('再输一次新密码').fill('Third2026x');
   await pwDialog.getByRole('button', { name: '确认修改' }).click();
   await expect(page.getByText('密码已修改', { exact: true })).toBeVisible();
 
   await page.getByRole('button', { name: '账号菜单' }).click();
   await page.getByText('退出登录', { exact: true }).click();
   await page.getByLabel('账号').fill(account);
-  await page.getByLabel('密码').fill('Welcome2026');
+  await page.getByLabel('密码').fill('Another2026');
   await page.getByRole('button', { name: /登\s?录/ }).click();
   await expect(page.getByText('账号或密码不对', { exact: true })).toBeVisible();
-  await page.getByLabel('密码').fill('Another2026');
+  await page.getByLabel('密码').fill('Third2026x');
   await page.getByRole('button', { name: /登\s?录/ }).click();
   await expect(page).toHaveURL(/\/workbench$/);
 
