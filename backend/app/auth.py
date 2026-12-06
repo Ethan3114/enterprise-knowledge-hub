@@ -159,6 +159,15 @@ def user_from_token(token: str) -> User | None:
     )
 
 
+class LoginFailed(AppError):
+    """登录失败。reason 是写进审计日志的具体原因（页面上只提示笼统的「账号或密码不对」，免得被人用来探测账号）。"""
+
+    def __init__(self, message: str, status_code: int, reason: str, account_exists: bool) -> None:
+        super().__init__(message, status_code)
+        self.reason = reason
+        self.account_exists = account_exists
+
+
 def login(account: str, password: str) -> User:
     """校验账号密码。输错会累计次数，连续 5 次锁定 5 分钟。"""
     account = account.strip()
@@ -174,11 +183,11 @@ def login(account: str, password: str) -> User:
         if row is None:
             # 账号不存在也走一遍哈希计算，避免通过响应快慢猜出账号是否存在。
             verify_password(password, hash_password("placeholder"))
-            raise AppError("账号或密码不对", 401)
+            raise LoginFailed("账号或密码不对", 401, "账号不存在", False)
         locked_until = row["locked_until"]
         if locked_until and datetime.fromisoformat(locked_until) > _now():
             minutes = max(1, int((datetime.fromisoformat(locked_until) - _now()).total_seconds() // 60) + 1)
-            raise AppError(f"密码输错次数太多，账号已暂时锁定，请 {minutes} 分钟后再试", 429)
+            raise LoginFailed(f"密码输错次数太多，账号已暂时锁定，请 {minutes} 分钟后再试", 429, "账号被锁定，登录被拒绝", True)
         if not verify_password(password, row["password_hash"]):
             failures = row["failed_attempts"] + 1
             lock = None
@@ -189,9 +198,9 @@ def login(account: str, password: str) -> User:
                 "UPDATE users SET failed_attempts = ?, locked_until = ? WHERE id = ?", (failures, lock, row["id"])
             )
             connection.commit()
-            raise AppError("账号或密码不对", 401)
+            raise LoginFailed("账号或密码不对", 401, "密码错误" + ("，账号已被锁定" if lock else ""), True)
         if row["status"] != "active":
-            raise AppError("这个账号已被停用，请联系管理员", 403)
+            raise LoginFailed("这个账号已被停用，请联系管理员", 403, "账号已停用", True)
         connection.execute(
             "UPDATE users SET failed_attempts = 0, locked_until = NULL, last_active_at = ? WHERE id = ?",
             (_now().isoformat(timespec="seconds"), row["id"]),

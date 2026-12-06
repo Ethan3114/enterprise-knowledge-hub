@@ -38,12 +38,16 @@ def secret_out(row, used_by: list[str] | None = None) -> dict:
         "createdAt": row["created_at"],
         "updatedAt": row["updated_at"],
         "usedBy": used_by or [],
+        # tool：工具鉴权用的；provider：模型服务商的 API Key（自动管理，只给模型调用用）
+        "purpose": row["purpose"] if "purpose" in row.keys() else "tool",
     }
 
 
 def _secret_users(connection) -> dict[str, list[str]]:
-    """每个密钥被哪些工具引用。"""
+    """每个密钥被哪些工具、哪些模型服务商引用。"""
     usage: dict[str, list[str]] = {}
+    for row in connection.execute("SELECT name, secret_id FROM providers WHERE secret_id IS NOT NULL"):
+        usage.setdefault(row["secret_id"], []).append(f"模型服务商「{row['name']}」")
     for row in connection.execute("SELECT name, config FROM tools WHERE kind = 'http'"):
         secret_id = (json.loads(row["config"]).get("auth") or {}).get("secretId")
         if secret_id:
@@ -118,7 +122,7 @@ def delete_secret(secret_id: str) -> str:
             raise AppError("密钥不存在", 404)
         users = _secret_users(connection).get(secret_id)
         if users:
-            raise AppError(f"这个密钥还被工具「{'、'.join(users)}」使用，请先改掉这些工具的鉴权", 409)
+            raise AppError(f"这个密钥还被「{'、'.join(users)}」使用，请先改掉它们（服务商的密钥随服务商一起删除）", 409)
         connection.execute("DELETE FROM secrets WHERE id = ?", (secret_id,))
     return row["name"]
 
@@ -126,9 +130,11 @@ def delete_secret(secret_id: str) -> str:
 def secret_value(secret_id: str) -> str:
     """取出密钥明文。只有真正发请求时才会调用，结果不能写日志、不能返回给页面。"""
     with transaction() as connection:
-        row = connection.execute("SELECT value FROM secrets WHERE id = ?", (secret_id,)).fetchone()
+        row = connection.execute("SELECT value, purpose FROM secrets WHERE id = ?", (secret_id,)).fetchone()
     if row is None:
         raise AppError("工具使用的密钥已被删除，请重新选择")
+    if row["purpose"] != "tool":
+        raise AppError("模型服务商的密钥只能用于调用模型，不能给工具做鉴权")
     return secret_box.decrypt(row["value"])
 
 
@@ -162,8 +168,11 @@ def _http_config(raw: dict) -> dict:
     secret_id = auth.get("secretId") or None
     header_name = str(auth.get("headerName") or "X-API-Key").strip()
     if auth_type != "none":
-        if not secret_id or get_secret(secret_id) is None:
+        chosen = get_secret(secret_id) if secret_id else None
+        if chosen is None:
             raise AppError("请选择鉴权要用的密钥")
+        if chosen["purpose"] != "tool":
+            raise AppError("模型服务商的密钥只能用于调用模型，不能给工具做鉴权，请换一个密钥")
         if auth_type == "header" and not HEADER_NAME.match(header_name):
             raise AppError("鉴权的请求头名称不合法")
     else:

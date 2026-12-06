@@ -10,6 +10,8 @@ export default defineConfig({
   use: {
     baseURL: 'http://127.0.0.1:4173',
     trace: 'retain-on-failure',
+    // 录演示视频时（E2E_CURSOR=1）才录屏，平时不录
+    video: process.env.E2E_CURSOR ? { mode: 'on', size: { width: 1280, height: 720 } } : 'off',
   },
   projects: [
     {

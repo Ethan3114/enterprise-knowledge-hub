@@ -53,6 +53,9 @@ def migrate_enterprise(connection) -> None:
         "closed_by_name": "TEXT NOT NULL DEFAULT ''",
         "close_note": "TEXT NOT NULL DEFAULT ''",
     })
+    # B4：服务商的密钥放进密钥库（providers.secret_id 指向 secrets.id）；purpose 区分「工具用的」和「服务商用的」密钥。
+    _add_columns(connection, "providers", {"secret_id": "TEXT"})
+    _add_columns(connection, "secrets", {"purpose": "TEXT NOT NULL DEFAULT 'tool'"})
     connection.execute("CREATE INDEX IF NOT EXISTS idx_handoffs_status ON handoffs(status, created_at)")
     connection.execute("CREATE INDEX IF NOT EXISTS idx_handoffs_conv ON handoffs(conversation_id, status)")
     _add_columns(connection, "query_logs", {

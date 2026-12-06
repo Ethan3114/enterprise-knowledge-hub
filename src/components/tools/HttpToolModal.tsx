@@ -289,7 +289,7 @@ export default function HttpToolModal({ tool, draft, secrets, allowHosts, onClos
                         <Select
                           aria-label="使用的密钥"
                           placeholder="选择密钥"
-                          options={secrets.map((item) => ({ value: item.id, label: item.name }))}
+                          options={secrets.filter((item) => item.purpose === 'tool').map((item) => ({ value: item.id, label: item.name }))}
                         />
                       </Form.Item>
                     ) : null}

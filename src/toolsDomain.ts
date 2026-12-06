@@ -67,6 +67,8 @@ export interface Secret {
   createdAt: string;
   updatedAt: string;
   usedBy: string[];
+  /** tool：工具鉴权用；provider：模型服务商的 API Key（自动管理，只给模型调用用） */
+  purpose: 'tool' | 'provider';
 }
 
 export interface ToolTestResult {
