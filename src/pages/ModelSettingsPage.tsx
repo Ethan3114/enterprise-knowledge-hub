@@ -3,6 +3,9 @@ import {
   ApiOutlined,
   CloudOutlined,
   DeleteOutlined,
+  EditOutlined,
+  StarFilled,
+  StarOutlined,
   EyeOutlined,
   PlusOutlined,
   RobotOutlined,
@@ -31,6 +34,7 @@ import {
 import type { TableColumnsType } from 'antd';
 import { useSearchParams } from 'react-router-dom';
 import { ApiError, api } from '../api';
+import ModelMetaFields from '../components/ModelMetaFields';
 import PageFrame from '../components/PageFrame';
 import {
   modelCapabilityLabels,
@@ -60,6 +64,10 @@ interface ModelFormValues {
   modelId: string;
   capability: ModelCapability;
   supportsVision: boolean;
+  contextWindow?: number | null;
+  tags?: string[];
+  dims?: number | null;
+  supportsTools?: boolean;
 }
 
 function matchesCapability(modelId: string, capability: ModelCapability) {
@@ -93,6 +101,7 @@ function ProvidersPanel() {
   const { data, createProvider, deleteProvider, testProvider } = useAppState();
   const { message: messageApi } = App.useApp();
   const [form] = Form.useForm<ProviderFormValues>();
+  const providerKind = Form.useWatch('kind', form);
   const [modalOpen, setModalOpen] = useState(false);
   const checkedProviders = useRef(new Set<string>());
 
@@ -291,12 +300,13 @@ function ProvidersPanel() {
           <Form.Item
             name="apiKey"
             label="API 密钥"
-            rules={[{ required: true, whitespace: true, message: '请填写 API 密钥' }]}
+            rules={[{ required: providerKind !== 'local', whitespace: true, message: '请填写 API 密钥' }]}
+            extra={providerKind === 'local' ? '本机部署的服务（如 Ollama）通常不需要密钥，可以留空。' : undefined}
           >
             <Input.Password
               aria-label="API 密钥"
               prefix={<SafetyCertificateOutlined />}
-              placeholder="只发送到本机服务"
+              placeholder={providerKind === 'local' ? '可以留空' : '只发送到本机服务'}
               autoComplete="off"
             />
           </Form.Item>
@@ -307,13 +317,15 @@ function ProvidersPanel() {
 }
 
 function ModelsPanel() {
-  const { data, createModel, deleteModel, testModel } = useAppState();
+  const { data, createModel, deleteModel, testModel, updateModel, setDefaultModel } = useAppState();
   const { message: messageApi } = App.useApp();
   const [form] = Form.useForm<ModelFormValues>();
   const [modalOpen, setModalOpen] = useState(false);
   const [remoteModels, setRemoteModels] = useState<RemoteModel[]>([]);
   const [modelsLoading, setModelsLoading] = useState(false);
   const [modelsError, setModelsError] = useState('');
+  const [editing, setEditing] = useState<ModelConfig | null>(null);
+  const [editForm] = Form.useForm<ModelFormValues>();
   const selectedProviderId = Form.useWatch('providerId', form);
   const selectedCapability = Form.useWatch('capability', form);
   const selectedProvider = data.providers.find((provider) => provider.id === selectedProviderId);
@@ -395,6 +407,20 @@ function ModelsPanel() {
       render: (supportsVision: boolean) => supportsVision ? <Tag icon={<EyeOutlined />} color="purple">支持</Tag> : '—',
     },
     {
+      title: '参数与标签',
+      minWidth: 200,
+      render: (_, record) => (
+        <Space size={[4, 4]} wrap>
+          {record.isDefault ? <Tag color="gold" icon={<StarFilled />}>默认</Tag> : null}
+          {record.contextWindow ? <Tag>上下文 {record.contextWindow.toLocaleString('zh-CN')}</Tag> : null}
+          {record.dims ? <Tag>{record.dims} 维</Tag> : null}
+          {record.supportsTools ? <Tag color="geekblue">工具调用</Tag> : null}
+          {record.tags.map((tag) => <Tag key={tag} color="cyan">{tag}</Tag>)}
+          {!record.isDefault && !record.contextWindow && !record.dims && !record.supportsTools && !record.tags.length ? '—' : null}
+        </Space>
+      ),
+    },
+    {
       title: '连接',
       width: 90,
       render: (_, record) => (
@@ -414,9 +440,44 @@ function ModelsPanel() {
     },
     {
       title: '操作',
-      width: 90,
+      width: 170,
       fixed: 'right',
       render: (_, record) => (
+        <Space size={0}>
+        <Tooltip title="编辑参数与标签">
+          <Button
+            type="text"
+            icon={<EditOutlined />}
+            aria-label={`编辑${record.displayName}`}
+            onClick={() => {
+              setEditing(record);
+              editForm.setFieldsValue({
+                contextWindow: record.contextWindow,
+                dims: record.dims,
+                tags: record.tags,
+                supportsTools: record.supportsTools,
+              });
+            }}
+          />
+        </Tooltip>
+        {record.capability === 'llm' ? (
+          <Tooltip title={record.isDefault ? '当前默认对话模型' : '设为默认对话模型'}>
+            <Button
+              type="text"
+              icon={record.isDefault ? <StarFilled style={{ color: '#ff9f0a' }} /> : <StarOutlined />}
+              aria-label={`设${record.displayName}为默认`}
+              disabled={record.isDefault}
+              onClick={async () => {
+                try {
+                  await setDefaultModel(record.id);
+                  messageApi.success(`已将“${record.displayName}”设为默认对话模型`);
+                } catch (error) {
+                  messageApi.error(error instanceof ApiError ? error.message : '设置失败');
+                }
+              }}
+            />
+          </Tooltip>
+        ) : null}
         <Popconfirm
           title={`删除“${record.displayName}”`}
           okText="确认删除"
@@ -431,9 +492,14 @@ function ModelsPanel() {
         >
           <Button danger type="text" icon={<DeleteOutlined />} aria-label={`删除${record.displayName}`} />
         </Popconfirm>
+        </Space>
       ),
     },
   ];
+
+  // 自定义地址和本机部署的服务，常常读不到模型列表，这时让管理员直接填模型 ID。
+  const manualModelId = (selectedProvider?.kind === 'custom' || selectedProvider?.kind === 'local')
+    && !modelsLoading && remoteModels.length === 0;
 
   const modelOptions = useMemo(() => {
     const matched = remoteModels.filter((model) => matchesCapability(model.id, selectedCapability ?? 'llm'));
@@ -456,6 +522,10 @@ function ModelsPanel() {
         modelId: values.modelId,
         capability: values.capability,
         supportsVision: values.capability === 'llm' && values.supportsVision,
+        contextWindow: values.contextWindow ?? null,
+        tags: values.tags ?? [],
+        dims: values.capability === 'embedding' ? values.dims ?? null : null,
+        supportsTools: values.capability === 'llm' && Boolean(values.supportsTools),
       });
       setModalOpen(false);
       messageApi.success('模型配置已保存');
@@ -476,7 +546,7 @@ function ModelsPanel() {
         showIcon
         type="info"
         title="LLM、Embedding 和 Rerank 可以分别选择服务商"
-        description="DeepSeek 当前按 LLM 类型配置；AIHubMix 和通义百炼可配置多种模型能力。"
+        description="DeepSeek 当前按 LLM 类型配置；其他服务商可配置多种模型能力。「自定义地址」和「本机部署」只要兼容 OpenAI 接口即可（例如 Ollama、vLLM）。"
       />
       <div className="section-actions">
         <div>
@@ -557,21 +627,60 @@ function ModelsPanel() {
               },
             ]}
           >
-            <Select
-              showSearch
-              optionFilterProp="label"
-              loading={modelsLoading}
-              placeholder={modelsLoading ? '正在读取模型列表' : '选择模型'}
-              options={modelOptions.options}
-              notFoundContent={modelsLoading ? '正在读取模型列表' : '没有可选模型'}
-              aria-label="模型"
-            />
+            {manualModelId ? (
+              <Input placeholder="直接填写模型 ID，例如 qwen2.5:7b" aria-label="模型" />
+            ) : (
+              <Select
+                showSearch
+                optionFilterProp="label"
+                loading={modelsLoading}
+                placeholder={modelsLoading ? '正在读取模型列表' : '选择模型'}
+                options={modelOptions.options}
+                notFoundContent={modelsLoading ? '正在读取模型列表' : '没有可选模型'}
+                aria-label="模型"
+              />
+            )}
           </Form.Item>
           {selectedCapability === 'llm' ? (
             <Form.Item name="supportsVision" label="支持图片输入" valuePropName="checked">
               <Switch checkedChildren="支持" unCheckedChildren="不支持" />
             </Form.Item>
           ) : null}
+          <ModelMetaFields capability={selectedCapability ?? 'llm'} />
+        </Form>
+      </Modal>
+      <Modal
+        title={editing ? `编辑“${editing.displayName}”` : '编辑模型'}
+        open={editing !== null}
+        onCancel={() => setEditing(null)}
+        onOk={() => editForm.submit()}
+        okText="保存"
+        cancelText="取消"
+        destroyOnHidden
+        forceRender
+      >
+        <Form<ModelFormValues>
+          form={editForm}
+          layout="vertical"
+          onFinish={async (values) => {
+            if (!editing) {
+              return;
+            }
+            try {
+              await updateModel(editing.id, {
+                contextWindow: values.contextWindow ?? null,
+                tags: values.tags ?? [],
+                dims: editing.capability === 'embedding' ? values.dims ?? null : null,
+                supportsTools: editing.capability === 'llm' && Boolean(values.supportsTools),
+              });
+              setEditing(null);
+              messageApi.success('已保存');
+            } catch (error) {
+              messageApi.error(error instanceof ApiError ? error.message : '保存失败');
+            }
+          }}
+        >
+          <ModelMetaFields capability={editing?.capability ?? 'llm'} />
         </Form>
       </Modal>
     </Space>

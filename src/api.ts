@@ -72,3 +72,19 @@ export async function apiStream(path: string, body: unknown) {
   }
   return response.body;
 }
+
+/** 下载文件：普通链接带不上角色信息，所以先用请求取回内容，再触发浏览器保存。 */
+export async function downloadFile(path: string, fileName: string) {
+  const role = readStoredRole();
+  const response = await fetch(`/api${path}`, { headers: role ? { 'X-Role': role } : {} });
+  if (!response.ok) {
+    const payload = await response.json().catch(() => null);
+    throw new ApiError(errorMessage(payload), response.status);
+  }
+  const url = URL.createObjectURL(await response.blob());
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = fileName;
+  link.click();
+  URL.revokeObjectURL(url);
+}

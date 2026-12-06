@@ -23,12 +23,19 @@ import {
 import { Link, useNavigate } from 'react-router-dom';
 import { ApiError } from '../api';
 import PageFrame from '../components/PageFrame';
-import { knowledgeBaseStatusLabels, type KnowledgeBaseStatus } from '../domain';
+import {
+  knowledgeBaseHealthColors,
+  knowledgeBaseStatusLabels,
+  knowledgeBaseTypeLabels,
+  type KnowledgeBaseStatus,
+  type KnowledgeBaseType,
+} from '../domain';
 import { useAppState } from '../state/AppState';
 
 interface KnowledgeBaseFormValues {
   name: string;
   description?: string;
+  type: KnowledgeBaseType;
 }
 
 const dateFormatter = new Intl.DateTimeFormat('zh-CN', {
@@ -61,6 +68,7 @@ export default function KnowledgeBasesPage() {
 
   const openCreateModal = () => {
     form.resetFields();
+    form.setFieldsValue({ type: 'general' });
     setModalOpen(true);
   };
 
@@ -69,6 +77,7 @@ export default function KnowledgeBasesPage() {
       const id = await createKnowledgeBase({
         name: values.name.trim(),
         description: values.description?.trim() ?? '',
+        type: values.type,
       });
       setModalOpen(false);
       messageApi.success('知识库已创建');
@@ -125,10 +134,16 @@ export default function KnowledgeBasesPage() {
           {filteredKnowledgeBases.map((knowledgeBase) => (
             <Card key={knowledgeBase.id} className="knowledge-card">
               <div className="knowledge-card-topline">
-                <span className="knowledge-icon"><BookOutlined /></span>
-                <Tag color={knowledgeBase.status === 'ready' ? 'green' : knowledgeBase.status === 'failed' ? 'red' : 'gold'}>
-                  {knowledgeBaseStatusLabels[knowledgeBase.status]}
-                </Tag>
+                <span
+                  className="knowledge-icon"
+                  style={{ color: knowledgeBase.color, background: `${knowledgeBase.color}1f` }}
+                >
+                  <BookOutlined />
+                </span>
+                <Space size={4}>
+                  <Tag color={knowledgeBase.color}>{knowledgeBase.typeLabel}</Tag>
+                  <Tag color={knowledgeBaseHealthColors[knowledgeBase.health]}>{knowledgeBase.healthLabel}</Tag>
+                </Space>
               </div>
               <Typography.Title level={4}>{knowledgeBase.name}</Typography.Title>
               <Typography.Paragraph
@@ -138,8 +153,13 @@ export default function KnowledgeBasesPage() {
               >
                 {knowledgeBase.description || '暂未填写说明'}
               </Typography.Paragraph>
-              <Space size={18} className="knowledge-meta">
-                <span><FileTextOutlined /> {knowledgeBase.documents.length} 个文件</span>
+              <div className="knowledge-stats">
+                <div><strong>{knowledgeBase.documentCount}</strong><span>个文件</span></div>
+                <div><strong>{knowledgeBase.chunkCount}</strong><span>个片段</span></div>
+                <div><strong>{knowledgeBase.usedByApps.length}</strong><span>个应用在用</span></div>
+              </div>
+              <Space size={14} className="knowledge-meta" wrap>
+                <span><FileTextOutlined /> {knowledgeBase.embeddingModelName ?? '未选向量模型'}</span>
                 <span>更新于 {dateFormatter.format(new Date(knowledgeBase.updatedAt))}</span>
               </Space>
               <div className="knowledge-card-actions">
@@ -148,7 +168,11 @@ export default function KnowledgeBasesPage() {
                 </Link>
                 <Popconfirm
                   title={`删除“${knowledgeBase.name}”`}
-                  description="删除后会移除知识库、原始文件和已经构建的片段。"
+                  description={
+                    knowledgeBase.usedByApps.length
+                      ? `注意：「${knowledgeBase.usedByApps.map((app) => app.name).join('、')}」正在使用它，删除后这些应用会少一个知识库。删除后会移除知识库、原始文件和已经构建的片段。`
+                      : '删除后会移除知识库、原始文件和已经构建的片段。'
+                  }
                   okText="确认删除"
                   cancelText="取消"
                   okButtonProps={{ danger: true }}
@@ -233,6 +257,15 @@ export default function KnowledgeBasesPage() {
             ]}
           >
             <Input placeholder="例如：人力资源制度库" autoFocus />
+          </Form.Item>
+          <Form.Item name="type" label="知识库类型" extra="只是一个分类标签，方便在列表里一眼区分。">
+            <Select
+              aria-label="知识库类型"
+              options={(Object.keys(knowledgeBaseTypeLabels) as KnowledgeBaseType[]).map((value) => ({
+                value,
+                label: knowledgeBaseTypeLabels[value],
+              }))}
+            />
           </Form.Item>
           <Form.Item name="description" label="知识库说明">
             <Input.TextArea

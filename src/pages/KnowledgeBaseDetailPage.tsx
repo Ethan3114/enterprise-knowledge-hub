@@ -5,6 +5,7 @@ import {
   DeleteOutlined,
   FileSearchOutlined,
   FileTextOutlined,
+  ImportOutlined,
   InboxOutlined,
   SaveOutlined,
   SettingOutlined,
@@ -24,6 +25,7 @@ import {
   Modal,
   Popconfirm,
   Row,
+  Segmented,
   Select,
   Space,
   Steps,
@@ -39,7 +41,11 @@ import type { TableColumnsType, TabsProps, UploadProps } from 'antd';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { ApiError, api } from '../api';
 import ChunkColumnTable from '../components/ChunkColumnTable';
-import ChunkTags from '../components/ChunkTags';
+import ChunkManager from '../components/kb/ChunkManager';
+import ImportWizard from '../components/kb/ImportWizard';
+import RetrievalTester from '../components/kb/RetrievalTester';
+import { chunkMethodLabels } from '../domain';
+import { effectiveOf, summarizeConfig } from '../components/kb/chunkConfigUtils';
 import PageFrame from '../components/PageFrame';
 import {
   documentStatusLabels,
@@ -48,31 +54,49 @@ import {
   type DocumentMetadata,
   type DocumentStatus,
   type KnowledgeBaseSettings,
-  type RetrievalHit,
+  chunkMethodHints,
+  knowledgeBaseTypeLabels,
+  stageLabels,
+  supportedExtensions as supportedExtensionList,
+  uploadHint,
+  type ChunkMethod,
+  type KnowledgeBaseType,
 } from '../domain';
 import { useAppState } from '../state/AppState';
 
 const { Dragger } = Upload;
 
-const supportedExtensions = new Set([
-  'pdf',
-  'doc',
-  'docx',
-  'md',
-  'png',
-  'jpg',
-  'jpeg',
-  'webp',
-  'tiff',
-  'csv',
-  'xls',
-  'xlsx',
-]);
+const supportedExtensions = new Set(supportedExtensionList);
+const acceptAttribute = supportedExtensionList.map((extension) => `.${extension}`).join(',');
 
 interface SettingsFormValues {
   name: string;
   description: string;
+  type: KnowledgeBaseType;
+  color: string;
   settings: KnowledgeBaseSettings;
+}
+
+/** 知识库的代表色：选一个，列表里的卡片图标就用这个颜色。 */
+const knowledgeBaseColors = ['#6757e8', '#007aff', '#34c759', '#ff9500', '#ff3b30', '#af52de'];
+
+function ColorChoice({ value, onChange }: { value?: string; onChange?: (value: string) => void }) {
+  return (
+    <div className="color-choice" role="radiogroup" aria-label="知识库颜色">
+      {knowledgeBaseColors.map((color) => (
+        <button
+          key={color}
+          type="button"
+          role="radio"
+          aria-checked={value === color}
+          aria-label={`颜色 ${color}`}
+          className={value === color ? 'color-dot is-selected' : 'color-dot'}
+          style={{ background: color }}
+          onClick={() => onChange?.(color)}
+        />
+      ))}
+    </div>
+  );
 }
 
 interface KnowledgeChunkRow {
@@ -139,6 +163,8 @@ function DocumentsPanel({ knowledgeBaseId }: { knowledgeBaseId: string }) {
   const pendingFiles = useRef<File[]>([]);
   const flushTimer = useRef<number>(0);
   const [metadataDocument, setMetadataDocument] = useState<DocumentMetadata | null>(null);
+  // 导入向导：打开时记下要处理的文件，导入过程中文件状态变化也不会让向导里的列表跳动
+  const [wizardDocuments, setWizardDocuments] = useState<DocumentMetadata[] | null>(null);
   const isBuilding = knowledgeBase.documents.some((document) => document.status === 'building')
     || knowledgeBase.status === 'building';
   const rebuild = knowledgeBase.documents.length > 0
@@ -212,9 +238,20 @@ function DocumentsPanel({ knowledgeBaseId }: { knowledgeBaseId: string }) {
       render: (status: DocumentStatus, record) => (
         <Tooltip title={record.error || undefined}>
           <Tag color={status === 'ready' ? 'green' : status === 'failed' ? 'red' : status === 'building' ? 'blue' : 'gold'}>
-            {documentStatusLabels[status]}
+            {status === 'building'
+              ? `${stageLabels[record.stage] ?? documentStatusLabels[status]} ${record.progress}%`
+              : documentStatusLabels[status]}
           </Tag>
         </Tooltip>
+      ),
+    },
+    {
+      title: '切块方式',
+      width: 170,
+      render: (_, record) => (
+        <Tag color={record.chunkConfig ? 'purple' : 'default'}>
+          {summarizeConfig(effectiveOf(knowledgeBase.settings, record.chunkConfig), chunkMethodLabels)}
+        </Tag>
       ),
     },
     {
@@ -224,9 +261,19 @@ function DocumentsPanel({ knowledgeBaseId }: { knowledgeBaseId: string }) {
     },
     {
       title: '操作',
-      width: 80,
+      width: 150,
       fixed: 'right',
       render: (_, record) => (
+        <Space size={0}>
+        <Button
+          type="link"
+          size="small"
+          disabled={isBuilding}
+          aria-label={`切块设置${record.name}`}
+          onClick={() => setWizardDocuments([record])}
+        >
+          {record.status === 'ready' ? '重新切块' : '切块设置'}
+        </Button>
         <Popconfirm
           title={`移除“${record.name}”`}
           description="此操作会删除本机保存的文件和已构建片段。"
@@ -240,6 +287,7 @@ function DocumentsPanel({ knowledgeBaseId }: { knowledgeBaseId: string }) {
         >
           <Button danger type="text" icon={<DeleteOutlined />} aria-label={`移除${record.name}`} />
         </Popconfirm>
+        </Space>
       ),
     },
   ];
@@ -250,17 +298,17 @@ function DocumentsPanel({ knowledgeBaseId }: { knowledgeBaseId: string }) {
         <Steps
           current={0}
           items={[
-            { title: '选择文件', content: '读取文件元数据' },
-            { title: '云端解析', content: 'OCR 与表格识别' },
-            { title: '分块与索引', content: '生成知识片段' },
-            { title: '数据预览', content: '检查处理结果' },
+            { title: '选择文件', content: '上传到本机' },
+            { title: '切块设置', content: '逐文件设置并预览' },
+            { title: '导入构建', content: '解析、切块、向量化' },
+            { title: '检查结果', content: '分块管理与检索测试' },
           ]}
           responsive
         />
       </Card>
       <Dragger
         multiple
-        accept=".pdf,.doc,.docx,.md,.png,.jpg,.jpeg,.webp,.tiff,.csv,.xls,.xlsx"
+        accept={acceptAttribute}
         beforeUpload={beforeUpload}
         showUploadList={false}
         className="knowledge-uploader"
@@ -268,15 +316,28 @@ function DocumentsPanel({ knowledgeBaseId }: { knowledgeBaseId: string }) {
         <p className="ant-upload-drag-icon"><InboxOutlined /></p>
         <p className="ant-upload-text">选择文件或将文件拖到此处</p>
         <p className="ant-upload-hint">
-          支持 PDF、Word（docx）、Markdown、PNG/JPG/WEBP/TIFF、CSV 和 Excel（xlsx）。一次最多 32 个。
+          支持 {uploadHint}
         </p>
       </Dragger>
       <Alert
         showIcon
         type="info"
         title="文件会保存到本机，管理员手动构建后才能检索"
-        description="构建时会把时间、版本、主体、负责人、可见范围、关键词和可能的问题记成每个片段的标签。需要先配置一个对话模型。旧版 .doc 和 .xls 请先另存为 .docx、.xlsx 或 .csv。"
+        description="构建时会把时间、版本、主体、负责人、可见范围、关键词和可能的问题记成每个片段的标签。需要先配置一个对话模型。旧版 .doc、.ppt、.xls 请先另存为 .docx、.pptx、.xlsx 或 .csv。"
       />
+      <Space wrap>
+      <Button
+        icon={<ImportOutlined />}
+        aria-label="导入向导"
+        disabled={!knowledgeBase.documents.length || isBuilding}
+        onClick={() =>
+          setWizardDocuments(
+            knowledgeBase.documents.filter((document) => document.status === 'uploaded' || document.status === 'failed'),
+          )
+        }
+      >
+        导入向导
+      </Button>
       <Button
         type="primary"
         icon={<SaveOutlined />}
@@ -293,16 +354,24 @@ function DocumentsPanel({ knowledgeBaseId }: { knowledgeBaseId: string }) {
       >
         {isBuilding ? '正在构建' : rebuild ? '重新构建' : '开始构建'}
       </Button>
+      </Space>
       <Card className="content-card" title={`文件列表（${knowledgeBase.documents.length}）`}>
         <Table<DocumentMetadata>
           rowKey="id"
           columns={columns}
           dataSource={knowledgeBase.documents}
           pagination={false}
-          scroll={{ x: 760 }}
+          scroll={{ x: 980 }}
           locale={{ emptyText: <Empty description="尚未选择文件" image={Empty.PRESENTED_IMAGE_SIMPLE} /> }}
         />
       </Card>
+      <ImportWizard
+        open={wizardDocuments !== null}
+        knowledgeBase={knowledgeBase}
+        documents={wizardDocuments ?? []}
+        onClose={() => setWizardDocuments(null)}
+        onRefresh={refresh}
+      />
       <Modal
         title={metadataDocument ? `${metadataDocument.name} 的元数据` : '元数据'}
         width={640}
@@ -317,7 +386,31 @@ function DocumentsPanel({ knowledgeBaseId }: { knowledgeBaseId: string }) {
   );
 }
 
+/** 「知识片段」页：默认按文件管理每个分块，也可以切到「标签总览」按列看元数据。 */
 function ChunksPanel({ knowledgeBaseId }: { knowledgeBaseId: string }) {
+  const { data, refresh } = useAppState();
+  const knowledgeBase = data.knowledgeBases.find((item) => item.id === knowledgeBaseId)!;
+  const [view, setView] = useState<'manage' | 'overview'>('manage');
+  return (
+    <Space orientation="vertical" size={16} className="full-width">
+      <Segmented
+        value={view}
+        onChange={setView}
+        options={[
+          { value: 'manage', label: '按文件管理' },
+          { value: 'overview', label: '标签总览' },
+        ]}
+      />
+      {view === 'manage' ? (
+        <ChunkManager knowledgeBase={knowledgeBase} onChanged={refresh} />
+      ) : (
+        <ChunkOverview knowledgeBaseId={knowledgeBaseId} />
+      )}
+    </Space>
+  );
+}
+
+function ChunkOverview({ knowledgeBaseId }: { knowledgeBaseId: string }) {
   const [rows, setRows] = useState<KnowledgeChunkRow[]>([]);
   const [total, setTotal] = useState(0);
 
@@ -357,119 +450,6 @@ function ChunksPanel({ knowledgeBaseId }: { knowledgeBaseId: string }) {
   );
 }
 
-function RetrievalPanel({
-  knowledgeBaseId,
-  settings,
-  canSearch,
-}: {
-  knowledgeBaseId: string;
-  settings: KnowledgeBaseSettings;
-  canSearch: boolean;
-}) {
-  const { message: messageApi } = App.useApp();
-  const [query, setQuery] = useState('');
-  const [hits, setHits] = useState<RetrievalHit[]>([]);
-  const [searching, setSearching] = useState(false);
-
-  const runSearch = async () => {
-    setSearching(true);
-    try {
-      const result = await api<{ items: RetrievalHit[] }>(`/knowledge-bases/${knowledgeBaseId}/retrieve`, {
-        method: 'POST',
-        body: JSON.stringify({ query }),
-      });
-      setHits(result.items);
-      if (!result.items.length) {
-        messageApi.info('没有找到足够相关的内容');
-      }
-    } catch (error) {
-      messageApi.error(error instanceof ApiError ? error.message : '检索失败');
-    } finally {
-      setSearching(false);
-    }
-  };
-
-  return (
-    <Row gutter={[16, 16]}>
-      <Col xs={24} xl={9}>
-        <Card title="检索设置" className="content-card">
-          <Form layout="vertical">
-            <Form.Item label="测试问题">
-              <Input.TextArea
-                rows={5}
-                value={query}
-                onChange={(event) => setQuery(event.target.value)}
-                placeholder="输入需要查找依据的问题"
-                aria-label="测试问题"
-              />
-            </Form.Item>
-            <Form.Item label="检索方式">
-              <Select
-                disabled
-                value={settings.retrievalMode}
-                options={[
-                  { value: 'hybrid', label: '混合检索' },
-                  { value: 'semantic', label: '语义检索' },
-                  { value: 'keyword', label: '关键词检索' },
-                ]}
-              />
-            </Form.Item>
-            <Form.Item label="候选数量">
-              <InputNumber disabled value={settings.retrievalCount} className="full-width" />
-            </Form.Item>
-            <Form.Item label="最低相关度">
-              <InputNumber disabled value={settings.scoreThreshold} className="full-width" />
-            </Form.Item>
-            <Form.Item label="引用 Token 上限">
-              <InputNumber disabled value={settings.maxContextTokens} className="full-width" />
-            </Form.Item>
-            <Button
-              type="primary"
-              block
-              icon={<FileSearchOutlined />}
-              disabled={!canSearch || !query.trim()}
-              loading={searching}
-              onClick={() => void runSearch()}
-            >
-              开始测试
-            </Button>
-          </Form>
-        </Card>
-      </Col>
-      <Col xs={24} xl={15}>
-        <Card title="检索结果" className="content-card retrieval-results-card">
-          {hits.length ? (
-            <Space orientation="vertical" size={12} className="full-width">
-              {hits.map((hit, index) => (
-                <div key={`${hit.documentName}-${hit.location}-${index}`} className="hit-card">
-                  <Space>
-                    <Typography.Text strong>{hit.documentName}</Typography.Text>
-                    <Tag>{hit.location}</Tag>
-                    {hit.semanticScore !== null ? <Tag>语义 {hit.semanticScore}</Tag> : null}
-                    {hit.rerankScore !== null ? <Tag color="purple">重排 {hit.rerankScore}</Tag> : null}
-                  </Space>
-                  <ChunkTags metadata={hit.metadata} />
-                  <Typography.Paragraph className="hit-content">{hit.content}</Typography.Paragraph>
-                </div>
-              ))}
-            </Space>
-          ) : (
-            <Empty
-              image={Empty.PRESENTED_IMAGE_SIMPLE}
-              description={
-                <Space orientation="vertical" size={4}>
-                  <Typography.Text strong>{canSearch ? '输入问题后开始测试' : '构建完成后可测试检索'}</Typography.Text>
-                  <Typography.Text type="secondary">结果包含来源文件、位置、语义得分和重排得分。</Typography.Text>
-                </Space>
-              }
-            />
-          )}
-        </Card>
-      </Col>
-    </Row>
-  );
-}
-
 function SettingsPanel({ knowledgeBaseId }: { knowledgeBaseId: string }) {
   const { data, updateKnowledgeBase } = useAppState();
   const { message: messageApi } = App.useApp();
@@ -484,6 +464,8 @@ function SettingsPanel({ knowledgeBaseId }: { knowledgeBaseId: string }) {
     form.setFieldsValue({
       name: knowledgeBase.name,
       description: knowledgeBase.description,
+      type: knowledgeBase.type,
+      color: knowledgeBase.color,
       settings: knowledgeBase.settings,
     });
   }, [form, knowledgeBase]);
@@ -525,6 +507,24 @@ function SettingsPanel({ knowledgeBaseId }: { knowledgeBaseId: string }) {
             <Form.Item name="description" label="知识库说明">
               <Input.TextArea rows={3} maxLength={200} showCount />
             </Form.Item>
+            <Row gutter={16}>
+              <Col xs={24} md={12}>
+                <Form.Item name="type" label="知识库类型">
+                  <Select
+                    aria-label="知识库类型"
+                    options={(Object.keys(knowledgeBaseTypeLabels) as KnowledgeBaseType[]).map((value) => ({
+                      value,
+                      label: knowledgeBaseTypeLabels[value],
+                    }))}
+                  />
+                </Form.Item>
+              </Col>
+              <Col xs={24} md={12}>
+                <Form.Item name="color" label="代表色">
+                  <ColorChoice />
+                </Form.Item>
+              </Col>
+            </Row>
             <Typography.Title level={5}>文档解析</Typography.Title>
             <div className="form-switch-grid">
               <Form.Item name={['settings', 'ocrEnabled']} label="扫描页 OCR" valuePropName="checked">
@@ -576,27 +576,35 @@ function SettingsPanel({ knowledgeBaseId }: { knowledgeBaseId: string }) {
             <Form.Item
               name={['settings', 'chunkMethod']}
               label="切分方式"
-              extra={
-                chunkMethod === 'fixed'
-                  ? '按设定的 Token 数连续切开，不照顾句子边界。'
-                  : chunkMethod === 'parent_child'
-                    ? '用较小的子块检索，回答时附上对应的父块。'
-                    : chunkMethod === 'semantic'
-                      ? '按相邻句子的语义接近程度分组，不使用重叠长度。'
-                      : '按段落、句号等边界拼到目标长度。'
-              }
+              extra={chunkMethod ? chunkMethodHints[chunkMethod as ChunkMethod] : undefined}
               rules={[{ required: true, message: '请选择切分方式' }]}
             >
               <Select
-                options={[
-                  { value: 'fixed', label: '固定长度' },
-                  { value: 'parent_child', label: '父子切分' },
-                  { value: 'semantic', label: '语义切分' },
-                  { value: 'recursive', label: '递归切分' },
-                ]}
+                options={(Object.keys(chunkMethodLabels) as ChunkMethod[]).map((value) => ({
+                  value,
+                  label: chunkMethodLabels[value],
+                }))}
               />
             </Form.Item>
-            <Row gutter={16}>
+            {chunkMethod === 'table_row' ? (
+              <Row gutter={16}>
+                <Col xs={24} md={12}>
+                  <Form.Item
+                    name={['settings', 'rowsPerChunk']}
+                    label="每块行数"
+                    rules={[{ required: true, message: '请填写每块行数' }]}
+                  >
+                    <InputNumber min={1} max={50} className="full-width" />
+                  </Form.Item>
+                </Col>
+                <Col xs={24} md={12}>
+                  <Form.Item name={['settings', 'headerAsContext']} label="每块带上列名" valuePropName="checked">
+                    <Switch checkedChildren="带上" unCheckedChildren="不带" />
+                  </Form.Item>
+                </Col>
+              </Row>
+            ) : null}
+            <Row gutter={16} style={chunkMethod === 'table_row' ? { display: 'none' } : undefined}>
               <Col xs={24} md={chunkMethod === 'parent_child' ? 8 : 12}>
                 <Form.Item
                   name={['settings', 'chunkSize']}
@@ -727,7 +735,7 @@ function SettingsPanel({ knowledgeBaseId }: { knowledgeBaseId: string }) {
             <div>
               <Typography.Text strong>切分方式</Typography.Text>
               <Typography.Paragraph type="secondary">
-                固定长度按窗口切开，递归照顾句子边界，父子用小块检索、大块回答，语义按句子相似度分组。
+                固定长度按窗口切开，递归照顾句子边界，父子用小块检索、大块回答，语义按句子相似度分组；按标题、按页、表格按行会尊重文档自己的结构。每个文件也可以在「文件」页的导入向导里单独设置。
               </Typography.Paragraph>
             </div>
             <div>
@@ -789,7 +797,7 @@ export default function KnowledgeBaseDetailPage() {
       key: 'retrieval',
       label: <Space><FileSearchOutlined aria-hidden="true" />检索测试</Space>,
       children: (
-        <RetrievalPanel
+        <RetrievalTester
           knowledgeBaseId={knowledgeBaseId}
           settings={knowledgeBase.settings}
           canSearch={knowledgeBase.documents.some((document) => document.status === 'ready')}
@@ -817,6 +825,7 @@ export default function KnowledgeBaseDetailPage() {
         <Tag color={knowledgeBase.status === 'ready' ? 'green' : knowledgeBase.status === 'failed' ? 'red' : 'gold'}>
           {knowledgeBaseStatusLabels[knowledgeBase.status]}
         </Tag>
+        <Tag color={knowledgeBase.color}>{knowledgeBase.typeLabel}</Tag>
         <Typography.Text type="secondary">
           {knowledgeBase.documents.length} 个文件 · {knowledgeBase.documents.reduce((total, document) => total + document.chunkCount, 0)} 个知识片段
         </Typography.Text>
