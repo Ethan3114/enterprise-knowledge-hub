@@ -1,7 +1,7 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { ArrowLeftOutlined, CloudUploadOutlined, PauseCircleOutlined, SaveOutlined } from '@ant-design/icons';
-import { Alert, App, Button, Card, Empty, Form, Input, Modal, Select, Space, Tabs, Tag, Typography } from 'antd';
-import { useNavigate, useParams } from 'react-router-dom';
+import { Alert, App, Button, Card, Empty, Input, Select, Space, Tabs, Tag, Typography } from 'antd';
+import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { ApiError, api } from '../api';
 import { appStatusLabels, sceneOptions, shortTime, type AppDetail, type AppDraft } from '../appDomain';
 import AppIcon from '../components/AppIcon';
@@ -12,6 +12,9 @@ import FieldsSection from '../components/editor/FieldsSection';
 import { KnowledgeSection, ModelSection } from '../components/editor/ModelKnowledgeSection';
 import PromptSection from '../components/editor/PromptSection';
 import AppLogsPanel from '../components/editor/AppLogsPanel';
+import ChannelsPanel from '../components/editor/ChannelsPanel';
+import EvalPanel from '../components/editor/EvalPanel';
+import PublishModal from '../components/editor/PublishModal';
 import VersionsPanel from '../components/editor/VersionsPanel';
 import VisibilitySection from '../components/editor/VisibilitySection';
 import PageFrame from '../components/PageFrame';
@@ -43,7 +46,10 @@ export default function AppEditorPage() {
   const [saving, setSaving] = useState(false);
   const [publishing, setPublishing] = useState(false);
   const [versionRefresh, setVersionRefresh] = useState(0);
-  const [publishForm] = Form.useForm<{ note: string }>();
+  const [searchParams] = useSearchParams();
+  const [activeTab, setActiveTab] = useState(searchParams.get('tab') ?? 'compose');
+  const [evalRunId, setEvalRunId] = useState<string | null>(null);
+  const clearEvalRun = useCallback(() => setEvalRunId(null), []);
 
   useEffect(() => {
     let active = true;
@@ -125,34 +131,41 @@ export default function AppEditorPage() {
     }
   };
 
-  /** 发布：先保存草稿，再把草稿定格成一个新版本（必须写版本说明）。 */
-  const handlePublish = async () => {
-    const values = await publishForm.validateFields().catch(() => null);
-    if (!values) {
+  /** 点「发布」：有没保存的修改先存下来（发布前的评测检查按已保存的草稿算），再打开发布弹窗。 */
+  const openPublish = async () => {
+    if (dirty && !(await save())) {
       return;
     }
+    setPublishing(true);
+  };
+
+  /** 确认发布：把草稿定格成一个新版本。force 是评测没达标时管理员坚持发布。 */
+  const handlePublish = async (note: string, force: boolean) => {
     if (!app) {
       return;
     }
     setSaving(true);
     try {
-      if (dirty && !(await save())) {
-        return;
-      }
       const result = await api<{ version: { versionNo: number }; app: AppDetail }>(`/apps/${app.id}/publish`, {
         method: 'POST',
-        body: JSON.stringify({ note: values.note.trim() }),
+        body: JSON.stringify({ note, force }),
       });
       setApp(result.app);
       setVersionRefresh((value) => value + 1);
       setPublishing(false);
-      publishForm.resetFields();
       messageApi.success(`已发布 v${result.version.versionNo}，使用者现在用的就是它`);
     } catch (reason) {
       messageApi.error(reason instanceof ApiError ? reason.message : '发布失败');
     } finally {
       setSaving(false);
     }
+  };
+
+  /** 去评测标签看报告：版本页的「查看评测」和发布弹窗的「查看评测」都走这里。 */
+  const viewEval = (runId: string | null) => {
+    setPublishing(false);
+    setActiveTab('eval');
+    setEvalRunId(runId);
   };
 
   const handleUnpublish = () => {
@@ -218,7 +231,7 @@ export default function AppEditorPage() {
               下线
             </Button>
           ) : null}
-          <Button type="primary" icon={<CloudUploadOutlined />} loading={saving} onClick={() => setPublishing(true)}>
+          <Button type="primary" icon={<CloudUploadOutlined />} loading={saving} onClick={() => void openPublish()}>
             发布
           </Button>
         </>
@@ -237,6 +250,8 @@ export default function AppEditorPage() {
       ) : null}
       <Tabs
         className="editor-tabs"
+        activeKey={activeTab}
+        onChange={setActiveTab}
         items={[
           {
             key: 'compose',
@@ -300,31 +315,25 @@ export default function AppEditorPage() {
           {
             key: 'versions',
             label: `版本${app.latestVersion ? ` ${app.latestVersion}` : ''}`,
-            children: <VersionsPanel app={app} refreshKey={versionRefresh} onAppChanged={setApp} />,
+            children: <VersionsPanel app={app} refreshKey={versionRefresh} onAppChanged={setApp} onViewEval={viewEval} />,
           },
+          {
+            key: 'eval',
+            label: '评测',
+            children: <EvalPanel app={app} openRunId={evalRunId} onOpenRunHandled={clearEvalRun} />,
+          },
+          { key: 'channels', label: '发布渠道', children: <ChannelsPanel app={app} /> },
           { key: 'logs', label: '对话日志', children: <AppLogsPanel appId={app.id} /> },
         ]}
       />
-      <Modal
+      <PublishModal
         open={publishing}
-        title="发布应用"
-        okText="发布"
-        cancelText="取消"
-        confirmLoading={saving}
-        onOk={() => void handlePublish()}
+        app={app}
+        saving={saving}
         onCancel={() => setPublishing(false)}
-        mask={{ closable: false }}
-        destroyOnHidden
-      >
-        <Typography.Paragraph type="secondary">
-          发布会把当前配置定格成一个新版本（v{(app.latestVersion ?? 0) + 1}），使用者马上用上它。以后随时可以回滚。
-        </Typography.Paragraph>
-        <Form form={publishForm} layout="vertical">
-          <Form.Item name="note" label="版本说明" rules={[{ required: true, whitespace: true, message: '请写一句这次改了什么' }, { max: 200, message: '不要超过 200 个字' }]}>
-            <Input.TextArea autoSize={{ minRows: 2, maxRows: 4 }} maxLength={200} placeholder="例如：把年假规则更新到 2026 版" />
-          </Form.Item>
-        </Form>
-      </Modal>
+        onPublish={(note, force) => void handlePublish(note, force)}
+        onViewEval={viewEval}
+      />
     </PageFrame>
   );
 }

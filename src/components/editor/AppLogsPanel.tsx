@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { DislikeFilled, LikeFilled } from '@ant-design/icons';
-import { Alert, Descriptions, Drawer, Input, Segmented, Select, Table, Tag, Typography } from 'antd';
-import { api } from '../../api';
+import { Alert, App, Button, Descriptions, Drawer, Input, Segmented, Select, Table, Tag, Typography } from 'antd';
+import { ApiError, api } from '../../api';
 import { shortTime } from '../../appDomain';
 import type { AppLog, AppLogDetail, LogOutcome } from '../../enterprise';
 
@@ -81,6 +81,9 @@ export default function AppLogsPanel({ appId }: { appId: string }) {
             { value: 'workbench', label: '工作台' },
             { value: 'chat', label: '在线对话' },
             { value: 'debug', label: '调试' },
+            { value: 'api', label: 'API 调用' },
+            { value: 'share', label: '分享链接' },
+            { value: 'eval', label: '评测' },
           ]}
         />
         <Select
@@ -132,6 +135,47 @@ export default function AppLogsPanel({ appId }: { appId: string }) {
         {detail ? <LogDetail detail={detail} /> : null}
       </Drawer>
     </>
+  );
+}
+
+/** 把这条对话加进评测集：问题原样带过去，期望要点可以现在写，也可以以后到「评测」标签再补。 */
+function AddToEval({ detail }: { detail: AppLogDetail }) {
+  const { message: messageApi } = App.useApp();
+  const [expected, setExpected] = useState('');
+  const [adding, setAdding] = useState(false);
+  const [added, setAdded] = useState(false);
+
+  const add = async () => {
+    setAdding(true);
+    try {
+      const result = await api<{ created: boolean }>(`/logs/${detail.id}/add-to-eval`, {
+        method: 'POST',
+        body: JSON.stringify({ expected: expected.trim() }),
+      });
+      setAdded(true);
+      messageApi.success(result.created ? '已加入评测集，记得到「评测」标签补上期望要点' : '评测集里已经有这道题了');
+    } catch (error) {
+      messageApi.error(error instanceof ApiError ? error.message : '加入失败');
+    } finally {
+      setAdding(false);
+    }
+  };
+
+  return (
+    <div className="log-add-eval">
+      <Typography.Title level={5}>加入评测集</Typography.Title>
+      <Input.TextArea
+        value={expected}
+        onChange={(event) => setExpected(event.target.value)}
+        autoSize={{ minRows: 2, maxRows: 4 }}
+        maxLength={1000}
+        aria-label="期望要点"
+        placeholder="好的回答应该说到什么？（可不填，以后再补）"
+      />
+      <Button type="primary" loading={adding} disabled={added} onClick={() => void add()} style={{ marginTop: 8 }}>
+        {added ? '已加入评测集' : '加入评测集'}
+      </Button>
+    </div>
   );
 }
 
@@ -187,6 +231,7 @@ function LogDetail({ detail }: { detail: AppLogDetail }) {
       ) : (
         <Typography.Text type="secondary">这条日志没有保存执行明细。</Typography.Text>
       )}
+      {detail.channel !== 'eval' ? <AddToEval detail={detail} /> : null}
     </>
   );
 }

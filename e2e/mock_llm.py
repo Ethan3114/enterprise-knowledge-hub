@@ -45,6 +45,9 @@ def _decide(messages: list[dict], tools: list[str]) -> tuple[str, dict | str]:
     if last is None:
         return "text", "你好，我是演示用的假模型。"
     text = _text(last.get("content"))
+    if "【期望要点】" in text:
+        # 评测里「模型裁判」的请求：固定给 4 分，只用来演示打分流程
+        return "text", '{"score": 4, "reason": "演示裁判：回答基本覆盖了期望要点（假模型，不是真实打分）"}'
     if last["role"] == "tool":
         return "text", f"【演示回答】{_describe_tool_result(text)}"
     order = ORDER_PATTERN.search(text)
@@ -103,6 +106,16 @@ async def chat(request: Request):
         yield "data: [DONE]\n\n"
 
     return StreamingResponse(generate(), media_type="text/event-stream")
+
+
+@app.post("/v1/embeddings")
+async def embeddings(request: Request):
+    """假的向量服务：任何文字都返回同一个向量，所以知识库里的片段永远「命中」（只用来跑通引用流程）。"""
+    body = await request.json()
+    texts = body["input"] if isinstance(body["input"], list) else [body["input"]]
+    return {"object": "list", "model": "mock-embedding",
+            "data": [{"object": "embedding", "index": index, "embedding": [1.0, 0.0]} for index in range(len(texts))],
+            "usage": {"prompt_tokens": 1, "total_tokens": 1}}
 
 
 @app.get("/demo/weather/{city}")

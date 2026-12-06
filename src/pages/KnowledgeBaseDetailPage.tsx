@@ -828,6 +828,15 @@ export default function KnowledgeBaseDetailPage() {
         </Link>
       }
     >
+      {searchParams.get('gap') ? (
+        <Alert
+          showIcon
+          type="info"
+          className="page-alert"
+          title={`你想补充的问题：「${searchParams.get('gap')}」`}
+          description="这个问题大家反复在问，但现在的资料答不上来。请在「文件」里上传包含答案的文档，传完后到「检索测试」里搜一下这句话，确认能搜到。"
+        />
+      ) : null}
       {knowledgeBase.myPerm === 'read' ? (
         <Alert showIcon type="info" className="page-alert" title="你对这个知识库只有「只读」权限：可以查看文件和片段、做检索测试，但不能修改。" />
       ) : null}
@@ -843,7 +852,11 @@ export default function KnowledgeBaseDetailPage() {
       <Card className="tab-card">
         <Tabs
           activeKey={tabItems.some((item) => item.key === tabKey) ? tabKey : 'documents'}
-          onChange={(key) => setSearchParams(key === 'documents' ? {} : { tab: key })}
+          onChange={(key) => {
+            const next: Record<string, string> = key === 'documents' ? {} : { tab: key };
+            const gap = searchParams.get('gap');
+            setSearchParams(gap ? { ...next, gap } : next);
+          }}
           items={tabItems}
         />
       </Card>
