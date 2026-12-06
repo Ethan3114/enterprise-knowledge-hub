@@ -17,7 +17,10 @@ from . import access, audit
 from .app_logs import CHANNELS, OUTCOMES, RANGES, get_log, list_app_logs, month_summary
 from .app_schema import SCENES, validate_draft
 from .app_store import get_app, get_app_row, list_apps
-from .app_versions import diff_configs, get_version, list_versions, publish, rollback, unpublish
+from .app_versions import diff_configs, get_version, list_versions, publish, rollback, set_eval_summary, unpublish
+from .eval_gate import publish_check
+from .eval_runner import summary_for_version
+from .eval_store import attach_run_to_version
 from .store_tools import list_tools
 from .auth import User, current_user, require_role
 from .db import transaction
@@ -30,6 +33,8 @@ router = APIRouter(prefix="/api")
 
 class PublishIn(BaseModel):
     note: str
+    # 评测没达标时，只有平台管理员可以用 force 强行发布（会记审计日志）。
+    force: bool = False
 
 
 class SubjectsIn(BaseModel):
@@ -61,8 +66,26 @@ def publish_app(app_id: str, payload: PublishIn, user: User = Depends(require_ro
     app = get_app(app_id)
     assert app is not None
     _check_draft_references(app["draft"])
+    # M5：开了「评测不达标则拦截」就先看评测结果。
+    check = publish_check(app_id, app["draft"])
+    forced = False
+    if not check["ok"]:
+        if not (payload.force and user.is_admin):
+            raise AppError(check["reason"], 409)
+        forced = True
     version = publish(app_id, note, user)
-    audit.record(user, "发布应用", "app", app_id, row["name"], f"v{version['versionNo']}：{note}")
+    # 评的正是这份草稿的评测，记到新版本名下（版本列表和发布弹窗显示它）。
+    run = check["run"]
+    if run is not None:
+        if run["versionNo"] == 0:
+            attach_run_to_version(run["id"], version["versionNo"])
+            run = {**run, "versionNo": version["versionNo"]}
+        set_eval_summary(app_id, version["versionNo"], summary_for_version(run))
+        version = next(item for item in list_versions(app_id) if item["versionNo"] == version["versionNo"])
+    detail = f"v{version['versionNo']}：{note}"
+    if forced:
+        detail += f"（评测未达标，管理员强制发布：{check['reason']}）"
+    audit.record(user, "发布应用", "app", app_id, row["name"], detail)
     return {"version": version, "app": get_app(app_id)}
 
 

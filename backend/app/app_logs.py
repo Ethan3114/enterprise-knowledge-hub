@@ -1,6 +1,6 @@
 """应用级对话日志：按应用查看、筛选，以及每个应用近 7 天的使用统计。
 
-「调试」产生的日志（channel = debug）默认不算在业务日志里，只有明确选「调试」渠道才看得到。
+「调试」和「评测」产生的日志（channel = debug / eval）默认不算在业务日志里，只有明确选「调试」渠道才看得到。
 """
 
 import json
@@ -8,7 +8,17 @@ from datetime import datetime, timedelta
 
 from .db import transaction
 
-CHANNELS = {"workbench": "工作台", "chat": "在线对话", "debug": "调试"}
+CHANNELS = {
+    "workbench": "工作台",
+    "chat": "在线对话",
+    "debug": "调试",
+    "eval": "评测",
+    "api": "API 调用",
+    "share": "分享链接",
+}
+# 不算业务数据的渠道：调试、评测（都是开发者自己在试）。
+NON_BUSINESS_CHANNELS = ("debug", "eval")
+NON_BUSINESS_SQL = "channel NOT IN ('debug', 'eval')"
 OUTCOMES = {"ok": "已解决", "nohit": "未命中知识", "handoff": "转人工", "failed": "出错"}
 RANGES = {"today": 0, "7d": 7, "30d": 30, "90d": 90}
 
@@ -69,7 +79,7 @@ def list_app_logs(
         clauses.append("query_logs.channel = ?")
         params.append(channel)
     else:
-        clauses.append("query_logs.channel != 'debug'")
+        clauses.append("query_logs.channel NOT IN ('debug', 'eval')")
     if filter_key == "bad":
         clauses.append("query_logs.feedback = 'down'")
     elif filter_key in OUTCOMES:
@@ -125,7 +135,7 @@ def app_stats() -> dict[str, dict]:
                    SUM(CASE WHEN feedback = 'up' THEN 1 ELSE 0 END) AS ups,
                    SUM(CASE WHEN feedback = 'down' THEN 1 ELSE 0 END) AS downs
             FROM query_logs
-            WHERE kind = 'app' AND app_id IS NOT NULL AND channel != 'debug' AND substr(created_at, 1, 19) >= ?
+            WHERE kind = 'app' AND app_id IS NOT NULL AND channel NOT IN ('debug', 'eval') AND substr(created_at, 1, 19) >= ?
             GROUP BY app_id
             """,
             (cutoff,),
@@ -150,7 +160,7 @@ def month_summary() -> dict:
             """
             SELECT COUNT(*) AS runs, COUNT(DISTINCT user_id) AS users
             FROM query_logs
-            WHERE kind = 'app' AND channel != 'debug' AND substr(created_at, 1, 19) >= ?
+            WHERE kind = 'app' AND channel NOT IN ('debug', 'eval') AND substr(created_at, 1, 19) >= ?
             """,
             (cutoff,),
         ).fetchone()

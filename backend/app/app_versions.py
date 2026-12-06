@@ -120,6 +120,15 @@ def list_versions(app_id: str) -> list[dict]:
     return [version_out(row, live_id=live_id) for row in rows]
 
 
+def set_eval_summary(app_id: str, version_no: int, summary: dict) -> None:
+    """把最近一次评测的摘要写到版本上（只改摘要这一列，版本的配置本身不可变、不会动）。"""
+    with transaction() as connection:
+        connection.execute(
+            "UPDATE app_versions SET eval_summary = ? WHERE app_id = ? AND version_no = ?",
+            (json.dumps(summary, ensure_ascii=False), app_id, version_no),
+        )
+
+
 def get_version(app_id: str, version_no: int):
     with transaction() as connection:
         return connection.execute(

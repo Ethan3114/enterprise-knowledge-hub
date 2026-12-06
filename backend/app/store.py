@@ -12,6 +12,7 @@ from .db import init_db, transaction
 from . import secret_box
 from .metadata import normalize_metadata, tag_text
 from .migrate_enterprise import adopt_legacy_conversations, encrypt_plain_api_keys, migrate_enterprise
+from .schema_eval import EPOCH_TRIGGERS
 from .textutil import search_tokens
 
 def now() -> str:
@@ -1106,6 +1107,9 @@ def _migrate(connection) -> None:
     _migrate_knowledge_upgrade(connection)
     _remove_openrouter(connection)
     migrate_enterprise(connection)
+    # M5：知识库版本号触发器（检索的内存向量缓存靠它判断是否过期），必须在所有补字段之后建。
+    for trigger in EPOCH_TRIGGERS:
+        connection.execute(trigger)
 
 
 def _add_columns(connection, table: str, columns: dict[str, str]) -> None:

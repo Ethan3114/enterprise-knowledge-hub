@@ -139,6 +139,8 @@ class TurnPlan:
     # 落库的对话才有：转人工记录要关联到它们。
     conversation_id: str | None = None
     message_id: str | None = None
+    # 不为空时，日志一律记在这个渠道里（评测 eval、对外 API api、分享链接 share），不进业务统计。
+    log_channel: str = ""
 
 
 @dataclass
@@ -320,6 +322,10 @@ def _log(plan: TurnPlan, prefix: str, conversation_id: str | None, status: str,
     usage = output.usage if output else {}
     citations = output.citations if output else []
     user = plan.user
+    # 评测、API、分享链接的调用要和真人使用分开记：渠道以 plan 上标的为准。
+    channel = plan.log_channel or channel
+    if channel == "eval":
+        prefix = "【评测】"
     insert_log(
         {
             "kind": "app",
@@ -351,6 +357,10 @@ def _log(plan: TurnPlan, prefix: str, conversation_id: str | None, status: str,
     )
 
 
+# 不是真人在工作台里用的渠道：评测、对外 API、分享链接。
+EXTERNAL_CHANNELS = ("eval", "api", "share")
+
+
 def _iter_stateless(
     app: dict,
     draft: dict,
@@ -371,9 +381,12 @@ def _iter_stateless(
         knowledge_base_ids=knowledge_base_ids, model_config_id=model_config_id,
         user=user, app_version=app_version,
     )
+    if channel in EXTERNAL_CHANNELS:
+        plan.log_channel = channel
     if app["type"] == "agent":
-        # Agent 需要对话来承载「等待确认」，所以正式使用只能走对话；调试走无状态的演示模式。
-        if channel != "debug":
+        # Agent 需要对话来承载「等待确认」，所以正式使用只能走对话；调试和评测走无状态的演示模式
+        #（需要确认的工具只演示、不真正执行）。
+        if channel not in ("debug", "eval"):
             raise AppError("Agent 应用请在对话里使用")
         from .agent_engine import iter_agent_debug
 
