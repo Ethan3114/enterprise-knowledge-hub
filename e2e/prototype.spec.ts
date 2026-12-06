@@ -162,6 +162,35 @@ test('创建知识库并保存实际文件元数据', async ({ page }) => {
   expect(signals.requestFailures).toEqual([]);
 });
 
+test('导入向导可以逐文件设置切块并预览，预览不会写入知识库', async ({ page }) => {
+  const signals = collectBrowserSignals(page);
+  await enterAs(page, '知识库管理人员');
+  await page.goto('/knowledge-bases');
+  await page.getByRole('button', { name: '创建知识库', exact: true }).first().click();
+  const dialog = page.getByRole('dialog', { name: '创建知识库' });
+  await dialog.getByLabel('知识库名称').fill('向导测试库');
+  await dialog.getByRole('button', { name: '创建并继续', exact: true }).click();
+  await expect(page).toHaveURL(/\/knowledge-bases\/[0-9a-f-]+$/);
+  await page.locator('input[type="file"]').setInputFiles(fixturePath);
+  await expect(page.getByText('employee-handbook.md', { exact: true })).toBeVisible();
+
+  await page.getByRole('button', { name: '导入向导', exact: true }).click();
+  const wizard = page.getByRole('dialog', { name: '导入向导' });
+  await expect(wizard.getByTestId('chunk-preview')).toBeVisible();
+
+  // 默认沿用知识库设置：取消勾选后才能改，改成「按标题」后每个二级标题一块
+  await wizard.getByLabel(/沿用知识库默认设置/).uncheck();
+  await wizard.getByLabel('本文件切分方式').click();
+  await chooseVisibleOption(page, '按标题');
+  await expect(wizard.getByTestId('chunk-preview')).toContainText(/切出片段\s*2\s*个/);
+  await expect(wizard.getByText('员工手册测试资料 > 年假申请')).toBeVisible();
+  await wizard.getByRole('button', { name: /取\s?消/ }).click();
+
+  // 预览只是试切，没有真的写入
+  await expect(page.getByText('1 个文件 · 0 个知识片段', { exact: true })).toBeVisible();
+  expectCleanBrowserSignals(signals);
+});
+
 test('运行日志只显示零值指标和真实空状态', async ({ page }) => {
   const signals = collectBrowserSignals(page);
 

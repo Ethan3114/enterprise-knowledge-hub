@@ -56,12 +56,20 @@ def structure_chunks(
                 flush_rows()
             continue
         flush_rows()
+        if block.kind == "section" and _only_headings(block.text):
+            # 只有标题没有正文的段落（比如文档大标题）不单独成块，它的名字已经在子块的标题路径里了
+            continue
         if block.kind == whole_kind:
             chunks.extend(_whole_or_split(block, chunk_size, split))
         else:
             chunks.extend(_split_only(block, split))
     flush_rows()
     return chunks
+
+
+def _only_headings(text: str) -> bool:
+    lines = [line for line in text.splitlines() if line.strip()]
+    return bool(lines) and all(line.lstrip().startswith("#") for line in lines)
 
 
 def _split_only(block: TextBlock, split: Splitter) -> list[TextChunk]:

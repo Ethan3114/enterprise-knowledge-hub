@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Alert, Button, List, Modal, Progress, Result, Space, Steps, Tag, Typography } from 'antd';
+import { Alert, Button, Modal, Progress, Result, Space, Steps, Tag, Typography } from 'antd';
 import { CheckCircleFilled, CloseCircleFilled, LoadingOutlined } from '@ant-design/icons';
 import { ApiError, api } from '../../api';
 import {
@@ -130,7 +130,7 @@ export default function ImportWizard({ open, knowledgeBase, documents, onClose, 
       open={open}
       width={1080}
       onCancel={onClose}
-      maskClosable={false}
+      mask={{ closable: false }}
       destroyOnHidden
       footer={
         step === 0 ? (
@@ -159,28 +159,31 @@ export default function ImportWizard({ open, knowledgeBase, documents, onClose, 
             <Typography.Text type="secondary" className="small-text">
               每个文件可以单独设置，没改的沿用知识库默认。{customCount ? `已单独设置 ${customCount} 个。` : ''}
             </Typography.Text>
-            <List
-              size="small"
-              dataSource={documents}
-              renderItem={(document) => {
-                const config = effectiveOf(knowledgeBase.settings, overrides[document.id] ?? null);
-                return (
-                  <List.Item
-                    className={document.id === focused?.id ? 'wizard-file is-active' : 'wizard-file'}
-                    onClick={() => setFocusId(document.id)}
-                    role="button"
-                    aria-label={`选择${document.name}`}
-                  >
-                    <div className="wizard-file-name">
-                      <Typography.Text strong ellipsis>{document.name}</Typography.Text>
-                      <Tag color={overrides[document.id] ? 'purple' : 'default'}>
-                        {overrides[document.id] ? '单独设置' : '默认'} · {summarizeConfig(config, chunkMethodLabels)}
-                      </Tag>
-                    </div>
-                  </List.Item>
-                );
-              }}
-            />
+            {documents.map((document) => {
+              const config = effectiveOf(knowledgeBase.settings, overrides[document.id] ?? null);
+              return (
+                <div
+                  key={document.id}
+                  className={document.id === focused?.id ? 'wizard-file is-active' : 'wizard-file'}
+                  onClick={() => setFocusId(document.id)}
+                  onKeyDown={(event) => {
+                    if (event.key === 'Enter' || event.key === ' ') {
+                      setFocusId(document.id);
+                    }
+                  }}
+                  role="button"
+                  tabIndex={0}
+                  aria-label={`选择${document.name}`}
+                >
+                  <div className="wizard-file-name">
+                    <Typography.Text strong ellipsis>{document.name}</Typography.Text>
+                    <Tag color={overrides[document.id] ? 'purple' : 'default'}>
+                      {overrides[document.id] ? '单独设置' : '默认'} · {summarizeConfig(config, chunkMethodLabels)}
+                    </Tag>
+                  </div>
+                </div>
+              );
+            })}
           </div>
           {focused ? (
             <div className="wizard-detail">
@@ -206,38 +209,35 @@ export default function ImportWizard({ open, knowledgeBase, documents, onClose, 
       ) : (
         <div className="wizard-progress">
           <Progress percent={job?.progress ?? 0} status={finished ? (job?.status === 'failed' ? 'exception' : 'success') : 'active'} />
-          <List
-            dataSource={job?.documents ?? []}
-            renderItem={(document) => (
-              <List.Item>
-                <div className="progress-row">
-                  <Space>
-                    {document.status === 'ready' ? (
-                      <CheckCircleFilled style={{ color: '#34c759' }} />
-                    ) : document.status === 'failed' ? (
-                      <CloseCircleFilled style={{ color: '#ff3b30' }} />
-                    ) : (
-                      <LoadingOutlined />
-                    )}
-                    <Typography.Text strong>{document.name}</Typography.Text>
-                    <Tag>
-                      {document.status === 'failed'
-                        ? '失败'
-                        : document.status === 'ready'
-                          ? `完成 · ${document.chunkCount} 个片段`
-                          : stageLabels[document.stage] ?? document.stage}
-                    </Tag>
-                  </Space>
-                  <Progress
-                    percent={document.progress}
-                    size="small"
-                    status={document.status === 'failed' ? 'exception' : document.status === 'ready' ? 'success' : 'active'}
-                  />
-                  {document.error ? <Typography.Text type="danger" className="small-text">{document.error}</Typography.Text> : null}
-                </div>
-              </List.Item>
-            )}
-          />
+          <div className="progress-list">
+            {(job?.documents ?? []).map((document) => (
+              <div key={document.id} className="progress-row">
+                <Space>
+                  {document.status === 'ready' ? (
+                    <CheckCircleFilled style={{ color: '#34c759' }} />
+                  ) : document.status === 'failed' ? (
+                    <CloseCircleFilled style={{ color: '#ff3b30' }} />
+                  ) : (
+                    <LoadingOutlined />
+                  )}
+                  <Typography.Text strong>{document.name}</Typography.Text>
+                  <Tag>
+                    {document.status === 'failed'
+                      ? '失败'
+                      : document.status === 'ready'
+                        ? `完成 · ${document.chunkCount} 个片段`
+                        : stageLabels[document.stage] ?? document.stage}
+                  </Tag>
+                </Space>
+                <Progress
+                  percent={document.progress}
+                  size="small"
+                  status={document.status === 'failed' ? 'exception' : document.status === 'ready' ? 'success' : 'active'}
+                />
+                {document.error ? <Typography.Text type="danger" className="small-text">{document.error}</Typography.Text> : null}
+              </div>
+            ))}
+          </div>
           {finished ? (
             <Result
               status={job?.status === 'done' ? 'success' : job?.status === 'partial' ? 'warning' : 'error'}

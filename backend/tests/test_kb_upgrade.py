@@ -91,6 +91,15 @@ def test_heading_method_keeps_section_together_and_title_path():
     assert [chunk.title_path for chunk in chunks] == ["年假", "年假 > 报销"]
 
 
+def test_heading_method_skips_title_only_sections():
+    blocks = [
+        TextBlock("# 手册", "手册", kind="section", level=1, title_path="手册"),
+        TextBlock("## 年假\n\n十天。", "年假", kind="section", level=2, title_path="手册 > 年假"),
+    ]
+    chunks = chunk_blocks(blocks, 500, 50, method="heading")
+    assert [chunk.title_path for chunk in chunks] == ["手册 > 年假"]
+
+
 def test_page_method_splits_oversized_page():
     blocks = [TextBlock("甲。" * 400, "第1页", kind="page")]
     chunks = chunk_blocks(blocks, 200, 20, method="page")

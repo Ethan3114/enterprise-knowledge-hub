@@ -78,8 +78,8 @@
 .wizard-file {
   cursor: pointer;
   border-radius: 12px;
-  padding: 10px 12px !important;
-  border: 1px solid transparent !important;
+  padding: 10px 12px;
+  border: 1px solid transparent;
   transition: background 0.15s ease;
 }
 
@@ -89,7 +89,7 @@
 
 .wizard-file.is-active {
   background: var(--brand-soft);
-  border-color: #d9d4ff !important;
+  border-color: #d9d4ff;
 }
 
 .wizard-file-name {
@@ -259,4 +259,11 @@
   .score-row {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
+}
+
+.progress-list {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  margin: 16px 0;
 }
