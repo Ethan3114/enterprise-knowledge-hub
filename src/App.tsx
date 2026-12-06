@@ -1,4 +1,4 @@
-import { lazy, type ReactNode } from 'react';
+import { lazy, Suspense, type ReactNode } from 'react';
 import { Navigate, Outlet, Route, Routes, useLocation } from 'react-router-dom';
 import { Spin } from 'antd';
 import AppShell from './components/AppShell';
@@ -15,6 +15,8 @@ const AppRunPage = lazy(() => import('./pages/AppRunPage'));
 const AppsPage = lazy(() => import('./pages/AppsPage'));
 const ChatPage = lazy(() => import('./pages/ChatPage'));
 const DashboardPage = lazy(() => import('./pages/DashboardPage'));
+const InsightsPage = lazy(() => import('./pages/InsightsPage'));
+const SharePage = lazy(() => import('./pages/SharePage'));
 const KnowledgeBaseDetailPage = lazy(() => import('./pages/KnowledgeBaseDetailPage'));
 const KnowledgeBasesPage = lazy(() => import('./pages/KnowledgeBasesPage'));
 const LogsPage = lazy(() => import('./pages/LogsPage'));
@@ -54,6 +56,14 @@ export default function App() {
   return (
     <Routes>
       <Route path="/login" element={<LoginPage />} />
+      <Route
+        path="/s/:token"
+        element={
+          <Suspense fallback={<div className="route-loading" role="status"><Spin size="large" /></div>}>
+            <SharePage />
+          </Suspense>
+        }
+      />
       <Route element={<RequireLogin />}>
         <Route element={<AppShell />}>
           <Route index element={<HomeRedirect />} />
@@ -62,6 +72,14 @@ export default function App() {
             element={
               <RoleGuard roles={pageRoles.overview}>
                 <DashboardPage />
+              </RoleGuard>
+            }
+          />
+          <Route
+            path="insights"
+            element={
+              <RoleGuard roles={pageRoles.insights}>
+                <InsightsPage />
               </RoleGuard>
             }
           />

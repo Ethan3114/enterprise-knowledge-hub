@@ -11,12 +11,14 @@ interface Props {
   onAppChanged: (app: AppDetail) => void;
   /** 每次发布后 +1，让列表重新读取 */
   refreshKey: number;
+  /** 点「查看评测」：切到评测标签并打开这次评测的报告 */
+  onViewEval: (runId: string) => void;
 }
 
 type Against = 'previous' | 'live' | 'draft';
 
 /** 「版本」标签：发布记录、对比两个版本改了什么、回滚到历史版本。 */
-export default function VersionsPanel({ app, onAppChanged, refreshKey }: Props) {
+export default function VersionsPanel({ app, onAppChanged, refreshKey, onViewEval }: Props) {
   const { message: messageApi, modal } = App.useApp();
   const [versions, setVersions] = useState<AppVersion[]>([]);
   const [loaded, setLoaded] = useState(false);
@@ -89,9 +91,15 @@ export default function VersionsPanel({ app, onAppChanged, refreshKey }: Props) 
                 <span className="version-note">{version.note}</span>
                 <span className="version-meta">
                   {version.publishedBy || '系统'} · {shortTime(version.createdAt)}
+                  {version.evalSummary ? (
+                    <Tag className="version-eval-tag" color={version.evalSummary.passed === version.evalSummary.total ? 'success' : 'warning'}>
+                      评测 {version.evalSummary.passed}/{version.evalSummary.total}
+                    </Tag>
+                  ) : null}
                 </span>
               </div>
               <div className="member-actions">
+                {version.evalSummary ? <Button onClick={() => onViewEval(version.evalSummary!.runId)}>查看评测</Button> : null}
                 <Button onClick={() => { setAgainst('previous'); setComparing(version.versionNo); }}>对比</Button>
                 {!version.isLive && app.status === 'published' ? (
                   <Button icon={<RollbackOutlined />} onClick={() => rollback(version)}>

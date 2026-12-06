@@ -15,9 +15,13 @@ from .routes_agent import router as agent_router
 from .routes_apps import router as apps_router
 from .routes_auth import router as auth_router
 from .routes_enterprise import router as enterprise_router
+from .routes_eval import router as eval_router
+from .routes_external import router as external_router, v1 as v1_router
+from .routes_insights import router as insights_router
 from .routes_kb import router as kb_router
 from .routes_tools import router as tools_router
 from .demo_data import seed_demo_data
+from .eval_store import fail_stale_runs
 from .store import startup
 from .store_tools import seed_system_tools
 from .store_users import ensure_default_admin, flag_default_password_admin
@@ -41,6 +45,8 @@ async def lifespan(_app: FastAPI):
     # M4：内置工具和演示用的订单/工单数据（已存在就不动）。
     seed_system_tools()
     seed_demo_data()
+    # M5：上次退出时还在跑的评测线程已经没了，标成失败，免得页面一直转圈。
+    fail_stale_runs()
     yield
 
 
@@ -64,6 +70,10 @@ def create_app() -> FastAPI:
     app.include_router(enterprise_router)
     app.include_router(tools_router)
     app.include_router(agent_router)
+    app.include_router(eval_router)
+    app.include_router(external_router)
+    app.include_router(v1_router)
+    app.include_router(insights_router)
     return app
 
 

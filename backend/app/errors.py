@@ -2,7 +2,7 @@
 
 import re
 
-_SECRET = re.compile(r"(sk-[A-Za-z0-9_\-]{6,}|Bearer\s+\S+|api[_-]?key['\"=: ]+\S+)", re.IGNORECASE)
+_SECRET = re.compile(r"(sk-[A-Za-z0-9_\-]{6,}|zs-(?:app|share)-[A-Za-z0-9_\-]{6,}|Bearer\s+\S+|api[_-]?key['\"=: ]+\S+)", re.IGNORECASE)
 
 
 class AppError(Exception):

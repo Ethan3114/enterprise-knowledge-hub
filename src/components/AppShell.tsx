@@ -2,6 +2,7 @@ import { Suspense, useMemo, useState } from 'react';
 import {
   AppstoreOutlined,
   BarChartOutlined,
+  LineChartOutlined,
   HomeOutlined,
   KeyOutlined,
   LogoutOutlined,
@@ -72,6 +73,11 @@ export default function AppShell() {
       icon: <DashboardOutlined />,
       label: <Link to="/overview">系统概览</Link>,
     };
+    const insights = {
+      key: '/insights',
+      icon: <LineChartOutlined />,
+      label: <Link to="/insights">运营看板</Link>,
+    };
     const tools = {
       key: '/tools',
       icon: <ToolOutlined />,
@@ -104,11 +110,11 @@ export default function AppShell() {
       case 'user':
         return [workbench, chat, apps];
       case 'developer':
-        return [workbench, apps, tools, chat];
+        return [workbench, apps, insights, tools, chat];
       case 'manager':
-        return [overview, knowledge, workbench, apps, chat];
+        return [overview, insights, knowledge, workbench, apps, chat];
       default:
-        return [overview, knowledge, workbench, apps, tools, chat, ...administration];
+        return [overview, insights, knowledge, workbench, apps, tools, chat, ...administration];
     }
   }, [data.role]);
 

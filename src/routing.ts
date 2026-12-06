@@ -15,6 +15,7 @@ export function homePathFor(role: Role) {
 
 export const pageRoles = {
   overview: ['admin', 'manager'],
+  insights: ['admin', 'manager', 'developer'],
   workbench: ['admin', 'developer', 'manager', 'user'],
   appEditor: ['admin', 'developer'],
   tools: ['admin', 'developer'],

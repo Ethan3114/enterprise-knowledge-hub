@@ -116,6 +116,23 @@ def stream_answer(
             yield text
 
 
+def invoke_text(
+    provider: Row,
+    model: Row,
+    messages: list,
+    *,
+    temperature: float = 0.0,
+    max_tokens: int | None = None,
+    usage_box: dict | None = None,
+) -> str:
+    """不流式的一次模型调用，只要文字结果（评测打分的「裁判」用它）。测试里会用假函数顶替。"""
+    reply = chat_model(provider, model, temperature=temperature, max_tokens=max_tokens).invoke(messages)
+    usage = getattr(reply, "usage_metadata", None)
+    if usage and usage_box is not None:
+        usage_box.update(usage)
+    return message_text(reply.content)
+
+
 def stream_agent(
     provider: Row,
     model: Row,

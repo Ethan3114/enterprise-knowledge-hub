@@ -58,7 +58,13 @@ def _parse_metadata(raw: object) -> dict | None:
 def _semantic_ranking(rows: list[dict], query_vector: list[float], threshold: float | None) -> list[tuple[str, float]]:
     if not rows:
         return []
-    matrix = np.vstack([np.frombuffer(row["embedding"], dtype=np.float32).copy() for row in rows])
+    # 缓存里的行已经带好转成数组的 vector；没经过缓存的行（比如测试）还是从二进制转。
+    matrix = np.vstack(
+        [
+            row["vector"] if row.get("vector") is not None else np.frombuffer(row["embedding"], dtype=np.float32)
+            for row in rows
+        ]
+    )
     query = np.asarray(query_vector, dtype=np.float32)
     norm = float(np.linalg.norm(query))
     if norm == 0:

@@ -9,7 +9,7 @@ from collections.abc import Iterator
 
 from langchain_core.prompts import ChatPromptTemplate
 
-from . import access, clients
+from . import access, clients, vector_cache
 from .auth import User
 from .log_trace import build_trace, outcome_of
 from .errors import AppError, redact
@@ -19,7 +19,6 @@ from .process_steps import StepLog
 from .retrieval import Hit, keyword_ranking, search
 from .store_kb import bump_hit_counts
 from .store import (
-    chunk_rows_for,
     finish_message,
     get_conversation,
     get_knowledge_base_row,
@@ -123,7 +122,8 @@ def retrieve_knowledge_bases(
         if row is None:
             raise AppError("有知识库不存在", 404)
         bases.append(row)
-    rows = access.filter_rows_for_viewer(chunk_rows_for(knowledge_base_ids), viewer)
+    # 分块和向量走内存缓存（vector_cache.py），知识库内容变了会自动重读。
+    rows = access.filter_rows_for_viewer(vector_cache.rows_for(knowledge_base_ids), viewer)
     active_ids = {row["knowledge_base_id"] for row in rows}
     active = [row for row in bases if row["id"] in active_ids]
     if not active:

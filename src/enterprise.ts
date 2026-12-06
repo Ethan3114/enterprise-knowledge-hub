@@ -106,7 +106,16 @@ export interface AppVersion {
   publishedBy: string;
   createdAt: string;
   isLive: boolean;
-  evalSummary: Record<string, unknown> | null;
+  /** 这个版本最近一次评测的摘要（没评测过为 null） */
+  evalSummary: {
+    runId: string;
+    total: number;
+    passed: number;
+    passRate: number | null;
+    score: number | null;
+    avgMs: number;
+    at: string | null;
+  } | null;
 }
 
 export interface VersionChange {
