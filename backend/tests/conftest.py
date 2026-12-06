@@ -19,6 +19,16 @@ def isolate_data(tmp_path, monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def reset_process_state():
+    # 限流计数和向量缓存都存在进程内存里，每个测试开始前清空，免得互相影响。
+    from app import rate_limit, vector_cache
+
+    rate_limit.reset()
+    vector_cache.clear()
+    yield
+
+
+@pytest.fixture(autouse=True)
 def role_header_login(monkeypatch, request):
     # 测试文件里写 USE_ROLE_SHIM = False 就不做翻译，完全走真实登录（M3 的新测试都是这样）。
     if getattr(request.module, "USE_ROLE_SHIM", True) is False:
