@@ -15,6 +15,7 @@ from .db import transaction
 from .metadata import label_line
 from .process_steps import StepLog
 from .retrieval import Hit, keyword_ranking, search
+from .store_kb import bump_hit_counts
 from .store import (
     chunk_rows_for,
     finish_message,
@@ -95,6 +96,10 @@ def hit_out(hit: Hit) -> dict:
         "metadata": hit.document_metadata,
         "semanticScore": None if hit.semantic_score is None else round(hit.semantic_score, 4),
         "rerankScore": None if hit.rerank_score is None else round(hit.rerank_score, 4),
+        "semanticRank": hit.semantic_rank,
+        "keywordRank": hit.keyword_rank,
+        "rrfScore": None if hit.rrf_score is None else round(hit.rrf_score, 4),
+        "titlePath": hit.title_path,
     }
 
 
@@ -202,6 +207,7 @@ def iter_chat(conversation_id: str, question: str, knowledge_base_ids: list[str]
             rewrite if previous_user else None,
         )
         yield steps.finish("retrieval", f"命中 {len(hits)} 条资料")
+        bump_hit_counts([hit.chunk_id for hit in hits])
         citations = [hit_out(hit) for hit in hits]
         yield {"type": "citations", "items": citations}
         usage: dict = {}

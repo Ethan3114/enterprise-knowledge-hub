@@ -1,32 +1,28 @@
-"""四种切分方式。
+"""七种切分方式。
 
 固定长度按 Token 窗口硬切。
 递归切分沿段落和句子边界拼到目标长度，这是原先的默认做法。
 父子切分用较小的子块做检索，回答时带上对应的父块。
 语义切分先按句子切开，再把相邻且语义接近的句子合成一块。
+按标题、按页、表格按行三种看文档结构的方式在 chunk_structured.py 里。
 """
 
 import re
 from collections.abc import Callable
-from dataclasses import dataclass
 
 import numpy as np
 from langchain_text_splitters import RecursiveCharacterTextSplitter
 
-from .parsing import TextBlock
+from .blocks import TextBlock, TextChunk
+from .chunk_structured import structure_chunks
 from .textutil import count_tokens
 
-CHUNK_METHODS = ("fixed", "parent_child", "semantic", "recursive")
+__all__ = ["CHUNK_METHODS", "TextChunk", "chunk_blocks"]
+
+CHUNK_METHODS = ("fixed", "parent_child", "semantic", "recursive", "heading", "page", "table_row")
+STRUCTURE_METHODS = ("heading", "page", "table_row")
 SEMANTIC_BREAK = 0.72
 EmbedTexts = Callable[[list[str]], list[list[float]]]
-
-
-@dataclass(frozen=True)
-class TextChunk:
-    content: str
-    location: str
-    token_count: int
-    context: str = ""
 
 
 def chunk_blocks(
@@ -37,6 +33,8 @@ def chunk_blocks(
     method: str = "recursive",
     child_chunk_size: int = 200,
     embed: EmbedTexts | None = None,
+    rows_per_chunk: int = 1,
+    header_as_context: bool = True,
 ) -> list[TextChunk]:
     if method not in CHUNK_METHODS:
         raise ValueError("不支持的切分方式")
@@ -47,6 +45,17 @@ def chunk_blocks(
     if method == "semantic" and embed is None:
         raise ValueError("语义切分需要先选择 Embedding 模型")
 
+    if method in STRUCTURE_METHODS:
+        if not 1 <= rows_per_chunk <= 50:
+            raise ValueError("每块行数需要在 1 到 50 之间")
+        return structure_chunks(
+            method,
+            blocks,
+            chunk_size,
+            lambda text: _recursive_pieces(text, chunk_size, chunk_overlap),
+            rows_per_chunk=rows_per_chunk,
+            header_as_context=header_as_context,
+        )
     chunks: list[TextChunk] = []
     if method == "semantic":
         assert embed is not None

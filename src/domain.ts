@@ -12,8 +12,33 @@ export type KnowledgeBaseStatus = z.infer<typeof knowledgeBaseStatusSchema>;
 export const modelCapabilitySchema = z.enum(['llm', 'embedding', 'rerank']);
 export type ModelCapability = z.infer<typeof modelCapabilitySchema>;
 
-export const providerKindSchema = z.enum(['aihubmix', 'tongyi', 'deepseek']);
+export const providerKindSchema = z.enum(['aihubmix', 'tongyi', 'deepseek', 'custom', 'local']);
 export type ProviderKind = z.infer<typeof providerKindSchema>;
+
+export const chunkMethodSchema = z.enum([
+  'recursive',
+  'fixed',
+  'parent_child',
+  'semantic',
+  'heading',
+  'page',
+  'table_row',
+]);
+export type ChunkMethod = z.infer<typeof chunkMethodSchema>;
+
+/** 一个文件自己的切块设置（只含改过的几项，没改的沿用知识库默认）。 */
+export const chunkConfigSchema = z.object({
+  method: chunkMethodSchema.optional(),
+  chunkSize: z.number().optional(),
+  chunkOverlap: z.number().optional(),
+  childChunkSize: z.number().optional(),
+  rowsPerChunk: z.number().optional(),
+  headerAsContext: z.boolean().optional(),
+});
+export type ChunkConfig = z.infer<typeof chunkConfigSchema>;
+
+/** 补全后的完整切块设置。 */
+export type FullChunkConfig = Required<ChunkConfig>;
 
 export const documentIndexSchema = z.object({
   time: z.string(),
@@ -36,6 +61,10 @@ export const documentSchema = z.object({
   error: z.string().nullable(),
   chunkCount: z.number(),
   metadata: documentIndexSchema.nullable(),
+  chunkConfig: chunkConfigSchema.nullable(),
+  /** 构建时走到哪一步：queued/parsing/chunking/enhancing/embedding/done */
+  stage: z.string(),
+  progress: z.number(),
 });
 export type DocumentMetadata = z.infer<typeof documentSchema>;
 
@@ -47,8 +76,10 @@ export const knowledgeBaseSettingsSchema = z.object({
   rerankModelId: z.string().nullable(),
   chunkSize: z.number(),
   chunkOverlap: z.number(),
-  chunkMethod: z.enum(['fixed', 'parent_child', 'semantic', 'recursive']),
+  chunkMethod: chunkMethodSchema,
   childChunkSize: z.number(),
+  rowsPerChunk: z.number(),
+  headerAsContext: z.boolean(),
   retrievalMode: z.enum(['hybrid', 'semantic', 'keyword']),
   retrievalCount: z.number(),
   scoreThreshold: z.number(),
@@ -57,6 +88,12 @@ export const knowledgeBaseSettingsSchema = z.object({
   rerankEnabled: z.boolean(),
 });
 export type KnowledgeBaseSettings = z.infer<typeof knowledgeBaseSettingsSchema>;
+
+export const knowledgeBaseTypeSchema = z.enum(['general', 'policy', 'product', 'faq', 'contract']);
+export type KnowledgeBaseType = z.infer<typeof knowledgeBaseTypeSchema>;
+
+export const knowledgeBaseHealthSchema = z.enum(['empty', 'pending', 'building', 'failed', 'healthy']);
+export type KnowledgeBaseHealth = z.infer<typeof knowledgeBaseHealthSchema>;
 
 export const knowledgeBaseSchema = z.object({
   id: z.string(),
@@ -68,6 +105,16 @@ export const knowledgeBaseSchema = z.object({
   embeddingLocked: z.boolean(),
   documents: z.array(documentSchema),
   settings: knowledgeBaseSettingsSchema,
+  type: knowledgeBaseTypeSchema,
+  color: z.string(),
+  typeLabel: z.string(),
+  documentCount: z.number(),
+  chunkCount: z.number(),
+  embeddingModelName: z.string().nullable(),
+  health: knowledgeBaseHealthSchema,
+  healthLabel: z.string(),
+  /** 哪些应用绑定了这个知识库（删除前提醒用） */
+  usedByApps: z.array(z.object({ id: z.string(), name: z.string() })),
 });
 export type KnowledgeBase = z.infer<typeof knowledgeBaseSchema>;
 
@@ -90,6 +137,11 @@ export const modelConfigSchema = z.object({
   modelId: z.string(),
   capability: modelCapabilitySchema,
   supportsVision: z.boolean(),
+  contextWindow: z.number().nullable(),
+  tags: z.array(z.string()),
+  dims: z.number().nullable(),
+  supportsTools: z.boolean(),
+  isDefault: z.boolean(),
   createdAt: z.string(),
 });
 export type ModelConfig = z.infer<typeof modelConfigSchema>;
@@ -118,13 +170,72 @@ export const providerLabels: Record<ProviderKind, string> = {
   aihubmix: 'AIHubMix',
   tongyi: '通义百炼',
   deepseek: 'DeepSeek',
+  custom: '自定义地址',
+  local: '本机部署',
 };
 
 export const providerDefaultUrls: Record<ProviderKind, string> = {
   aihubmix: 'https://aihubmix.com/v1',
   tongyi: 'https://dashscope.aliyuncs.com/compatible-mode/v1',
   deepseek: 'https://api.deepseek.com',
+  custom: '',
+  local: 'http://127.0.0.1:11434/v1',
 };
+
+export const chunkMethodLabels: Record<ChunkMethod, string> = {
+  recursive: '递归切分',
+  fixed: '固定长度',
+  parent_child: '父子切分',
+  semantic: '语义切分',
+  heading: '按标题',
+  page: '按页',
+  table_row: '表格按行',
+};
+
+export const chunkMethodHints: Record<ChunkMethod, string> = {
+  recursive: '按段落、句号等边界拼到目标长度，最常用。',
+  fixed: '按设定的 Token 数连续切开，不照顾句子边界。',
+  parent_child: '用较小的子块检索，回答时附上对应的父块。',
+  semantic: '按相邻句子的语义接近程度分组，不使用重叠长度。',
+  heading: '每个标题下的内容为一块，太长再细分，片段会带上标题路径。适合 Markdown、Word、网页。',
+  page: '每一页（或每张幻灯片）为一块，太长再细分。适合 PDF、PPTX。',
+  table_row: '每一行（或几行）为一块，可选是否带上列名。适合 CSV、Excel。',
+};
+
+/** 构建的各个步骤，顺序固定，页面用它画进度。 */
+export const stageLabels: Record<string, string> = {
+  queued: '排队中',
+  parsing: '解析文件',
+  chunking: '切块',
+  enhancing: '抽取标签',
+  embedding: '生成向量',
+  done: '完成',
+};
+
+export const knowledgeBaseTypeLabels: Record<KnowledgeBaseType, string> = {
+  general: '通用',
+  policy: '制度',
+  product: '产品',
+  faq: '问答',
+  contract: '合同',
+};
+
+export const knowledgeBaseHealthColors: Record<KnowledgeBaseHealth, string> = {
+  empty: 'default',
+  pending: 'gold',
+  building: 'blue',
+  failed: 'red',
+  healthy: 'green',
+};
+
+/** 上传支持的格式和大小上限（与后端 limits.py 保持一致）。 */
+export const supportedExtensions = [
+  'pdf', 'docx', 'pptx', 'md', 'txt', 'html', 'htm', 'csv', 'xlsx',
+  // 旧版格式也允许选择，后端会给出「请另存为新格式」的友好提示
+  'doc', 'ppt', 'xls',
+  'png', 'jpg', 'jpeg', 'webp', 'tiff', 'tif',
+];
+export const uploadHint = 'PDF、Word（docx）、PPT（pptx）、Markdown、TXT、网页（html）、CSV、Excel（xlsx）、图片。PDF/Word/PPT 单个最大 100 MB，其他 20 MB，图片 10 MB，一次最多 50 个。';
 
 export const modelCapabilityLabels: Record<ModelCapability, string> = {
   llm: 'LLM',
@@ -170,6 +281,11 @@ export interface RetrievalHit {
   metadata?: DocumentIndex | null;
   semanticScore: number | null;
   rerankScore: number | null;
+  /** 检索测试里展示各路成绩：名次从 1 开始，没上榜为 null */
+  semanticRank?: number | null;
+  keywordRank?: number | null;
+  rrfScore?: number | null;
+  titlePath?: string;
 }
 
 /** 过程条里的一步，例如「知识库搜索」。 */

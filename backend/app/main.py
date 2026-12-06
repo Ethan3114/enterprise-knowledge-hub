@@ -11,6 +11,7 @@ from .app_store import seed_builtin_apps
 from .errors import AppError
 from .routes import router
 from .routes_apps import router as apps_router
+from .routes_kb import router as kb_router
 from .store import startup
 
 
@@ -42,6 +43,7 @@ def create_app() -> FastAPI:
 
     app.include_router(router)
     app.include_router(apps_router)
+    app.include_router(kb_router)
     return app
 
 

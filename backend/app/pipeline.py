@@ -7,6 +7,7 @@ from pathlib import Path
 from fastapi import UploadFile
 
 from . import clients
+from .chunk_config import resolve, stored_override
 from .chunking import chunk_blocks
 from .config import files_dir
 from .errors import AppError, redact
@@ -29,6 +30,7 @@ from .store import (
     replace_document_chunks,
     normalize_vector,
 )
+from .store_kb import set_document_stage
 
 logger = logging.getLogger(__name__)
 _RUN_LOCK = threading.Lock()
@@ -92,7 +94,8 @@ async def save_uploads(knowledge_base_id: str, uploads: list[UploadFile]) -> lis
     return saved
 
 
-def prepare_build(knowledge_base_id: str, rebuild: bool) -> list[str]:
+def prepare_build(knowledge_base_id: str, rebuild: bool, only_ids: list[str] | None = None) -> list[str]:
+    """only_ids：只处理这几个文件（导入向导和单文件重新切块用）；不给就处理全部待构建的。"""
     with _RUN_LOCK:
         if knowledge_base_id in _RUNNING:
             raise AppError("这个知识库正在构建", 409)
@@ -100,7 +103,7 @@ def prepare_build(knowledge_base_id: str, rebuild: bool) -> list[str]:
         if knowledge_base is None:
             raise AppError("知识库不存在", 404)
         _require_embedding(knowledge_base["embedding_model_id"])
-        document_ids = mark_for_build(knowledge_base_id, rebuild)
+        document_ids = mark_for_build(knowledge_base_id, rebuild, only_ids)
         if not document_ids:
             raise AppError("没有需要构建的文件")
         _RUNNING.add(knowledge_base_id)
@@ -138,34 +141,41 @@ def _process_document(document_id: str) -> None:
         if knowledge_base is None:
             raise ParseError("知识库不存在")
         provider, model = _require_embedding(knowledge_base["embedding_model_id"])
+        # 这个文件实际用的切块设置 = 知识库默认 + 文件自己改过的几项
+        config = resolve(knowledge_base, stored_override(document["chunk_config"]))
+        set_document_stage(document_id, "parsing", 10)
         blocks = parse_file(
             absolute_file(document["stored_path"]),
             ocr_enabled=bool(knowledge_base["ocr_enabled"]),
             table_recognition=bool(knowledge_base["table_recognition"]),
             image_text_recognition=bool(knowledge_base["image_text_recognition"]),
             recognize=_recognizer() if knowledge_base["ocr_enabled"] or knowledge_base["image_text_recognition"] else None,
+            heading_sections=config["method"] == "heading",
         )
-        chunk_method = knowledge_base["chunk_method"] if "chunk_method" in knowledge_base.keys() else "recursive"
-        child_chunk_size = int(knowledge_base["child_chunk_size"]) if "child_chunk_size" in knowledge_base.keys() else 200
 
         def embed_sentences(texts: list[str]) -> list[list[float]]:
             return clients.embed_texts(provider, model, texts)
 
+        set_document_stage(document_id, "chunking", 35)
         chunks = chunk_blocks(
             blocks,
-            int(knowledge_base["chunk_size"]),
-            int(knowledge_base["chunk_overlap"]),
-            method=chunk_method,
-            child_chunk_size=child_chunk_size,
-            embed=embed_sentences if chunk_method == "semantic" else None,
+            config["chunkSize"],
+            config["chunkOverlap"],
+            method=config["method"],
+            child_chunk_size=config["childChunkSize"],
+            embed=embed_sentences if config["method"] == "semantic" else None,
+            rows_per_chunk=config["rowsPerChunk"],
+            header_as_context=config["headerAsContext"],
         )
         if not chunks:
             raise ParseError("没有提取到可索引的文字")
         llm_bundle = get_llm_bundle()
         if llm_bundle is None:
             raise AppError("请先配置一个对话模型，用于抽取文档元数据")
+        set_document_stage(document_id, "enhancing", 55)
         source = "\n\n".join(block.text for block in blocks).strip()
         metadata = extract_metadata(llm_bundle[0], llm_bundle[1], document["name"], source)
+        set_document_stage(document_id, "embedding", 80)
         vectors = clients.embed_texts(provider, model, [chunk.content for chunk in chunks])
         stored = []
         for chunk, vector in zip(chunks, vectors, strict=True):
@@ -175,6 +185,7 @@ def _process_document(document_id: str) -> None:
                     "location": chunk.location,
                     "content": chunk.content,
                     "context": chunk.context,
+                    "title_path": chunk.title_path,
                     "token_count": chunk.token_count,
                     "embedding": blob,
                     "embedding_dim": dimension,

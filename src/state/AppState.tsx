@@ -14,6 +14,8 @@ import {
   type HubData,
   type KnowledgeBase,
   type KnowledgeBaseSettings,
+  type KnowledgeBaseType,
+  type ModelConfig,
   type ModelCapability,
   type ProviderKind,
   type Role,
@@ -23,6 +25,15 @@ import {
 interface CreateKnowledgeBaseInput {
   name: string;
   description: string;
+  type?: KnowledgeBaseType;
+}
+
+/** 模型的附加信息（都可以不填） */
+export interface ModelMetaInput {
+  contextWindow?: number | null;
+  tags?: string[];
+  dims?: number | null;
+  supportsTools?: boolean;
 }
 
 interface CreateProviderInput {
@@ -32,7 +43,7 @@ interface CreateProviderInput {
   apiKey: string;
 }
 
-interface CreateModelInput {
+interface CreateModelInput extends ModelMetaInput {
   providerId: string;
   displayName: string;
   modelId: string;
@@ -49,7 +60,7 @@ interface AppStateContextValue {
   createKnowledgeBase: (input: CreateKnowledgeBaseInput) => Promise<string>;
   updateKnowledgeBase: (
     id: string,
-    input: { name: string; description: string; settings: KnowledgeBaseSettings },
+    input: { name: string; description: string; settings: KnowledgeBaseSettings; type?: KnowledgeBaseType; color?: string },
   ) => Promise<void>;
   deleteKnowledgeBase: (id: string) => Promise<void>;
   uploadDocuments: (knowledgeBaseId: string, files: File[]) => Promise<void>;
@@ -60,6 +71,8 @@ interface AppStateContextValue {
   testProvider: (id: string) => Promise<string>;
   createModel: (input: CreateModelInput) => Promise<void>;
   deleteModel: (id: string) => Promise<void>;
+  updateModel: (id: string, input: ModelMetaInput & { displayName?: string }) => Promise<void>;
+  setDefaultModel: (id: string) => Promise<void>;
   testModel: (id: string) => Promise<string>;
   saveVision: (modelConfigId: string | null) => Promise<void>;
   resetWorkspace: () => Promise<void>;
@@ -180,6 +193,14 @@ export function AppStateProvider({ children }: PropsWithChildren) {
       },
       deleteModel: async (id) => {
         await api(`/models/${id}`, { method: 'DELETE' });
+        await refresh();
+      },
+      updateModel: async (id, input) => {
+        await api<ModelConfig>(`/models/${id}`, { method: 'PATCH', body: JSON.stringify(input) });
+        await refresh();
+      },
+      setDefaultModel: async (id) => {
+        await api<ModelConfig>(`/models/${id}/default`, { method: 'POST' });
         await refresh();
       },
       testModel: async (id) => {

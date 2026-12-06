@@ -1,0 +1,269 @@
+/* M2 知识库升级的样式：导入向导、分块预览、分块管理、检索测试成绩、知识库卡片统计。 */
+
+/* ---------- 知识库卡片 ---------- */
+.knowledge-stats {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+  margin-bottom: 10px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: #f7f8fc;
+}
+
+.knowledge-stats div {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.knowledge-stats strong {
+  font-size: 20px;
+  font-weight: 650;
+  letter-spacing: -0.02em;
+}
+
+.knowledge-stats span {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+/* ---------- 代表色选择 ---------- */
+.color-choice {
+  display: flex;
+  gap: 10px;
+  padding-top: 4px;
+}
+
+.color-dot {
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 2px solid #fff;
+  border-radius: 50%;
+  cursor: pointer;
+  box-shadow: 0 0 0 1px var(--line);
+  transition: transform 0.15s ease, box-shadow 0.15s ease;
+}
+
+.color-dot:hover {
+  transform: scale(1.1);
+}
+
+.color-dot.is-selected {
+  box-shadow: 0 0 0 2px var(--brand);
+}
+
+/* ---------- 导入向导 ---------- */
+.wizard-steps {
+  margin: 8px 0 20px;
+}
+
+.wizard-body {
+  display: grid;
+  grid-template-columns: 280px minmax(0, 1fr);
+  gap: 20px;
+  min-height: 420px;
+}
+
+.wizard-files {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 62vh;
+  overflow-y: auto;
+  padding-right: 4px;
+}
+
+.wizard-file {
+  cursor: pointer;
+  border-radius: 12px;
+  padding: 10px 12px;
+  border: 1px solid transparent;
+  transition: background 0.15s ease;
+}
+
+.wizard-file:hover {
+  background: #f7f8fc;
+}
+
+.wizard-file.is-active {
+  background: var(--brand-soft);
+  border-color: #d9d4ff;
+}
+
+.wizard-file-name {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: 100%;
+  min-width: 0;
+}
+
+.wizard-detail {
+  max-height: 62vh;
+  overflow-y: auto;
+  padding-right: 6px;
+}
+
+.wizard-preview-title {
+  margin-top: 20px !important;
+}
+
+.wizard-error {
+  grid-column: 1 / -1;
+}
+
+.wizard-progress .progress-row {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  width: 100%;
+}
+
+.chunk-editor-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  gap: 12px 16px;
+}
+
+.field-label {
+  display: block;
+  margin-bottom: 6px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.clickable-tag {
+  margin-inline: 6px;
+  cursor: pointer;
+}
+
+/* ---------- 分块预览 ---------- */
+.preview-stats {
+  display: flex;
+  gap: 28px;
+  padding: 12px 16px;
+  border-radius: 14px;
+  background: #f7f8fc;
+}
+
+.preview-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  transition: opacity 0.15s ease;
+}
+
+.preview-list.is-loading {
+  opacity: 0.5;
+}
+
+.preview-chunk {
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: #fff;
+}
+
+.preview-chunk-text {
+  margin: 6px 0 0 !important;
+  white-space: pre-wrap;
+}
+
+/* ---------- 分块管理 ---------- */
+.chunk-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  align-items: center;
+}
+
+.chunk-doc-select {
+  min-width: 260px;
+}
+
+.chunk-search {
+  flex: 1 1 220px;
+  max-width: 360px;
+}
+
+.chunk-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.chunk-card {
+  border-radius: 14px;
+}
+
+.chunk-card-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.chunk-content {
+  margin: 8px 0 !important;
+  white-space: pre-wrap;
+}
+
+/* ---------- 检索测试成绩 ---------- */
+.score-row {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+  margin: 10px 0 4px;
+}
+
+.score-badge {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: var(--brand-soft);
+}
+
+.score-badge.is-empty {
+  background: #f3f4f8;
+  color: #9aa1b2;
+}
+
+.score-label {
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.score-value {
+  font-size: 16px;
+  font-weight: 650;
+  letter-spacing: -0.01em;
+}
+
+.grow-button {
+  flex: 1;
+}
+
+.tester-note {
+  margin: 12px 0 0 !important;
+}
+
+@media (max-width: 900px) {
+  .wizard-body {
+    grid-template-columns: 1fr;
+  }
+
+  .score-row {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.progress-list {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  margin: 16px 0;
+}

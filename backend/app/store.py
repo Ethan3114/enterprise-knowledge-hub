@@ -37,6 +37,14 @@ def provider_out(row) -> dict:
     }
 
 
+def _json_list(raw: object) -> list:
+    try:
+        value = json.loads(raw) if isinstance(raw, str) and raw else []
+    except json.JSONDecodeError:
+        return []
+    return value if isinstance(value, list) else []
+
+
 def model_out(row) -> dict:
     return {
         "id": row["id"],
@@ -45,6 +53,11 @@ def model_out(row) -> dict:
         "modelId": row["model_id"],
         "capability": row["capability"],
         "supportsVision": _bool(row["supports_vision"]),
+        "contextWindow": row["context_window"],
+        "tags": _json_list(row["tags"]),
+        "dims": row["dims"],
+        "supportsTools": _bool(row["supports_tools"]),
+        "isDefault": _bool(row["is_default"]),
         "createdAt": row["created_at"],
     }
 
@@ -60,7 +73,21 @@ def document_out(row) -> dict:
         "error": row["error"],
         "chunkCount": row["chunk_count"],
         "metadata": _metadata_out(row),
+        # chunkConfig 是这个文件自己的切块设置；为 None 表示沿用知识库默认
+        "chunkConfig": _chunk_config_value(row["chunk_config"]),
+        "stage": row["stage"],
+        "progress": row["progress"],
     }
+
+
+def _chunk_config_value(raw: str) -> dict | None:
+    if not raw:
+        return None
+    try:
+        value = json.loads(raw)
+    except json.JSONDecodeError:
+        return None
+    return value if isinstance(value, dict) and value else None
 
 
 def _metadata_out(row) -> dict | None:
@@ -89,6 +116,8 @@ def settings_out(row) -> dict:
         "chunkOverlap": row["chunk_overlap"],
         "chunkMethod": row["chunk_method"] if "chunk_method" in row.keys() else "recursive",
         "childChunkSize": row["child_chunk_size"] if "child_chunk_size" in row.keys() else 200,
+        "rowsPerChunk": row["rows_per_chunk"],
+        "headerAsContext": _bool(row["header_as_context"]),
         "retrievalMode": row["retrieval_mode"],
         "retrievalCount": row["retrieval_count"],
         "scoreThreshold": row["score_threshold"],
@@ -107,6 +136,8 @@ def knowledge_base_out(row, documents: list[dict]) -> dict:
         "createdAt": row["created_at"],
         "updatedAt": row["updated_at"],
         "embeddingLocked": _bool(row["embedding_locked"]),
+        "type": row["type"],
+        "color": row["color"],
         "documents": documents,
         "settings": settings_out(row),
     }
@@ -251,18 +282,64 @@ def get_model_bundle(model_config_id: str) -> tuple[dict, dict] | None:
     return provider, model
 
 
-def insert_model(provider_id: str, display_name: str, model_id: str, capability: str, supports_vision: bool) -> dict:
+def insert_model(
+    provider_id: str,
+    display_name: str,
+    model_id: str,
+    capability: str,
+    supports_vision: bool,
+    *,
+    context_window: int | None = None,
+    tags: list[str] | None = None,
+    dims: int | None = None,
+    supports_tools: bool = False,
+) -> dict:
     timestamp = now()
     record_id = new_id()
     with transaction() as connection:
         connection.execute(
             """
-            INSERT INTO models(id, provider_id, display_name, model_id, capability, supports_vision, created_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?)
+            INSERT INTO models(
+              id, provider_id, display_name, model_id, capability, supports_vision,
+              context_window, tags, dims, supports_tools, created_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
-            (record_id, provider_id, display_name, model_id, capability, int(supports_vision), timestamp),
+            (
+                record_id, provider_id, display_name, model_id, capability, int(supports_vision),
+                context_window, json.dumps(tags or [], ensure_ascii=False), dims, int(supports_tools), timestamp,
+            ),
         )
         row = connection.execute("SELECT * FROM models WHERE id = ?", (record_id,)).fetchone()
+    return model_out(row)
+
+
+def update_model_meta(
+    model_config_id: str,
+    display_name: str,
+    *,
+    context_window: int | None,
+    tags: list[str],
+    dims: int | None,
+    supports_tools: bool,
+) -> dict:
+    with transaction() as connection:
+        connection.execute(
+            """
+            UPDATE models SET display_name = ?, context_window = ?, tags = ?, dims = ?, supports_tools = ?
+            WHERE id = ?
+            """,
+            (display_name, context_window, json.dumps(tags, ensure_ascii=False), dims, int(supports_tools), model_config_id),
+        )
+        row = connection.execute("SELECT * FROM models WHERE id = ?", (model_config_id,)).fetchone()
+    return model_out(row)
+
+
+def set_default_llm(model_config_id: str) -> dict:
+    """默认对话模型只有一个：先把其他对话模型的默认标记清掉，再标记这一个。"""
+    with transaction() as connection:
+        connection.execute("UPDATE models SET is_default = 0 WHERE capability = 'llm'")
+        connection.execute("UPDATE models SET is_default = 1 WHERE id = ?", (model_config_id,))
+        row = connection.execute("SELECT * FROM models WHERE id = ?", (model_config_id,)).fetchone()
     return model_out(row)
 
 
@@ -318,7 +395,7 @@ def get_knowledge_base_row(knowledge_base_id: str):
         return connection.execute("SELECT * FROM knowledge_bases WHERE id = ?", (knowledge_base_id,)).fetchone()
 
 
-def insert_knowledge_base(name: str, description: str) -> dict:
+def insert_knowledge_base(name: str, description: str, kb_type: str = "general", color: str = "#6757e8") -> dict:
     timestamp = now()
     knowledge_base_id = new_id()
     with transaction() as connection:
@@ -329,17 +406,24 @@ def insert_knowledge_base(name: str, description: str) -> dict:
               ocr_enabled, table_recognition, image_text_recognition,
               chunk_size, chunk_overlap, chunk_method, child_chunk_size, retrieval_mode, retrieval_count, score_threshold,
               max_context_tokens, query_optimization, rerank_enabled, embedding_locked,
-              created_at, updated_at
-            ) VALUES (?, ?, ?, 'draft', NULL, NULL, 1, 1, 1, 600, 80, 'recursive', 200, 'hybrid', 20, 0.3, 6000, 1, 1, 0, ?, ?)
+              type, color, created_at, updated_at
+            ) VALUES (?, ?, ?, 'draft', NULL, NULL, 1, 1, 1, 600, 80, 'recursive', 200, 'hybrid', 20, 0.3, 6000, 1, 1, 0, ?, ?, ?, ?)
             """,
-            (knowledge_base_id, name, description, timestamp, timestamp),
+            (knowledge_base_id, name, description, kb_type, color, timestamp, timestamp),
         )
     created = get_knowledge_base(knowledge_base_id)
     assert created is not None
     return created
 
 
-def update_knowledge_base(knowledge_base_id: str, name: str, description: str, settings: dict) -> None:
+def update_knowledge_base(
+    knowledge_base_id: str,
+    name: str,
+    description: str,
+    settings: dict,
+    kb_type: str | None = None,
+    color: str | None = None,
+) -> None:
     with transaction() as connection:
         connection.execute(
             """
@@ -348,6 +432,8 @@ def update_knowledge_base(knowledge_base_id: str, name: str, description: str, s
               ocr_enabled = ?, table_recognition = ?, image_text_recognition = ?,
               chunk_size = ?, chunk_overlap = ?, chunk_method = ?, child_chunk_size = ?, retrieval_mode = ?, retrieval_count = ?,
               score_threshold = ?, max_context_tokens = ?, query_optimization = ?, rerank_enabled = ?,
+              rows_per_chunk = ?, header_as_context = ?,
+              type = COALESCE(?, type), color = COALESCE(?, color),
               updated_at = ?
             WHERE id = ?
             """,
@@ -369,6 +455,10 @@ def update_knowledge_base(knowledge_base_id: str, name: str, description: str, s
                 settings["max_context_tokens"],
                 int(settings["query_optimization"]),
                 int(settings["rerank_enabled"]),
+                settings["rows_per_chunk"],
+                int(settings["header_as_context"]),
+                kb_type,
+                color,
                 now(),
                 knowledge_base_id,
             ),
@@ -446,7 +536,8 @@ def list_building_documents(knowledge_base_id: str) -> list[dict]:
     return [dict(row) for row in rows]
 
 
-def mark_for_build(knowledge_base_id: str, rebuild: bool) -> list[str]:
+def mark_for_build(knowledge_base_id: str, rebuild: bool, only_ids: list[str] | None = None) -> list[str]:
+    """把要处理的文件标成「构建中」。only_ids 不为空时只处理这几个文件（导入向导、单文件重新切块用）。"""
     statuses = ("uploaded", "failed", "ready") if rebuild else ("uploaded", "failed")
     placeholders = ",".join("?" * len(statuses))
     with transaction() as connection:
@@ -458,12 +549,12 @@ def mark_for_build(knowledge_base_id: str, rebuild: bool) -> list[str]:
             """,
             (knowledge_base_id, *statuses),
         ).fetchall()
-        document_ids = [row["id"] for row in rows]
+        document_ids = [row["id"] for row in rows if only_ids is None or row["id"] in only_ids]
         if not document_ids:
             return []
         id_placeholders = ",".join("?" * len(document_ids))
         connection.execute(
-            f"UPDATE documents SET status = 'building', error = NULL, updated_at = ? WHERE id IN ({id_placeholders})",
+            f"UPDATE documents SET status = 'building', error = NULL, stage = 'queued', progress = 0, updated_at = ? WHERE id IN ({id_placeholders})",
             (now(), *document_ids),
         )
         connection.execute(
@@ -491,7 +582,7 @@ def get_llm_bundle():
             SELECT models.id
             FROM models JOIN providers ON providers.id = models.provider_id
             WHERE models.capability = 'llm' AND providers.api_key != ''
-            ORDER BY models.created_at
+            ORDER BY models.is_default DESC, models.created_at
             LIMIT 1
             """
         ).fetchone()
@@ -520,8 +611,8 @@ def replace_document_chunks(
                 """
                 INSERT INTO chunks(
                   id, knowledge_base_id, document_id, position, location, content, context_text,
-                  token_count, embedding, embedding_dim, tags
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                  token_count, embedding, embedding_dim, tags, title_path
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     chunk_id,
@@ -535,6 +626,7 @@ def replace_document_chunks(
                     chunk["embedding"],
                     chunk["embedding_dim"],
                     labels_json,
+                    chunk.get("title_path", ""),
                 ),
             )
             indexed = chunk["content"]
@@ -546,7 +638,7 @@ def replace_document_chunks(
                 (chunk_id, " ".join(search_tokens(indexed))),
             )
         connection.execute(
-            "UPDATE documents SET status = 'ready', error = NULL, chunk_count = ?, metadata = ?, updated_at = ? WHERE id = ?",
+            "UPDATE documents SET status = 'ready', error = NULL, stage = 'done', progress = 100, chunk_count = ?, metadata = ?, updated_at = ? WHERE id = ?",
             (len(chunks), labels_json, now(), document_id),
         )
         recompute_status(connection, knowledge_base_id)
@@ -584,6 +676,9 @@ def list_chunks(knowledge_base_id: str, limit: int = 300) -> dict:
                 "content": row["content"],
                 "context": row["context_text"] if "context_text" in row.keys() else "",
                 "tokenCount": row["token_count"],
+                "titlePath": row["title_path"],
+                "hitCount": row["hit_count"],
+                "edited": _bool(row["edited"]),
                 "tags": _metadata_value(row["tags"] if "tags" in row.keys() else "")
                 or _metadata_value(row["document_metadata"] if "document_metadata" in row.keys() else ""),
             }
@@ -601,7 +696,7 @@ def chunk_rows_for(knowledge_base_ids: list[str]) -> list[dict]:
             f"""
             SELECT chunks.id, chunks.knowledge_base_id, chunks.document_id, chunks.location, chunks.content,
                    chunks.context_text, chunks.token_count, chunks.embedding, chunks.embedding_dim,
-                   chunks.tags AS chunk_tags,
+                   chunks.tags AS chunk_tags, chunks.title_path,
                    documents.metadata AS document_metadata,
                    documents.name AS document_name, knowledge_bases.name AS knowledge_base_name
             FROM chunks
@@ -979,7 +1074,44 @@ def _migrate(connection) -> None:
         connection.execute("ALTER TABLE messages ADD COLUMN feedback_reason TEXT NOT NULL DEFAULT ''")
     if "steps" not in message_columns:
         connection.execute("ALTER TABLE messages ADD COLUMN steps TEXT NOT NULL DEFAULT '[]'")
+    _migrate_knowledge_upgrade(connection)
     _remove_openrouter(connection)
+
+
+def _add_columns(connection, table: str, columns: dict[str, str]) -> None:
+    existing = {row["name"] for row in connection.execute(f"PRAGMA table_info({table})")}
+    for name, ddl in columns.items():
+        if name not in existing:
+            connection.execute(f"ALTER TABLE {table} ADD COLUMN {name} {ddl}")
+
+
+def _migrate_knowledge_upgrade(connection) -> None:
+    """知识库升级（M2）新增的字段：逐文件切块设置与进度、分块管理、知识库类型、模型元数据。"""
+    _add_columns(connection, "knowledge_bases", {
+        "rows_per_chunk": "INTEGER NOT NULL DEFAULT 1",
+        "header_as_context": "INTEGER NOT NULL DEFAULT 1",
+        "type": "TEXT NOT NULL DEFAULT 'general'",
+        "color": "TEXT NOT NULL DEFAULT '#6757e8'",
+    })
+    _add_columns(connection, "documents", {
+        "chunk_config": "TEXT NOT NULL DEFAULT ''",
+        "stage": "TEXT NOT NULL DEFAULT ''",
+        "progress": "INTEGER NOT NULL DEFAULT 0",
+    })
+    _add_columns(connection, "chunks", {
+        "title_path": "TEXT NOT NULL DEFAULT ''",
+        "hit_count": "INTEGER NOT NULL DEFAULT 0",
+        "edited": "INTEGER NOT NULL DEFAULT 0",
+    })
+    _add_columns(connection, "models", {
+        "context_window": "INTEGER",
+        "tags": "TEXT NOT NULL DEFAULT '[]'",
+        "dims": "INTEGER",
+        "supports_tools": "INTEGER NOT NULL DEFAULT 0",
+        "is_default": "INTEGER NOT NULL DEFAULT 0",
+    })
+    # 老数据里已经构建好的文件，进度直接算 100%。
+    connection.execute("UPDATE documents SET stage = 'done', progress = 100 WHERE status = 'ready' AND stage = ''")
 
 
 def _remove_openrouter(connection) -> None:

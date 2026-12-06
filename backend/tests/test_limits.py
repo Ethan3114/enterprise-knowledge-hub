@@ -11,8 +11,8 @@ def test_rejects_legacy_office_formats():
 
 
 def test_rejects_oversized_pdf():
-    with pytest.raises(LimitError, match="50 MB"):
-        check_upload("手册.pdf", 50 * 1024 * 1024 + 1)
+    with pytest.raises(LimitError, match="100 MB"):
+        check_upload("手册.pdf", 100 * 1024 * 1024 + 1)
 
 
 def test_accepts_markdown_within_limit():

@@ -222,3 +222,14 @@ def _insert(connection, *, app_id: str, name: str, description: str, app_type: s
             timestamp, timestamp,
         ),
     )
+
+
+def apps_using_knowledge_bases() -> dict[str, list[dict]]:
+    """每个知识库被哪些应用绑定着：{知识库编号: [{id, name}]}，知识库列表和删除前的提醒会用到。"""
+    usage: dict[str, list[dict]] = {}
+    with transaction() as connection:
+        rows = connection.execute("SELECT id, name, draft_config FROM apps ORDER BY created_at").fetchall()
+    for row in rows:
+        for knowledge_base_id in json.loads(row["draft_config"]).get("knowledgeBaseIds", []):
+            usage.setdefault(knowledge_base_id, []).append({"id": row["id"], "name": row["name"]})
+    return usage

@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+import re
 import sqlite3
 from typing import Annotated, Literal
 from urllib.parse import urlparse
@@ -41,19 +42,26 @@ from .store import (
     set_vision,
     summarize_logs,
     update_knowledge_base,
+    update_model_meta,
+    set_default_llm,
     get_conversation,
     get_message_row,
     set_message_feedback,
 )
 from . import clients
+from .chunking import CHUNK_METHODS
+from .kb_meta import KB_TYPES, enrich
 
 router = APIRouter(prefix="/api")
 _TASKS: set[asyncio.Task] = set()
-PROVIDER_KINDS = {"aihubmix", "tongyi", "deepseek"}
+PROVIDER_KINDS = {"aihubmix", "tongyi", "deepseek", "custom", "local"}
 CAPABILITIES = {
     "aihubmix": {"llm", "embedding", "rerank"},
     "tongyi": {"llm", "embedding", "rerank"},
     "deepseek": {"llm"},
+    # 自定义地址和本机部署（Ollama、vLLM 等）：只要是 OpenAI 兼容接口，三类模型都允许。
+    "custom": {"llm", "embedding", "rerank"},
+    "local": {"llm", "embedding", "rerank"},
 }
 
 
@@ -73,7 +81,7 @@ class ProviderIn(BaseModel):
     kind: str
     name: str
     base_url: str = Field(alias="baseUrl")
-    api_key: str = Field(alias="apiKey")
+    api_key: str = Field(default="", alias="apiKey")
 
 
 class ModelIn(BaseModel):
@@ -83,6 +91,22 @@ class ModelIn(BaseModel):
     model_id: str = Field(alias="modelId")
     capability: str
     supports_vision: bool = Field(default=False, alias="supportsVision")
+    # 模型元数据（都可以不填）：上下文长度、能力标签、向量维度、是否支持工具调用
+    context_window: int | None = Field(default=None, alias="contextWindow")
+    tags: list[str] = Field(default_factory=list)
+    dims: int | None = None
+    supports_tools: bool = Field(default=False, alias="supportsTools")
+
+
+class ModelPatch(BaseModel):
+    """只改模型的元数据，不改它连哪个服务商、叫什么模型 ID。"""
+
+    model_config = ConfigDict(populate_by_name=True)
+    display_name: str | None = Field(default=None, alias="displayName")
+    context_window: int | None = Field(default=None, alias="contextWindow")
+    tags: list[str] | None = None
+    dims: int | None = None
+    supports_tools: bool | None = Field(default=None, alias="supportsTools")
 
 
 class VisionIn(BaseModel):
@@ -101,6 +125,8 @@ class SettingsIn(BaseModel):
     chunk_overlap: int = Field(alias="chunkOverlap")
     chunk_method: str = Field(default="recursive", alias="chunkMethod")
     child_chunk_size: int = Field(default=200, alias="childChunkSize")
+    rows_per_chunk: int = Field(default=1, alias="rowsPerChunk")
+    header_as_context: bool = Field(default=True, alias="headerAsContext")
     retrieval_mode: str = Field(alias="retrievalMode")
     retrieval_count: int = Field(alias="retrievalCount")
     score_threshold: float = Field(alias="scoreThreshold")
@@ -112,11 +138,14 @@ class SettingsIn(BaseModel):
 class KnowledgeIn(BaseModel):
     name: str
     description: str = ""
+    type: str = "general"
 
 
 class KnowledgeUpdate(BaseModel):
     name: str
     description: str = ""
+    type: str | None = None
+    color: str | None = None
     settings: SettingsIn
 
 
@@ -125,7 +154,14 @@ class BuildIn(BaseModel):
 
 
 class RetrieveIn(BaseModel):
+    """检索测试：query 之外的参数都是「这一次临时用」的，不会改动知识库自己的设置。"""
+
+    model_config = ConfigDict(populate_by_name=True)
     query: str
+    retrieval_mode: Literal["hybrid", "semantic", "keyword"] | None = Field(default=None, alias="retrievalMode")
+    retrieval_count: int | None = Field(default=None, alias="retrievalCount")
+    score_threshold: float | None = Field(default=None, alias="scoreThreshold")
+    rerank_enabled: bool | None = Field(default=None, alias="rerankEnabled")
 
 
 class MessageIn(BaseModel):
@@ -161,10 +197,12 @@ def _settings_dict(settings: SettingsIn, current) -> dict:
         raise AppError("重叠长度需要在 0 到 1000 之间")
     if settings.chunk_overlap >= settings.chunk_size:
         raise AppError("分块重叠长度必须小于分块大小")
-    if settings.chunk_method not in {"fixed", "parent_child", "semantic", "recursive"}:
+    if settings.chunk_method not in CHUNK_METHODS:
         raise AppError("请选择切分方式")
     if settings.chunk_method == "parent_child" and not 50 <= settings.child_chunk_size < settings.chunk_size:
         raise AppError("子块大小要小于分块大小，并且至少 50")
+    if not 1 <= settings.rows_per_chunk <= 50:
+        raise AppError("每块行数需要在 1 到 50 之间")
     if settings.retrieval_mode not in {"hybrid", "semantic", "keyword"}:
         raise AppError("请选择检索方式")
     if not 1 <= settings.retrieval_count <= 100:
@@ -195,6 +233,8 @@ def _settings_dict(settings: SettingsIn, current) -> dict:
         "chunk_overlap": settings.chunk_overlap,
         "chunk_method": settings.chunk_method,
         "child_chunk_size": settings.child_chunk_size,
+        "rows_per_chunk": settings.rows_per_chunk,
+        "header_as_context": settings.header_as_context,
         "retrieval_mode": settings.retrieval_mode,
         "retrieval_count": settings.retrieval_count,
         "score_threshold": settings.score_threshold,
@@ -233,6 +273,9 @@ def create_provider(payload: ProviderIn, _role: str = Depends(require_role("admi
     api_key = payload.api_key.strip()
     if not name:
         raise AppError("请填写显示名称")
+    if not api_key and payload.kind == "local":
+        # 本机部署的服务通常不需要密钥，随便放一个占位，后面的检查就不会拦住它。
+        api_key = "not-needed"
     if not api_key:
         raise AppError("请填写 API 密钥")
     try:
@@ -294,10 +337,51 @@ def create_model(payload: ModelIn, _role: str = Depends(require_role("admin"))) 
     if not display_name or not model_id:
         raise AppError("请填写模型名称和模型 ID")
     supports_vision = payload.supports_vision if payload.capability == "llm" else False
+    meta = _model_meta(payload.context_window, payload.tags, payload.dims, payload.supports_tools)
     try:
-        return insert_model(payload.provider_id, display_name, model_id, payload.capability, supports_vision)
+        return insert_model(payload.provider_id, display_name, model_id, payload.capability, supports_vision, **meta)
     except sqlite3.IntegrityError as error:
         raise _integrity(error) from error
+
+
+def _model_meta(context_window: int | None, tags: list[str], dims: int | None, supports_tools: bool) -> dict:
+    """检查并整理模型元数据：数字要合理，标签去空去重、最多 8 个。"""
+    if context_window is not None and not 512 <= context_window <= 10_000_000:
+        raise AppError("上下文长度需要在 512 到 10000000 之间")
+    if dims is not None and not 1 <= dims <= 20_000:
+        raise AppError("向量维度需要在 1 到 20000 之间")
+    cleaned = list(dict.fromkeys(tag.strip() for tag in tags if tag.strip()))
+    if len(cleaned) > 8 or any(len(tag) > 12 for tag in cleaned):
+        raise AppError("标签最多 8 个，每个不超过 12 个字")
+    return {"context_window": context_window, "tags": cleaned, "dims": dims, "supports_tools": supports_tools}
+
+
+@router.patch("/models/{model_config_id}")
+def patch_model(model_config_id: str, payload: ModelPatch, _role: str = Depends(require_role("admin"))) -> dict:
+    if get_model_bundle(model_config_id) is None:
+        raise AppError("模型不存在", 404)
+    current = next(item for item in list_models() if item["id"] == model_config_id)
+    meta = _model_meta(
+        payload.context_window if "context_window" in payload.model_fields_set else current["contextWindow"],
+        payload.tags if payload.tags is not None else current["tags"],
+        payload.dims if "dims" in payload.model_fields_set else current["dims"],
+        payload.supports_tools if payload.supports_tools is not None else current["supportsTools"],
+    )
+    name = (payload.display_name or current["displayName"]).strip()
+    if not name:
+        raise AppError("请填写模型名称")
+    return update_model_meta(model_config_id, name, **meta)
+
+
+@router.post("/models/{model_config_id}/default")
+def make_default_model(model_config_id: str, _role: str = Depends(require_role("admin"))) -> dict:
+    """把一个对话模型设为默认。构建时抽取元数据等「没指定模型」的场景会用它。"""
+    bundle = get_model_bundle(model_config_id)
+    if bundle is None:
+        raise AppError("模型不存在", 404)
+    if bundle[1]["capability"] != "llm":
+        raise AppError("只有对话模型可以设为默认")
+    return set_default_llm(model_config_id)
 
 
 @router.post("/models/{model_config_id}/test")
@@ -332,8 +416,19 @@ def update_vision(payload: VisionIn, _role: str = Depends(require_role("admin"))
 
 
 @router.get("/knowledge-bases")
-def read_knowledge_bases(_role: str = Depends(require_role("admin", "manager", "user"))) -> list[dict]:
-    return list_knowledge_bases()
+def read_knowledge_bases(
+    same_embedding_as: str | None = Query(default=None, alias="sameEmbeddingAs"),
+    _role: str = Depends(require_role("admin", "manager", "user")),
+) -> list[dict]:
+    """知识库列表。sameEmbeddingAs=某知识库编号 时，只返回和它用同一个 Embedding 的库（应用选多个库时要求向量一致）。"""
+    items = list_knowledge_bases()
+    if same_embedding_as:
+        base = next((item for item in items if item["id"] == same_embedding_as), None)
+        if base is None:
+            raise AppError("知识库不存在", 404)
+        model_id = base["settings"]["embeddingModelId"]
+        items = [item for item in items if item["settings"]["embeddingModelId"] == model_id]
+    return enrich(items)
 
 
 @router.post("/knowledge-bases")
@@ -343,10 +438,13 @@ def create_knowledge_base(payload: KnowledgeIn, _role: str = Depends(require_rol
         raise AppError("知识库名称需要在 1 到 40 个字符之间")
     if len(payload.description.strip()) > 200:
         raise AppError("说明不能超过 200 个字符")
+    if payload.type not in KB_TYPES:
+        raise AppError("请选择知识库类型")
     try:
-        return insert_knowledge_base(name, payload.description.strip())
+        created = insert_knowledge_base(name, payload.description.strip(), payload.type, KB_TYPES[payload.type][1])
     except sqlite3.IntegrityError as error:
         raise _integrity(error) from error
+    return enrich([created])[0]
 
 
 @router.get("/knowledge-bases/{knowledge_base_id}")
@@ -354,7 +452,7 @@ def read_knowledge_base(knowledge_base_id: str, _role: str = Depends(require_rol
     knowledge_base = get_knowledge_base(knowledge_base_id)
     if knowledge_base is None:
         raise AppError("知识库不存在", 404)
-    return knowledge_base
+    return enrich([knowledge_base])[0]
 
 
 @router.patch("/knowledge-bases/{knowledge_base_id}")
@@ -372,13 +470,19 @@ def patch_knowledge_base(
     description = payload.description.strip()
     if len(description) > 200:
         raise AppError("说明不能超过 200 个字符")
+    if payload.type is not None and payload.type not in KB_TYPES:
+        raise AppError("请选择知识库类型")
+    if payload.color is not None and not re.match(r"^#[0-9a-fA-F]{6}$", payload.color):
+        raise AppError("颜色格式不对")
     try:
-        update_knowledge_base(knowledge_base_id, name, description, _settings_dict(payload.settings, current))
+        update_knowledge_base(
+            knowledge_base_id, name, description, _settings_dict(payload.settings, current), payload.type, payload.color
+        )
     except sqlite3.IntegrityError as error:
         raise _integrity(error) from error
     updated = get_knowledge_base(knowledge_base_id)
     assert updated is not None
-    return updated
+    return enrich([updated])[0]
 
 
 @router.delete("/knowledge-bases/{knowledge_base_id}")
@@ -446,8 +550,12 @@ def retrieve(
     if not query:
         raise AppError("请输入测试问题")
     started = time.perf_counter()
+    base = get_knowledge_base_row(knowledge_base_id)
+    if base is None:
+        raise AppError("知识库不存在", 404)
+    overrides = _retrieve_overrides(payload)
     try:
-        hits, _search_query = retrieve_knowledge_bases([knowledge_base_id], query)
+        hits, _search_query = retrieve_knowledge_bases([knowledge_base_id], query, None, overrides)
     except Exception as error:
         duration_ms = int((time.perf_counter() - started) * 1000)
         message = error.message if isinstance(error, AppError) else "检索失败"
@@ -487,7 +595,40 @@ def retrieve(
             "role": role,
         }
     )
-    return {"items": [hit_out(hit) for hit in hits]}
+    return {
+        "items": [hit_out(hit) for hit in hits],
+        "durationMs": duration_ms,
+        # 这次实际用到的参数：没临时改的项就是知识库自己的设置，页面可以直接对照显示。
+        "params": {
+            "retrievalMode": overrides.get("retrieval_mode") or base["retrieval_mode"],
+            "retrievalCount": overrides.get("retrieval_count") or base["retrieval_count"],
+            "scoreThreshold": base["score_threshold"]
+            if overrides.get("score_threshold") is None
+            else overrides["score_threshold"],
+            "rerankEnabled": bool(base["rerank_enabled"])
+            if overrides.get("rerank_enabled") is None
+            else overrides["rerank_enabled"],
+            "temporary": bool(overrides),
+        },
+    }
+
+
+def _retrieve_overrides(payload: RetrieveIn) -> dict:
+    """把检索测试里临时改的参数检查一遍，整理成检索函数认识的键。"""
+    overrides: dict = {}
+    if payload.retrieval_mode is not None:
+        overrides["retrieval_mode"] = payload.retrieval_mode
+    if payload.retrieval_count is not None:
+        if not 1 <= payload.retrieval_count <= 100:
+            raise AppError("候选片段数量需要在 1 到 100 之间")
+        overrides["retrieval_count"] = payload.retrieval_count
+    if payload.score_threshold is not None:
+        if not 0 <= payload.score_threshold <= 1:
+            raise AppError("最低相关度需要在 0 到 1 之间")
+        overrides["score_threshold"] = payload.score_threshold
+    if payload.rerank_enabled is not None:
+        overrides["rerank_enabled"] = payload.rerank_enabled
+    return overrides
 
 
 @router.get("/conversations")
