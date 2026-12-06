@@ -738,6 +738,17 @@
   font-weight: 600;
 }
 
+.confirm-card-desc {
+  display: -webkit-box;
+  margin-top: 4px;
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 12px;
+  line-clamp: 2;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+}
+
 .confirm-card-args {
   margin: 8px 0 12px;
 }

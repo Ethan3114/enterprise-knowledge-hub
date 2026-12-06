@@ -214,7 +214,8 @@ export default function AppChat({
                 ) : null}
                 {message.pending && message.status === 'waiting' ? (
                   <div className="confirm-card" role="group" aria-label="需要你确认">
-                    <div className="confirm-card-title">需要你确认：{message.pending.description || message.pending.toolName}</div>
+                    <div className="confirm-card-title">需要你确认：{message.pending.toolName}</div>
+                    {message.pending.description ? <div className="confirm-card-desc">{message.pending.description}</div> : null}
                     <dl className="confirm-card-args">
                       {Object.entries(message.pending.args).map(([key, value]) => (
                         <div key={key}>
