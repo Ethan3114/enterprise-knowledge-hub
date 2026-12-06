@@ -13,6 +13,7 @@ from . import clients
 from .errors import AppError, redact
 from .db import transaction
 from .metadata import label_line
+from .process_steps import StepLog
 from .retrieval import Hit, keyword_ranking, search
 from .store import (
     chunk_rows_for,
@@ -85,6 +86,8 @@ def grounded_context(hits: list[Hit]) -> str:
 
 def hit_out(hit: Hit) -> dict:
     return {
+        "chunkId": hit.chunk_id,
+        "documentId": hit.document_id,
         "documentName": hit.document_name,
         "knowledgeBaseName": hit.knowledge_base_name,
         "location": hit.location,
@@ -95,7 +98,14 @@ def hit_out(hit: Hit) -> dict:
     }
 
 
-def retrieve_knowledge_bases(knowledge_base_ids: list[str], query: str, rewrite=None) -> tuple[list[Hit], str]:
+def retrieve_knowledge_bases(
+    knowledge_base_ids: list[str], query: str, rewrite=None, overrides: dict | None = None
+) -> tuple[list[Hit], str]:
+    """检索一个或多个知识库。
+
+    overrides 是应用自己的检索参数（mode/retrieval_count/score_threshold/max_context_tokens/
+    query_optimization/rerank_enabled），给了就盖过知识库自己的设置；不给就完全沿用知识库设置。
+    """
     bases = []
     for knowledge_base_id in knowledge_base_ids:
         row = get_knowledge_base_row(knowledge_base_id)
@@ -113,7 +123,7 @@ def retrieve_knowledge_bases(knowledge_base_ids: list[str], query: str, rewrite=
     dimensions = {row["embedding_dim"] for row in rows}
     if len(dimensions) != 1:
         raise AppError("所选知识库的向量维度不一致，请分开提问")
-    settings = _merge_settings(active)
+    settings = _merge_settings(active, overrides)
     search_query = query
     if settings["query_optimization"] and rewrite is not None:
         try:
@@ -170,6 +180,7 @@ def iter_chat(conversation_id: str, question: str, knowledge_base_ids: list[str]
     assistant_id = insert_message(conversation_id, "assistant", "", "building")
     names = _knowledge_base_names(knowledge_base_ids)
     produced: list[str] = []
+    steps = StepLog()
     try:
         yield {"type": "route", "mode": "manual", "knowledgeBaseIds": knowledge_base_ids}
         def rewrite(text: str) -> str:
@@ -184,11 +195,13 @@ def iter_chat(conversation_id: str, question: str, knowledge_base_ids: list[str]
             )
             return clients.message_text(rewritten.content)
 
+        yield steps.start("retrieval", "知识库搜索")
         hits, _search_query = retrieve_knowledge_bases(
             knowledge_base_ids,
             question.strip(),
             rewrite if previous_user else None,
         )
+        yield steps.finish("retrieval", f"命中 {len(hits)} 条资料")
         citations = [hit_out(hit) for hit in hits]
         yield {"type": "citations", "items": citations}
         usage: dict = {}
@@ -222,6 +235,7 @@ def iter_chat(conversation_id: str, question: str, knowledge_base_ids: list[str]
             completion_tokens=completion_tokens,
             duration_ms=duration_ms,
             status="success",
+            steps=steps.steps,
         )
         _log(role, "chat", question.strip(), knowledge_base_ids, names, model["display_name"], prompt_tokens, completion_tokens, duration_ms, "success", None, conversation_id)
         yield {
@@ -233,6 +247,7 @@ def iter_chat(conversation_id: str, question: str, knowledge_base_ids: list[str]
             "durationMs": duration_ms,
         }
     except GeneratorExit:
+        steps.fail_open_steps("已中断")
         duration_ms = int((time.perf_counter() - started) * 1000)
         finish_message(
             assistant_id,
@@ -242,11 +257,13 @@ def iter_chat(conversation_id: str, question: str, knowledge_base_ids: list[str]
             completion_tokens=0,
             duration_ms=duration_ms,
             status="cancelled",
+            steps=steps.steps,
         )
         _log(role, "chat", question.strip(), knowledge_base_ids, names, model["display_name"], 0, 0, duration_ms, "cancelled", None, conversation_id)
         raise
     except Exception as error:
         message = error.message if isinstance(error, AppError) else redact(str(error))
+        steps.fail_open_steps(message)
         duration_ms = int((time.perf_counter() - started) * 1000)
         finish_message(
             assistant_id,
@@ -256,29 +273,41 @@ def iter_chat(conversation_id: str, question: str, knowledge_base_ids: list[str]
             completion_tokens=0,
             duration_ms=duration_ms,
             status="failed",
+            steps=steps.steps,
         )
         _log(role, "chat", question.strip(), knowledge_base_ids, names, model["display_name"], 0, 0, duration_ms, "failed", message, conversation_id)
         yield {"type": "error", "message": message}
 
 
-def _merge_settings(active: list) -> dict:
+def _merge_settings(active: list, overrides: dict | None = None) -> dict:
+    overrides = overrides or {}
     modes = {row["retrieval_mode"] for row in active}
-    rerank_ids = {row["rerank_model_id"] for row in active if row["rerank_enabled"]}
+    rerank_enabled = overrides.get("rerank_enabled")
+    if rerank_enabled is None:
+        rerank_enabled = any(row["rerank_enabled"] for row in active)
+        # 沿用知识库设置时，只有开了重排的库才需要它的重排模型。
+        rerank_ids = {row["rerank_model_id"] for row in active if row["rerank_enabled"]}
+    else:
+        # 应用单独指定了是否重排：只要知识库里配了重排模型就能用。
+        rerank_ids = {row["rerank_model_id"] for row in active}
     rerank_ids.discard(None)
-    if len(rerank_ids) > 1:
+    if rerank_enabled and len(rerank_ids) > 1:
         raise AppError("所选知识库的重排模型不一致")
-    rerank_enabled = any(row["rerank_enabled"] for row in active)
     if rerank_enabled and not rerank_ids:
         raise AppError("请先为知识库选择 Rerank 模型")
-    return {
+    merged = {
         "retrieval_mode": next(iter(modes)) if len(modes) == 1 else "hybrid",
         "retrieval_count": max(int(row["retrieval_count"]) for row in active),
         "score_threshold": min(float(row["score_threshold"]) for row in active),
         "max_context_tokens": min(int(row["max_context_tokens"]) for row in active),
         "query_optimization": any(row["query_optimization"] for row in active),
-        "rerank_enabled": rerank_enabled,
-        "rerank_model_id": next(iter(rerank_ids)) if rerank_ids else None,
+        "rerank_enabled": bool(rerank_enabled),
+        "rerank_model_id": next(iter(rerank_ids)) if rerank_enabled and rerank_ids else None,
     }
+    for key in ("retrieval_mode", "retrieval_count", "score_threshold", "max_context_tokens", "query_optimization"):
+        if overrides.get(key) is not None:
+            merged[key] = overrides[key]
+    return merged
 
 
 def _bundle(model_config_id: str | None, capability: str, label: str):

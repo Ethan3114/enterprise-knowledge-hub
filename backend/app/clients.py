@@ -20,12 +20,15 @@ def _headers(_kind: str) -> dict[str, str] | None:
     return None
 
 
-def chat_model(provider: Row, model: Row, *, temperature: float) -> ChatOpenAI:
+def chat_model(provider: Row, model: Row, *, temperature: float, max_tokens: int | None = None) -> ChatOpenAI:
+    # max_tokens 为 None 时不限制回复长度（用模型默认值）。
     return ChatOpenAI(
         model=model["model_id"],
         api_key=provider["api_key"],
         base_url=provider["base_url"],
         temperature=temperature,
+        # 用 max_tokens 这个各家兼容接口都认的参数名，而不是较新的 max_completion_tokens。
+        extra_body={"max_tokens": max_tokens} if max_tokens else None,
         timeout=90,
         max_retries=1,
         default_headers=_headers(provider["kind"]),
@@ -94,8 +97,16 @@ def recognize_image(provider: Row, model: Row, image: bytes, mime: str) -> str:
     return message_text(result.content).strip()
 
 
-def stream_answer(provider: Row, model: Row, messages: list, usage_box: dict) -> Iterator[str]:
-    llm = chat_model(provider, model, temperature=0.2)
+def stream_answer(
+    provider: Row,
+    model: Row,
+    messages: list,
+    usage_box: dict,
+    *,
+    temperature: float = 0.2,
+    max_tokens: int | None = None,
+) -> Iterator[str]:
+    llm = chat_model(provider, model, temperature=temperature, max_tokens=max_tokens)
     for chunk in llm.stream(messages):
         usage = getattr(chunk, "usage_metadata", None)
         if usage:

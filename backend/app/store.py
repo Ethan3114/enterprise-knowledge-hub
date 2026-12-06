@@ -599,7 +599,7 @@ def chunk_rows_for(knowledge_base_ids: list[str]) -> list[dict]:
     with transaction() as connection:
         rows = connection.execute(
             f"""
-            SELECT chunks.id, chunks.knowledge_base_id, chunks.location, chunks.content,
+            SELECT chunks.id, chunks.knowledge_base_id, chunks.document_id, chunks.location, chunks.content,
                    chunks.context_text, chunks.token_count, chunks.embedding, chunks.embedding_dim,
                    chunks.tags AS chunk_tags,
                    documents.metadata AS document_metadata,
@@ -624,23 +624,32 @@ def normalize_vector(vector: list[float]) -> tuple[bytes, int]:
     return array.tobytes(), int(array.shape[0])
 
 
-def insert_conversation(title: str) -> dict:
+def insert_conversation(title: str, app_id: str | None = None) -> dict:
+    """新建对话。app_id 不为空表示这是某个应用下的对话。"""
     timestamp = now()
     conversation_id = new_id()
     with transaction() as connection:
         connection.execute(
             """
-            INSERT INTO conversations(id, title, knowledge_base_ids, model_config_id, route_mode, created_at, updated_at)
-            VALUES (?, ?, '[]', NULL, 'manual', ?, ?)
+            INSERT INTO conversations(id, title, knowledge_base_ids, model_config_id, route_mode, app_id, created_at, updated_at)
+            VALUES (?, ?, '[]', NULL, 'manual', ?, ?, ?)
             """,
-            (conversation_id, title, timestamp, timestamp),
+            (conversation_id, title, app_id, timestamp, timestamp),
         )
     return get_conversation(conversation_id)
 
 
-def list_conversations() -> list[dict]:
+def list_conversations(app_id: str | None = None) -> list[dict]:
+    """不传 app_id：只列「在线对话」页的普通对话；传了：只列这个应用下的对话。"""
     with transaction() as connection:
-        rows = connection.execute("SELECT * FROM conversations ORDER BY updated_at DESC").fetchall()
+        if app_id is None:
+            rows = connection.execute(
+                "SELECT * FROM conversations WHERE app_id IS NULL ORDER BY updated_at DESC"
+            ).fetchall()
+        else:
+            rows = connection.execute(
+                "SELECT * FROM conversations WHERE app_id = ? ORDER BY updated_at DESC", (app_id,)
+            ).fetchall()
     return [_conversation_out(row) for row in rows]
 
 
@@ -703,12 +712,14 @@ def finish_message(
     completion_tokens: int,
     duration_ms: int,
     status: str,
+    steps: list[dict] | None = None,
 ) -> None:
     with transaction() as connection:
         connection.execute(
             """
             UPDATE messages
-            SET content = ?, citations = ?, prompt_tokens = ?, completion_tokens = ?, duration_ms = ?, status = ?
+            SET content = ?, citations = ?, prompt_tokens = ?, completion_tokens = ?, duration_ms = ?, status = ?,
+                steps = ?
             WHERE id = ?
             """,
             (
@@ -718,9 +729,27 @@ def finish_message(
                 completion_tokens,
                 duration_ms,
                 status,
+                json.dumps(steps or [], ensure_ascii=False),
                 message_id,
             ),
         )
+
+
+def get_message_row(message_id: str):
+    with transaction() as connection:
+        return connection.execute("SELECT * FROM messages WHERE id = ?", (message_id,)).fetchone()
+
+
+def set_message_feedback(message_id: str, value: str, reason: str) -> dict:
+    """记录对一条回答的 👍/👎。value 为空字符串表示取消评价。"""
+    with transaction() as connection:
+        connection.execute(
+            "UPDATE messages SET feedback = ?, feedback_reason = ? WHERE id = ?",
+            (value, reason if value == "down" else "", message_id),
+        )
+    row = get_message_row(message_id)
+    assert row is not None
+    return _message_out(row)
 
 
 def insert_log(entry: dict) -> None:
@@ -860,6 +889,7 @@ def _conversation_out(row) -> dict:
         "knowledgeBaseIds": json.loads(row["knowledge_base_ids"]),
         "modelConfigId": row["model_config_id"],
         "routeMode": row["route_mode"],
+        "appId": row["app_id"] if "app_id" in row.keys() else None,
         "createdAt": row["created_at"],
         "updatedAt": row["updated_at"],
     }
@@ -875,6 +905,9 @@ def _message_out(row) -> dict:
         "completionTokens": row["completion_tokens"],
         "durationMs": row["duration_ms"],
         "status": row["status"],
+        "feedback": row["feedback"] if "feedback" in row.keys() else "",
+        "feedbackReason": row["feedback_reason"] if "feedback_reason" in row.keys() else "",
+        "steps": json.loads(row["steps"] or "[]") if "steps" in row.keys() else [],
         "createdAt": row["created_at"],
     }
 
@@ -934,6 +967,18 @@ def _migrate(connection) -> None:
         connection.execute("ALTER TABLE documents ADD COLUMN metadata TEXT NOT NULL DEFAULT ''")
     if "tags" not in chunk_columns:
         connection.execute("ALTER TABLE chunks ADD COLUMN tags TEXT NOT NULL DEFAULT ''")
+    # 应用功能（M1）新增的字段：对话绑定应用、消息的点赞点踩和过程步骤。
+    conversation_columns = {row["name"] for row in connection.execute("PRAGMA table_info(conversations)")}
+    if "app_id" not in conversation_columns:
+        connection.execute("ALTER TABLE conversations ADD COLUMN app_id TEXT")
+    connection.execute("CREATE INDEX IF NOT EXISTS idx_conversations_app ON conversations(app_id)")
+    message_columns = {row["name"] for row in connection.execute("PRAGMA table_info(messages)")}
+    if "feedback" not in message_columns:
+        connection.execute("ALTER TABLE messages ADD COLUMN feedback TEXT NOT NULL DEFAULT ''")
+    if "feedback_reason" not in message_columns:
+        connection.execute("ALTER TABLE messages ADD COLUMN feedback_reason TEXT NOT NULL DEFAULT ''")
+    if "steps" not in message_columns:
+        connection.execute("ALTER TABLE messages ADD COLUMN steps TEXT NOT NULL DEFAULT '[]'")
     _remove_openrouter(connection)
 
 

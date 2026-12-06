@@ -26,6 +26,8 @@ class Hit:
     semantic_score: float | None
     rerank_score: float | None
     document_metadata: dict | None = None
+    # 用于页面「在知识库中打开」：定位到引用的分块和所属文件。
+    document_id: str = ""
 
 
 def _document_metadata(row: dict) -> dict | None:
@@ -165,6 +167,7 @@ def search(
                 semantic_score=semantic_scores.get(chunk_id),
                 rerank_score=rerank_scores.get(chunk_id),
                 document_metadata=_document_metadata(row),
+                document_id=row.get("document_id") or "",
             )
         )
         used_tokens += token_count

@@ -7,8 +7,10 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
+from .app_store import seed_builtin_apps
 from .errors import AppError
 from .routes import router
+from .routes_apps import router as apps_router
 from .store import startup
 
 
@@ -20,6 +22,8 @@ class UTF8JSONResponse(JSONResponse):
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     startup()
+    # 内置应用（写文章、写周报）已经存在就不动，不存在就建好。
+    seed_builtin_apps()
     yield
 
 
@@ -37,6 +41,7 @@ def create_app() -> FastAPI:
         return UTF8JSONResponse({"detail": error.message}, status_code=error.status_code)
 
     app.include_router(router)
+    app.include_router(apps_router)
     return app
 
 

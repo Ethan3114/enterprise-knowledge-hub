@@ -6,6 +6,7 @@ import zhCN from 'antd/locale/zh_CN';
 import App from './App';
 import { AppStateProvider } from './state/AppState';
 import './styles.css';
+import './apps.css';
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

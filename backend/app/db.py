@@ -104,6 +104,7 @@ CREATE TABLE IF NOT EXISTS conversations (
   knowledge_base_ids TEXT NOT NULL,
   model_config_id TEXT,
   route_mode TEXT NOT NULL,
+  app_id TEXT,
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL
 );
@@ -118,6 +119,9 @@ CREATE TABLE IF NOT EXISTS messages (
   completion_tokens INTEGER NOT NULL DEFAULT 0,
   duration_ms INTEGER NOT NULL DEFAULT 0,
   status TEXT NOT NULL,
+  feedback TEXT NOT NULL DEFAULT '',
+  feedback_reason TEXT NOT NULL DEFAULT '',
+  steps TEXT NOT NULL DEFAULT '[]',
   created_at TEXT NOT NULL
 );
 
@@ -136,6 +140,24 @@ CREATE TABLE IF NOT EXISTS query_logs (
   error TEXT,
   role TEXT NOT NULL,
   created_at TEXT NOT NULL
+);
+
+-- 应用表：每个应用一行，全部配置放在 draft_config（JSON）里，格式见 app_schema.py。
+CREATE TABLE IF NOT EXISTS apps (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  description TEXT NOT NULL DEFAULT '',
+  type TEXT NOT NULL DEFAULT 'simple',
+  scene TEXT NOT NULL DEFAULT 'office',
+  icon TEXT NOT NULL DEFAULT 'robot',
+  color TEXT NOT NULL DEFAULT '#6757e8',
+  status TEXT NOT NULL DEFAULT 'draft',
+  builtin INTEGER NOT NULL DEFAULT 0,
+  template_key TEXT,
+  draft_config TEXT NOT NULL,
+  draft_saved_at TEXT,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
 );
 
 CREATE INDEX IF NOT EXISTS idx_documents_kb ON documents(knowledge_base_id);
