@@ -1,4 +1,5 @@
 """应用表的读写：新建、查询、改名、删除、草稿保存，以及内置应用的种子数据。
+版本在 app_versions.py，可见范围和权限在 access.py。
 
 应用的配置（草稿）整份存成 JSON，格式见 app_schema.py。
 这个文件只管数据库，不做权限判断，权限在 routes_apps.py 里。
@@ -6,9 +7,12 @@
 
 import json
 
+from .app_logs import app_stats
 from .app_schema import SCENES, default_draft, validate_draft
 from .app_templates import BUILTIN_KEYS, get_template, template_draft
+from .auth import User
 from .db import transaction
+from .access import visible_app_ids
 from .errors import AppError
 from .store import new_id, now
 
@@ -16,9 +20,32 @@ APP_TYPES = {"simple", "chatflow", "agent"}
 APP_STATUSES = {"draft", "published"}
 
 
-def app_out(row, *, with_draft: bool = False) -> dict:
+def _context(connection) -> dict:
+    """列表和详情都要用的「查表」资料，一次查好：负责人/部门名字、版本号、近 7 天统计。"""
+    versions = {
+        row["id"]: row
+        for row in connection.execute(
+            """
+            SELECT apps.id, live.version_no AS live_no, live.config AS live_config,
+                   (SELECT MAX(version_no) FROM app_versions WHERE app_id = apps.id) AS latest_no
+            FROM apps LEFT JOIN app_versions live ON live.id = apps.live_version_id
+            """
+        )
+    }
+    return {
+        "users": {row["id"]: row["name"] for row in connection.execute("SELECT id, name FROM users")},
+        "depts": {row["id"]: row["name"] for row in connection.execute("SELECT id, name FROM departments")},
+        "versions": versions,
+        "stats": app_stats(),
+    }
+
+
+def app_out(row, *, with_draft: bool = False, ctx: dict) -> dict:
     """数据库一行 → 页面用的字典。列表页不带完整配置，详情和编排页才带。"""
     draft = json.loads(row["draft_config"])
+    version = ctx["versions"].get(row["id"])
+    live_no = version["live_no"] if version and row["status"] == "published" else None
+    changed = bool(live_no and version["live_config"] and json.loads(version["live_config"]) != draft)
     payload = {
         "id": row["id"],
         "name": row["name"],
@@ -36,6 +63,14 @@ def app_out(row, *, with_draft: bool = False) -> dict:
         "createdAt": row["created_at"],
         "updatedAt": row["updated_at"],
         "draftSavedAt": row["draft_saved_at"],
+        "ownerId": row["owner_id"],
+        "ownerName": ctx["users"].get(row["owner_id"] or "", ""),
+        "deptId": row["dept_id"],
+        "deptName": ctx["depts"].get(row["dept_id"] or "", ""),
+        "liveVersion": live_no,
+        "latestVersion": version["latest_no"] if version else None,
+        "hasUnpublishedChanges": changed,
+        "stats": ctx["stats"].get(row["id"], {"runs7d": 0, "users7d": 0, "satisfaction": None}),
     }
     if with_draft:
         payload["draft"] = draft
@@ -52,6 +87,7 @@ def seed_builtin_apps() -> None:
             assert template is not None
             _insert(
                 connection,
+                owner=None,
                 app_id=key,
                 name=template["name"],
                 description=template["description"],
@@ -74,7 +110,8 @@ def reset_apps() -> None:
 
 
 def list_apps(*, app_type: str | None = None, scene: str | None = None, q: str | None = None,
-              status: str | None = None) -> list[dict]:
+              status: str | None = None, viewer: User | None = None) -> list[dict]:
+    """应用列表。传了 viewer 就只返回这个人看得到的应用（管理员全部，其他人按可见范围）。"""
     clauses: list[str] = []
     params: list = []
     if app_type:
@@ -95,7 +132,11 @@ def list_apps(*, app_type: str | None = None, scene: str | None = None, q: str |
     order = "ORDER BY builtin DESC, CASE WHEN builtin = 1 THEN rowid ELSE -rowid END"
     with transaction() as connection:
         rows = connection.execute(f"SELECT * FROM apps {where} {order}", params).fetchall()
-    return [app_out(row) for row in rows]
+        ctx = _context(connection)
+    if viewer is not None:
+        allowed = visible_app_ids(viewer, rows)
+        rows = [row for row in rows if row["id"] in allowed]
+    return [app_out(row, ctx=ctx) for row in rows]
 
 
 def get_app_row(app_id: str):
@@ -104,18 +145,21 @@ def get_app_row(app_id: str):
 
 
 def get_app(app_id: str) -> dict | None:
-    row = get_app_row(app_id)
-    return None if row is None else app_out(row, with_draft=True)
+    with transaction() as connection:
+        row = connection.execute("SELECT * FROM apps WHERE id = ?", (app_id,)).fetchone()
+        ctx = _context(connection) if row else {}
+    return None if row is None else app_out(row, with_draft=True, ctx=ctx)
 
 
 def create_app(*, name: str, description: str, scene: str, app_type: str = "simple",
                icon: str = "robot", color: str = "#6757e8", draft: dict | None = None,
-               template_key: str | None = None) -> dict:
-    """新建一个应用，默认是草稿状态。"""
+               template_key: str | None = None, owner: User | None = None) -> dict:
+    """新建一个应用，默认是草稿状态。owner 是创建人，成为负责人，应用归属他所在的部门。"""
     with transaction() as connection:
         app_id = new_id()
         _insert(
             connection,
+            owner=owner,
             app_id=app_id,
             name=name,
             description=description,
@@ -157,7 +201,7 @@ def delete_app(app_id: str) -> None:
         connection.execute("DELETE FROM apps WHERE id = ?", (app_id,))
 
 
-def duplicate_app(app_id: str) -> dict:
+def duplicate_app(app_id: str, owner: User | None = None) -> dict:
     source = get_app(app_id)
     if source is None:
         raise AppError("应用不存在", 404)
@@ -170,6 +214,7 @@ def duplicate_app(app_id: str) -> dict:
         color=source["color"],
         draft=source["draft"],
         template_key=source["templateKey"],
+        owner=owner,
     )
 
 
@@ -205,23 +250,38 @@ def strip_knowledge_base(knowledge_base_id: str) -> None:
                 )
 
 
-def _insert(connection, *, app_id: str, name: str, description: str, app_type: str, scene: str,
-            icon: str, color: str, status: str, draft: dict, builtin: bool,
+def _insert(connection, *, owner: User | None, app_id: str, name: str, description: str, app_type: str,
+            scene: str, icon: str, color: str, status: str, draft: dict, builtin: bool,
             template_key: str | None) -> None:
     timestamp = now()
+    config = json.dumps(validate_draft(draft), ensure_ascii=False)
     connection.execute(
         """
         INSERT INTO apps(
           id, name, description, type, scene, icon, color, status, builtin, template_key,
-          draft_config, draft_saved_at, created_at, updated_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          draft_config, draft_saved_at, created_at, updated_at, owner_id, dept_id
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         """,
         (
             app_id, name, description, app_type, scene, icon, color, status, int(builtin),
-            template_key, json.dumps(validate_draft(draft), ensure_ascii=False), timestamp,
-            timestamp, timestamp,
+            template_key, config, timestamp, timestamp, timestamp,
+            owner.id if owner else None, owner.dept_id if owner else None,
         ),
     )
+    # 新应用默认对全员可见（草稿状态本来就只有编辑者看得到，发布后全员可用，想收紧再去设置）。
+    connection.execute(
+        "INSERT INTO app_visibility(app_id, subject_type, subject_id) VALUES (?, 'all', '')", (app_id,)
+    )
+    if status == "published":
+        version_id = new_id()
+        connection.execute(
+            """
+            INSERT INTO app_versions(id, app_id, version_no, note, config, published_by_name, created_at)
+            VALUES (?, ?, 1, '初始版本', ?, '系统', ?)
+            """,
+            (version_id, app_id, config, timestamp),
+        )
+        connection.execute("UPDATE apps SET live_version_id = ? WHERE id = ?", (version_id, app_id))
 
 
 def apps_using_knowledge_bases() -> dict[str, list[dict]]:

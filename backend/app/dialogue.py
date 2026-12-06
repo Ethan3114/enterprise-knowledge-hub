@@ -9,7 +9,9 @@ from collections.abc import Iterator
 
 from langchain_core.prompts import ChatPromptTemplate
 
-from . import clients
+from . import access, clients
+from .auth import User
+from .log_trace import build_trace, outcome_of
 from .errors import AppError, redact
 from .db import transaction
 from .metadata import label_line
@@ -104,7 +106,11 @@ def hit_out(hit: Hit) -> dict:
 
 
 def retrieve_knowledge_bases(
-    knowledge_base_ids: list[str], query: str, rewrite=None, overrides: dict | None = None
+    knowledge_base_ids: list[str],
+    query: str,
+    rewrite=None,
+    overrides: dict | None = None,
+    viewer: "access.Viewer | None" = None,
 ) -> tuple[list[Hit], str]:
     """检索一个或多个知识库。
 
@@ -117,7 +123,7 @@ def retrieve_knowledge_bases(
         if row is None:
             raise AppError("有知识库不存在", 404)
         bases.append(row)
-    rows = chunk_rows_for(knowledge_base_ids)
+    rows = access.filter_rows_for_viewer(chunk_rows_for(knowledge_base_ids), viewer)
     active_ids = {row["knowledge_base_id"] for row in rows}
     active = [row for row in bases if row["id"] in active_ids]
     if not active:
@@ -165,7 +171,7 @@ def retrieve_knowledge_bases(
     return hits, search_query
 
 
-def iter_chat(conversation_id: str, question: str, knowledge_base_ids: list[str], model_config_id: str, role: str) -> Iterator[dict]:
+def iter_chat(conversation_id: str, question: str, knowledge_base_ids: list[str], model_config_id: str, user: User) -> Iterator[dict]:
     started = time.perf_counter()
     conversation = get_conversation(conversation_id)
     if conversation is None:
@@ -205,6 +211,8 @@ def iter_chat(conversation_id: str, question: str, knowledge_base_ids: list[str]
             knowledge_base_ids,
             question.strip(),
             rewrite if previous_user else None,
+            None,
+            access.viewer_of(user),
         )
         yield steps.finish("retrieval", f"命中 {len(hits)} 条资料")
         bump_hit_counts([hit.chunk_id for hit in hits])
@@ -243,7 +251,7 @@ def iter_chat(conversation_id: str, question: str, knowledge_base_ids: list[str]
             status="success",
             steps=steps.steps,
         )
-        _log(role, "chat", question.strip(), knowledge_base_ids, names, model["display_name"], prompt_tokens, completion_tokens, duration_ms, "success", None, conversation_id)
+        _log(user, "chat", question.strip(), knowledge_base_ids, names, model["display_name"], prompt_tokens, completion_tokens, duration_ms, "success", None, conversation_id, assistant_id, steps.steps, citations, usage, answer)
         yield {
             "type": "done",
             "messageId": assistant_id,
@@ -265,7 +273,7 @@ def iter_chat(conversation_id: str, question: str, knowledge_base_ids: list[str]
             status="cancelled",
             steps=steps.steps,
         )
-        _log(role, "chat", question.strip(), knowledge_base_ids, names, model["display_name"], 0, 0, duration_ms, "cancelled", None, conversation_id)
+        _log(user, "chat", question.strip(), knowledge_base_ids, names, model["display_name"], 0, 0, duration_ms, "cancelled", None, conversation_id, assistant_id, steps.steps)
         raise
     except Exception as error:
         message = error.message if isinstance(error, AppError) else redact(str(error))
@@ -281,7 +289,7 @@ def iter_chat(conversation_id: str, question: str, knowledge_base_ids: list[str]
             status="failed",
             steps=steps.steps,
         )
-        _log(role, "chat", question.strip(), knowledge_base_ids, names, model["display_name"], 0, 0, duration_ms, "failed", message, conversation_id)
+        _log(user, "chat", question.strip(), knowledge_base_ids, names, model["display_name"], 0, 0, duration_ms, "failed", message, conversation_id, assistant_id, steps.steps)
         yield {"type": "error", "message": message}
 
 
@@ -336,7 +344,9 @@ def _knowledge_base_names(knowledge_base_ids: list[str]) -> str:
     return "、".join(names)
 
 
-def _log(role, kind, query, knowledge_base_ids, names, model_name, prompt_tokens, completion_tokens, duration_ms, status, error, conversation_id) -> None:
+def _log(user, kind, query, knowledge_base_ids, names, model_name, prompt_tokens, completion_tokens, duration_ms,
+         status, error, conversation_id, message_id=None, steps=None, citations=None, usage=None, answer="") -> None:
+    citations = citations or []
     insert_log(
         {
             "kind": kind,
@@ -350,6 +360,12 @@ def _log(role, kind, query, knowledge_base_ids, names, model_name, prompt_tokens
             "duration_ms": duration_ms,
             "status": status,
             "error": error,
-            "role": role,
+            "role": user.role,
+            "user_id": user.id,
+            "channel": "chat",
+            "outcome": outcome_of(status, bool(knowledge_base_ids), len(citations)),
+            "question": query,
+            "message_id": message_id,
+            "trace": build_trace(steps or [], citations, usage or {}, answer if status == "success" else "", error),
         }
     )

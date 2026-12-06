@@ -1,9 +1,59 @@
 import pytest
+from starlette.testclient import TestClient
 
 from app.config import data_dir
+
+TEST_PASSWORD = "test-pass-123"
+# 旧测试用 {"X-Role": "..."} 表示「以某个角色身份请求」。登录替换了 X-Role 之后，
+# 这里把它翻译成真实登录：用对应角色的测试账号登录，换成 Authorization 令牌再发请求。
+# 这只是测试辅助，应用本身已经不认 X-Role 了（test_auth.py 里有专门的测试）。
+ROLE_ACCOUNTS = {"admin": "admin", "developer": "t-developer", "manager": "t-manager", "user": "t-user"}
 
 
 @pytest.fixture(autouse=True)
 def isolate_data(tmp_path, monkeypatch):
     monkeypatch.setenv("KNOWLEDGE_HUB_DATA", str(tmp_path))
     assert data_dir() == tmp_path
+
+
+@pytest.fixture(autouse=True)
+def role_header_login(monkeypatch, request):
+    # 测试文件里写 USE_ROLE_SHIM = False 就不做翻译，完全走真实登录（M3 的新测试都是这样）。
+    if getattr(request.module, "USE_ROLE_SHIM", True) is False:
+        return
+    original = TestClient.request
+    tokens: dict[tuple[int, str], str] = {}
+
+    def login(client, account: str, password: str) -> str:
+        response = original(client, "POST", "/api/auth/login", json={"account": account, "password": password})
+        assert response.status_code == 200, response.text
+        client.cookies.clear()
+        return response.json()["token"]
+
+    def token_for(client, role: str) -> str:
+        key = (id(client), role)
+        if key not in tokens:
+            if role == "admin":
+                tokens[key] = login(client, "admin", "admin123")
+            else:
+                admin = token_for(client, "admin")
+                original(
+                    client,
+                    "POST",
+                    "/api/users",
+                    headers={"Authorization": f"Bearer {admin}"},
+                    json={"account": ROLE_ACCOUNTS[role], "name": f"测试{role}", "password": TEST_PASSWORD, "role": role},
+                )
+                tokens[key] = login(client, ROLE_ACCOUNTS[role], TEST_PASSWORD)
+        return tokens[key]
+
+    def request(self, method, url, **kwargs):
+        headers = kwargs.get("headers")
+        if headers and "X-Role" in headers and headers["X-Role"] in ROLE_ACCOUNTS:
+            role = headers["X-Role"]
+            headers = {key: value for key, value in headers.items() if key != "X-Role"}
+            headers["Authorization"] = f"Bearer {token_for(self, role)}"
+            kwargs["headers"] = headers
+        return original(self, method, url, **kwargs)
+
+    monkeypatch.setattr(TestClient, "request", request)

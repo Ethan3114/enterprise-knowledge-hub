@@ -1,8 +1,9 @@
 """应用相关的 HTTP 接口：应用列表和增删改、模板、草稿读写、调试、运行、应用对话。
 
-权限（演示用的角色，不是登录）：
-  - 所有角色可以看「已上线」的应用、使用它们、给回答点赞点踩；
-  - 管理员和知识库管理人员还能看草稿应用，并新建、编辑、删除、调试应用。
+权限（角色 + 资源级，详见 access.py）：
+  - 所有登录用户可以使用「已发布且在可见范围内」的应用、给回答点赞点踩；
+  - 平台管理员和应用开发者可以新建应用；改、删、调试、发布只限应用的负责人、同部门的开发者和管理员。
+发布、版本、可见范围、日志、工作台在 routes_enterprise.py。
 """
 
 import json
@@ -13,7 +14,8 @@ from fastapi import APIRouter, Depends, Query
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field
 
-from .app_engine import ensure_usable, iter_app_debug, iter_app_run
+from . import access, audit
+from .app_engine import iter_app_debug, iter_app_run
 from .app_schema import ICONS, SCENES, validate_draft
 from .app_store import (
     APP_STATUSES,
@@ -22,20 +24,21 @@ from .app_store import (
     delete_app,
     duplicate_app,
     get_app,
+    get_app_row,
     get_draft,
     list_apps,
     save_draft,
     update_app,
 )
 from .app_templates import TEMPLATES, get_template, template_draft, template_summary
+from .app_versions import publish, unpublish
+from .auth import User, current_user, require_role
 from .errors import AppError
-from .routes import require_role
 from .store import get_knowledge_base_row, get_model_bundle, insert_conversation, list_conversations
 
 router = APIRouter(prefix="/api")
 
-ALL_ROLES = ("admin", "manager", "user")
-EDITORS = ("admin", "manager")
+EDITORS = access.APP_EDIT_ROLES
 COLOR = re.compile(r"^#[0-9a-fA-F]{6}$")
 
 
@@ -126,6 +129,31 @@ def _existing_app(app_id: str) -> dict:
     return app
 
 
+def _editable_row(app_id: str, user: User):
+    """取应用的数据库行，并确认这个人能改它。应用不存在 404，没权限 403。"""
+    row = get_app_row(app_id)
+    if row is None:
+        raise AppError("应用不存在", 404)
+    access.ensure_can_edit_app(user, row)
+    return row
+
+
+def _public_config(app: dict) -> dict:
+    """给使用者的配置：只保留表单、开场白、推荐问题和输出格式，提示词、模型、知识库等都不给。"""
+    from .app_versions import live_config
+
+    config = live_config(app["id"]) or app["draft"]
+    return {
+        "fields": config["fields"],
+        "experience": config["experience"],
+        "knowledgeBaseIds": [],
+        "prompt": "",
+        "model": {},
+        "retrieval": {},
+        "security": {},
+    }
+
+
 def _check_draft_references(draft: dict) -> None:
     """保存草稿时确认引用的知识库和模型真的存在，免得运行时才报错。"""
     for knowledge_base_id in draft["knowledgeBaseIds"]:
@@ -149,36 +177,38 @@ def read_apps(
     scene: str | None = None,
     q: str | None = None,
     status: str | None = None,
-    role: str = Depends(require_role(*ALL_ROLES)),
+    user: User = Depends(current_user),
 ) -> list[dict]:
-    # 使用者只看得到已上线的应用
-    effective_status = "published" if role == "user" else status
-    return list_apps(app_type=type, scene=scene, q=q, status=effective_status)
+    # 只返回我看得到的：编辑者能看到自己负责的草稿，其他人只有可见范围内已发布的应用。
+    return list_apps(app_type=type, scene=scene, q=q, status=status, viewer=user)
 
 
 @router.post("/apps")
-def create_blank_app(payload: AppCreateIn, _role: str = Depends(require_role(*EDITORS))) -> dict:
+def create_blank_app(payload: AppCreateIn, user: User = Depends(require_role(*EDITORS))) -> dict:
     if payload.type not in APP_TYPES:
         raise AppError("请选择应用类型")
     if payload.type != "simple":
         raise AppError("这一版只支持创建简易应用，Chat Flow 和 Agent 以后再开放")
-    return create_app(
+    created = create_app(
         name=_clean_name(payload.name),
         description=_clean_description(payload.description),
         scene=_check_scene(payload.scene),
+        owner=user,
     )
+    audit.record(user, "创建应用", "app", created["id"], created["name"])
+    return created
 
 
 @router.post("/apps/from-template/{template_key}")
 def create_from_template(
     template_key: str,
     payload: FromTemplateIn,
-    _role: str = Depends(require_role(*EDITORS)),
+    user: User = Depends(require_role(*EDITORS)),
 ) -> dict:
     template = get_template(template_key)
     if template is None:
         raise AppError("模板不存在", 404)
-    return create_app(
+    created = create_app(
         name=_clean_name(payload.name or template["name"]),
         description=template["description"],
         scene=template["scene"],
@@ -186,19 +216,25 @@ def create_from_template(
         color=template["color"],
         draft=template_draft(template),
         template_key=template["key"],
+        owner=user,
     )
+    audit.record(user, "从模板创建应用", "app", created["id"], created["name"])
+    return created
 
 
 @router.get("/apps/{app_id}")
-def read_app(app_id: str, role: str = Depends(require_role(*ALL_ROLES))) -> dict:
+def read_app(app_id: str, user: User = Depends(current_user)) -> dict:
     app = _existing_app(app_id)
-    ensure_usable(app, role)
+    access.ensure_can_use(user, get_app_row(app_id))
+    # 只有编辑者能拿到完整配置（提示词等）；使用者只拿到展示和表单所需的部分。
+    if not access.can_edit_app(user, get_app_row(app_id)):
+        app = {**app, "draft": _public_config(app)}
     return app
 
 
 @router.patch("/apps/{app_id}")
-def patch_app(app_id: str, payload: AppPatchIn, _role: str = Depends(require_role(*EDITORS))) -> dict:
-    _existing_app(app_id)
+def patch_app(app_id: str, payload: AppPatchIn, user: User = Depends(require_role(*EDITORS))) -> dict:
+    row = _editable_row(app_id, user)
     changes: dict = {}
     if payload.name is not None:
         changes["name"] = _clean_name(payload.name)
@@ -217,42 +253,65 @@ def patch_app(app_id: str, payload: AppPatchIn, _role: str = Depends(require_rol
     if payload.status is not None:
         if payload.status not in APP_STATUSES:
             raise AppError("状态只能是草稿或已上线")
-        changes["status"] = payload.status
-    return update_app(app_id, changes)
+        status = payload.status
+    else:
+        status = None
+    updated = update_app(app_id, changes)
+    # 上线/下线统一走版本机制：上线 = 发布当前草稿成一个新版本，下线 = 撤掉线上版本。
+    if status == "published" and row["status"] != "published":
+        version = publish(app_id, "直接上线", user)
+        audit.record(user, "发布应用", "app", app_id, updated["name"], f"v{version['versionNo']}：直接上线")
+        updated = _existing_app(app_id)
+    elif status == "draft" and row["status"] == "published":
+        unpublish(app_id)
+        audit.record(user, "下线应用", "app", app_id, updated["name"])
+        updated = _existing_app(app_id)
+    return updated
 
 
 @router.delete("/apps/{app_id}")
-def remove_app(app_id: str, _role: str = Depends(require_role(*EDITORS))) -> dict:
+def remove_app(app_id: str, user: User = Depends(require_role(*EDITORS))) -> dict:
+    _editable_row(app_id, user)
     app = _existing_app(app_id)
     if app["builtin"]:
         raise AppError("内置应用不能删除，可以复制一份再修改", 409)
     delete_app(app_id)
+    audit.record(user, "删除应用", "app", app_id, app["name"])
     return {"deleted": True}
 
 
 @router.post("/apps/{app_id}/duplicate")
-def copy_app(app_id: str, _role: str = Depends(require_role(*EDITORS))) -> dict:
-    return duplicate_app(app_id)
+def copy_app(app_id: str, user: User = Depends(require_role(*EDITORS))) -> dict:
+    row = get_app_row(app_id)
+    if row is None:
+        raise AppError("应用不存在", 404)
+    # 内置应用相当于公共模板，谁都能复制；其他应用只有能编辑它的人才能复制（因为会带走提示词等配置）。
+    if not row["builtin"]:
+        access.ensure_can_edit_app(user, row)
+    created = duplicate_app(app_id, owner=user)
+    audit.record(user, "复制应用", "app", created["id"], created["name"], f"来自「{row['name']}」")
+    return created
 
 
 @router.get("/apps/{app_id}/draft")
-def read_draft(app_id: str, _role: str = Depends(require_role(*EDITORS))) -> dict:
+def read_draft(app_id: str, user: User = Depends(require_role(*EDITORS))) -> dict:
+    _editable_row(app_id, user)
     result = get_draft(app_id)
-    if result is None:
-        raise AppError("应用不存在", 404)
+    assert result is not None
     return result
 
 
 @router.put("/apps/{app_id}/draft")
-def write_draft(app_id: str, payload: dict, _role: str = Depends(require_role(*EDITORS))) -> dict:
-    _existing_app(app_id)
+def write_draft(app_id: str, payload: dict, user: User = Depends(require_role(*EDITORS))) -> dict:
+    _editable_row(app_id, user)
     draft = validate_draft(payload)
     _check_draft_references(draft)
     return save_draft(app_id, draft)
 
 
 @router.post("/apps/{app_id}/debug")
-def debug_app(app_id: str, payload: DebugIn, role: str = Depends(require_role(*EDITORS))) -> StreamingResponse:
+def debug_app(app_id: str, payload: DebugIn, user: User = Depends(require_role(*EDITORS))) -> StreamingResponse:
+    _editable_row(app_id, user)
     return _sse(
         iter_app_debug(
             app_id,
@@ -262,32 +321,38 @@ def debug_app(app_id: str, payload: DebugIn, role: str = Depends(require_role(*E
             history=[item.model_dump() for item in payload.history],
             knowledge_base_ids=payload.knowledge_base_ids,
             model_config_id=payload.model_config_id,
-            role=role,
+            user=user,
         )
     )
 
 
 @router.post("/apps/{app_id}/run")
-def run_app(app_id: str, payload: AppRunIn, role: str = Depends(require_role(*ALL_ROLES))) -> StreamingResponse:
+def run_app(app_id: str, payload: AppRunIn, user: User = Depends(current_user)) -> StreamingResponse:
     return _sse(
         iter_app_run(
             app_id,
             payload.knowledge_base_ids,
             payload.model_config_id,
             payload.fields,
-            role,
+            user,
             payload.question,
         )
     )
 
 
 @router.get("/apps/{app_id}/conversations")
-def read_app_conversations(app_id: str, role: str = Depends(require_role(*ALL_ROLES))) -> list[dict]:
-    ensure_usable(_existing_app(app_id), role)
-    return list_conversations(app_id)
+def read_app_conversations(app_id: str, user: User = Depends(current_user)) -> list[dict]:
+    row = get_app_row(app_id)
+    if row is None:
+        raise AppError("应用不存在", 404)
+    access.ensure_can_use(user, row)
+    return list_conversations(app_id, user_id=user.id)
 
 
 @router.post("/apps/{app_id}/conversations")
-def create_app_conversation(app_id: str, role: str = Depends(require_role(*ALL_ROLES))) -> dict:
-    ensure_usable(_existing_app(app_id), role)
-    return insert_conversation("新对话", app_id)
+def create_app_conversation(app_id: str, user: User = Depends(current_user)) -> dict:
+    row = get_app_row(app_id)
+    if row is None:
+        raise AppError("应用不存在", 404)
+    access.ensure_can_use(user, row)
+    return insert_conversation("新对话", app_id, user.id)

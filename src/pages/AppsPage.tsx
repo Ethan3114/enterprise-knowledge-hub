@@ -14,6 +14,7 @@ import {
 } from '../appDomain';
 import AppIcon from '../components/AppIcon';
 import PageFrame from '../components/PageFrame';
+import { canEditApp, canEditApps } from '../enterprise';
 import { useAppState } from '../state/AppState';
 
 type TypeFilter = 'all' | AppSummary['type'];
@@ -23,7 +24,7 @@ export default function AppsPage() {
   const { data } = useAppState();
   const { message: messageApi, modal } = App.useApp();
   const navigate = useNavigate();
-  const canEdit = data.role === 'admin' || data.role === 'manager';
+  const canCreate = canEditApps(data.role);
   const [apps, setApps] = useState<AppSummary[]>([]);
   const [loaded, setLoaded] = useState(false);
   const [failed, setFailed] = useState(false);
@@ -95,9 +96,9 @@ export default function AppsPage() {
   return (
     <PageFrame
       title="应用"
-      description="搭建和调试 AI 应用。上线后，使用者可以在这里直接使用。"
+      description={canCreate ? '搭建、调试并发布 AI 应用。发布后，有权限的人可以在工作台使用。' : '你有权限使用的 AI 应用。'}
       actions={
-        canEdit ? (
+        canCreate ? (
           <Button type="primary" icon={<PlusOutlined />} onClick={() => setCreating(true)}>
             新建应用
           </Button>
@@ -139,7 +140,9 @@ export default function AppsPage() {
       {failed ? <Alert showIcon type="error" title="暂时没有读到应用列表" className="page-alert" /> : null}
       {apps.length ? (
         <div className="knowledge-grid">
-          {apps.map((app) => (
+          {apps.map((app) => {
+            const canEdit = canEditApp(data.user, app);
+            return (
             <Card key={app.id} className="knowledge-card app-card">
               <div className="app-card-head">
                 <AppIcon icon={app.icon} color={app.color} />
@@ -148,6 +151,8 @@ export default function AppsPage() {
                   <div className="app-card-tags">
                     <Tag>{appTypeLabels[app.type]}</Tag>
                     <Tag color={app.status === 'published' ? 'success' : 'default'}>{appStatusLabels[app.status]}</Tag>
+                    {app.liveVersion ? <Tag color="blue">v{app.liveVersion}</Tag> : null}
+                    {canEdit && app.status === 'published' && app.hasUnpublishedChanges ? <Tag color="gold">有未发布修改</Tag> : null}
                   </div>
                 </div>
                 {canEdit ? (
@@ -187,14 +192,15 @@ export default function AppsPage() {
                     <Button type={canEdit ? 'default' : 'primary'}>{canEdit ? '试用' : '使用'}</Button>
                   </Link>
                 </div>
-                {canEdit ? (
+                {canCreate ? (
                   <Tooltip title="复制应用">
                     <Button type="text" icon={<CopyOutlined />} aria-label={`复制${app.name}`} onClick={() => void duplicate(app)} />
                   </Tooltip>
                 ) : null}
               </div>
             </Card>
-          ))}
+            );
+          })}
         </div>
       ) : loaded ? (
         <Card className="empty-card">

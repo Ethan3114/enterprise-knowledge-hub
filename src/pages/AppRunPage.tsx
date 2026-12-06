@@ -8,6 +8,7 @@ import { applyStreamEvent, describeRequest, startLocalExchange } from '../appStr
 import AppChat from '../components/AppChat';
 import AppIcon from '../components/AppIcon';
 import PageFrame from '../components/PageFrame';
+import { canEditApps } from '../enterprise';
 import type { ChatMessage, Conversation } from '../domain';
 import { readEvents } from '../sse';
 import { useAppState } from '../state/AppState';
@@ -28,7 +29,8 @@ export default function AppRunPage() {
   const [streaming, setStreaming] = useState(false);
   // 手动换对话（新对话 / 点历史）时 +1，让对话区重新开始；发送消息过程中保持不变，表单内容才不会丢。
   const [chatKey, setChatKey] = useState(0);
-  const canEdit = data.role === 'admin' || data.role === 'manager';
+  // 开发者和管理员能看到并调整知识库、模型；业务使用者只用应用，配置由应用自己决定。
+  const canEdit = canEditApps(data.role);
   const llmModels = data.models.filter((model) => model.capability === 'llm');
   const readyKnowledgeBases = data.knowledgeBases.filter((knowledgeBase) =>
     knowledgeBase.documents.some((document) => document.status === 'ready'),
@@ -59,6 +61,11 @@ export default function AppRunPage() {
         setKnowledgeBaseIds(result.draft.knowledgeBaseIds);
         setModelId(result.draft.model.modelConfigId ?? undefined);
         void loadConversations().catch(() => setConversations([]));
+        // 从工作台「最近使用」进来时，直接打开那一次对话。
+        const resume = new URLSearchParams(window.location.search).get('conversation');
+        if (resume) {
+          void openConversation(resume).catch(() => undefined);
+        }
       })
       .catch((error) => {
         if (active) {
@@ -143,11 +150,13 @@ export default function AppRunPage() {
   }
 
   const needsSetup = !knowledgeBaseIds.length && app.draft.retrieval.noHitPolicy === 'refuse';
-  const blockedReason = !modelId
-    ? '请先在上方选择对话模型。'
-    : needsSetup
-      ? '请先在上方选择至少一个知识库。'
-      : undefined;
+  const blockedReason = !canEdit
+    ? undefined
+    : !modelId
+      ? '请先在上方选择对话模型。'
+      : needsSetup
+        ? '请先在上方选择至少一个知识库。'
+        : undefined;
 
   return (
     <PageFrame
@@ -203,6 +212,7 @@ export default function AppRunPage() {
         </Card>
 
         <Card className="app-run-main" styles={{ body: { padding: 0 } }}>
+          {canEdit ? (
           <div className="chat-config-bar">
             <Select
               mode="multiple"
@@ -229,6 +239,7 @@ export default function AppRunPage() {
               className="chat-config-select"
             />
           </div>
+          ) : null}
           <AppChat
             key={`${app.id}-${chatKey}`}
             fields={app.draft.fields}

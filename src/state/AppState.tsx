@@ -7,10 +7,11 @@ import {
   useMemo,
   useState,
 } from 'react';
-import { ApiError, api, readStoredRole, storeRole } from '../api';
+import { ApiError, UNAUTHORIZED_EVENT, api } from '../api';
 import {
   emptyHubData,
   emptyVision,
+  type CurrentUser,
   type HubData,
   type KnowledgeBase,
   type KnowledgeBaseSettings,
@@ -18,7 +19,6 @@ import {
   type ModelConfig,
   type ModelCapability,
   type ProviderKind,
-  type Role,
   type VisionConfig,
 } from '../domain';
 
@@ -55,7 +55,11 @@ interface AppStateContextValue {
   data: HubData;
   ready: boolean;
   backendOnline: boolean;
-  setRole: (role: Role) => void;
+  /** 账号密码登录；成功后浏览器自动保存登录状态。失败会抛出带中文提示的错误。 */
+  login: (account: string, password: string) => Promise<CurrentUser>;
+  logout: () => Promise<void>;
+  /** 刚刚主动退出：路由守卫据此不记「原来想去的页面」 */
+  justLoggedOut: boolean;
   refresh: () => Promise<void>;
   createKnowledgeBase: (input: CreateKnowledgeBaseInput) => Promise<string>;
   updateKnowledgeBase: (
@@ -81,14 +85,21 @@ interface AppStateContextValue {
 const AppStateContext = createContext<AppStateContextValue | null>(null);
 
 export function AppStateProvider({ children }: PropsWithChildren) {
-  const [data, setData] = useState<HubData>(() => ({ ...emptyHubData, role: readStoredRole() }));
+  const [data, setData] = useState<HubData>(emptyHubData);
   const [ready, setReady] = useState(false);
   const [backendOnline, setBackendOnline] = useState(false);
+  const [justLoggedOut, setJustLoggedOut] = useState(false);
 
+  /** 读取「我是谁」和各类基础数据；没登录就清空，页面会回到登录页。 */
   const refresh = useCallback(async () => {
-    const role = readStoredRole();
-    if (!role) {
-      setData({ ...emptyHubData, role: null });
+    let user: CurrentUser | null = null;
+    try {
+      user = (await api<{ user: CurrentUser | null }>('/auth/session')).user;
+    } catch {
+      user = null;
+    }
+    if (!user) {
+      setData({ ...emptyHubData });
       setBackendOnline(false);
       setReady(true);
       return;
@@ -102,10 +113,10 @@ export function AppStateProvider({ children }: PropsWithChildren) {
         api<VisionConfig>('/vision'),
       ]);
       setBackendOnline(health.status === 'ok');
-      setData({ role, knowledgeBases, providers, models, vision });
+      setData({ role: user.role, user, knowledgeBases, providers, models, vision });
     } catch {
       setBackendOnline(false);
-      setData((current) => ({ ...current, role }));
+      setData((current) => ({ ...current, role: user.role, user }));
     } finally {
       setReady(true);
     }
@@ -113,18 +124,36 @@ export function AppStateProvider({ children }: PropsWithChildren) {
 
   useEffect(() => {
     window.localStorage.removeItem('enterprise-knowledge-hub-prototype-v1');
+    window.sessionStorage.removeItem('enterprise-knowledge-hub-role');
     void refresh();
   }, [refresh]);
+
+  /** 登录过期或被管理员停用时，任何请求的 401 都会走到这里：清掉本地数据，路由守卫自动送去登录页。 */
+  useEffect(() => {
+    const onUnauthorized = () => setData({ ...emptyHubData });
+    window.addEventListener(UNAUTHORIZED_EVENT, onUnauthorized);
+    return () => window.removeEventListener(UNAUTHORIZED_EVENT, onUnauthorized);
+  }, []);
 
   const value = useMemo<AppStateContextValue>(
     () => ({
       data,
       ready,
       backendOnline,
-      setRole: (role) => {
-        storeRole(role);
-        setData((current) => ({ ...current, role }));
-        void refresh();
+      justLoggedOut,
+      login: async (account, password) => {
+        const result = await api<{ user: CurrentUser }>('/auth/login', {
+          method: 'POST',
+          body: JSON.stringify({ account, password }),
+        });
+        setJustLoggedOut(false);
+        await refresh();
+        return result.user;
+      },
+      logout: async () => {
+        await api('/auth/logout', { method: 'POST' }).catch(() => undefined);
+        setJustLoggedOut(true);
+        setData({ ...emptyHubData });
       },
       refresh,
       createKnowledgeBase: async (input) => {
@@ -213,12 +242,12 @@ export function AppStateProvider({ children }: PropsWithChildren) {
       },
       resetWorkspace: async () => {
         await api('/workspace?confirm=true', { method: 'DELETE' });
-        storeRole(null);
-        setData({ ...emptyHubData, vision: emptyVision });
+        // 管理员自己的登录保留，只清空业务数据。
+        setData((current) => ({ ...emptyHubData, role: current.role, user: current.user, vision: emptyVision }));
         setBackendOnline(true);
       },
     }),
-    [backendOnline, data, ready, refresh],
+    [backendOnline, data, justLoggedOut, ready, refresh],
   );
 
   return <AppStateContext.Provider value={value}>{children}</AppStateContext.Provider>;

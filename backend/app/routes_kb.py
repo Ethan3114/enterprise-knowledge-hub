@@ -1,15 +1,16 @@
 """知识库升级（M2）新增的接口：导入向导、分块预览、分块管理、原文下载。
 
-和 routes.py 分开放，是为了让原来的大文件不再继续变长。权限沿用原来的规则：管理员和知识库管理员可用。
+和 routes.py 分开放，是为了让原来的大文件不再继续变长。权限：角色必须是管理员或知识库管理员，并且对这个知识库有对应的权限档位（修改要「可编辑」，查看要「只读」以上）。
 """
 
 import asyncio
-from typing import Annotated
 
-from fastapi import APIRouter, Depends, Header, Query
+from fastapi import APIRouter, Depends, Query
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, ConfigDict, Field
 
+from .access import KB_EDIT_ROLES, ensure_kb
+from .auth import User, require_role
 from .chunk_config import validate_override
 from .chunk_preview import preview_document
 from .config import files_dir
@@ -32,13 +33,18 @@ router = APIRouter(prefix="/api")
 _TASKS: set[asyncio.Task] = set()
 
 
-def require_manager(x_role: Annotated[str | None, Header()] = None) -> str:
-    """和 routes.py 里的角色规则一致：只有管理员、知识库管理员能操作知识库。"""
-    if x_role not in {"admin", "manager", "user"}:
-        raise AppError("请先选择角色", 401)
-    if x_role not in {"admin", "manager"}:
-        raise AppError("当前角色无法执行此操作", 403)
-    return x_role
+def _kb_dependency(need: str):
+    """路径里的知识库编号 + 当前登录用户 → 要求角色是管理员/知识库管理员，并且对这个库至少有 need 这一档权限。"""
+
+    def dependency(knowledge_base_id: str, user: User = Depends(require_role(*KB_EDIT_ROLES))) -> User:
+        ensure_kb(user, knowledge_base_id, need)
+        return user
+
+    return dependency
+
+
+kb_edit = _kb_dependency("edit")
+kb_read = _kb_dependency("read")
 
 
 class ImportItem(BaseModel):
@@ -84,7 +90,7 @@ def _document(knowledge_base_id: str, document_id: str):
 
 @router.post("/knowledge-bases/{knowledge_base_id}/imports")
 async def start_import(
-    knowledge_base_id: str, payload: ImportIn, _role: str = Depends(require_manager)
+    knowledge_base_id: str, payload: ImportIn, _user: User = Depends(kb_edit)
 ) -> dict:
     """导入向导的「开始导入」：保存每个文件的切块设置，然后只构建这几个文件。返回任务编号，页面用它查进度。"""
     knowledge_base = _knowledge_base(knowledge_base_id)
@@ -113,16 +119,17 @@ async def start_import(
 
 
 @router.get("/imports/{job_id}")
-def read_import(job_id: str, _role: str = Depends(require_manager)) -> dict:
+def read_import(job_id: str, user: User = Depends(require_role(*KB_EDIT_ROLES))) -> dict:
     job = get_import_job(job_id)
     if job is None:
         raise AppError("导入任务不存在", 404)
+    ensure_kb(user, job["knowledgeBaseId"], "read")
     return job
 
 
 @router.post("/knowledge-bases/{knowledge_base_id}/documents/{document_id}/chunk-preview")
 def chunk_preview(
-    knowledge_base_id: str, document_id: str, payload: PreviewIn, _role: str = Depends(require_manager)
+    knowledge_base_id: str, document_id: str, payload: PreviewIn, _user: User = Depends(kb_edit)
 ) -> dict:
     """分块预览：按选好的设置试切，不写库、不调用向量接口。"""
     knowledge_base = _knowledge_base(knowledge_base_id)
@@ -133,7 +140,7 @@ def chunk_preview(
 
 
 @router.get("/knowledge-bases/{knowledge_base_id}/documents/{document_id}/file")
-def download_document(knowledge_base_id: str, document_id: str, _role: str = Depends(require_manager)):
+def download_document(knowledge_base_id: str, document_id: str, _user: User = Depends(kb_read)):
     """下载文件原文（分块编辑页里「看原文」用）。"""
     document = _document(knowledge_base_id, document_id)
     path = files_dir() / document["stored_path"]
@@ -150,7 +157,7 @@ def read_document_chunks(
     sort: str = Query(default="position", pattern="^(position|hits)$"),
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=20, ge=1, le=100, alias="pageSize"),
-    _role: str = Depends(require_manager),
+    _user: User = Depends(kb_read),
 ) -> dict:
     _document(knowledge_base_id, document_id)
     return list_document_chunks(document_id, q.strip(), sort, page, page_size)
@@ -180,7 +187,7 @@ def _clean_content(content: str) -> str:
 
 @router.post("/knowledge-bases/{knowledge_base_id}/documents/{document_id}/chunks")
 def create_chunk(
-    knowledge_base_id: str, document_id: str, payload: ChunkIn, _role: str = Depends(require_manager)
+    knowledge_base_id: str, document_id: str, payload: ChunkIn, _user: User = Depends(kb_edit)
 ) -> dict:
     """手动新增一个分块（放在文件最后），保存时会重新算向量和关键词索引。"""
     content = _clean_content(payload.content)
@@ -192,7 +199,7 @@ def create_chunk(
 
 @router.patch("/knowledge-bases/{knowledge_base_id}/chunks/{chunk_id}")
 def edit_chunk(
-    knowledge_base_id: str, chunk_id: str, payload: ChunkIn, _role: str = Depends(require_manager)
+    knowledge_base_id: str, chunk_id: str, payload: ChunkIn, _user: User = Depends(kb_edit)
 ) -> dict:
     """修改分块正文：保存后立刻重新算向量并更新关键词索引，检索马上用新内容。"""
     chunk = get_chunk(chunk_id)
@@ -204,7 +211,7 @@ def edit_chunk(
 
 
 @router.delete("/knowledge-bases/{knowledge_base_id}/chunks/{chunk_id}")
-def remove_chunk(knowledge_base_id: str, chunk_id: str, _role: str = Depends(require_manager)) -> dict:
+def remove_chunk(knowledge_base_id: str, chunk_id: str, _user: User = Depends(kb_edit)) -> dict:
     chunk = get_chunk(chunk_id)
     if chunk is None or chunk["knowledgeBaseId"] != knowledge_base_id:
         raise AppError("分块不存在", 404)
@@ -217,7 +224,7 @@ def remove_chunk(knowledge_base_id: str, chunk_id: str, _role: str = Depends(req
 
 @router.patch("/knowledge-bases/{knowledge_base_id}/documents/{document_id}/chunk-config")
 def save_chunk_config(
-    knowledge_base_id: str, document_id: str, payload: ChunkConfigIn, _role: str = Depends(require_manager)
+    knowledge_base_id: str, document_id: str, payload: ChunkConfigIn, _user: User = Depends(kb_edit)
 ) -> dict:
     """只保存文件的切块设置，不重新构建（想马上生效，用 imports 接口）。"""
     knowledge_base = _knowledge_base(knowledge_base_id)

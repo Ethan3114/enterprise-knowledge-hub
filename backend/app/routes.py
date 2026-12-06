@@ -1,16 +1,21 @@
-"""页面使用的 HTTP 接口。演示版用 X-Role 区分职责，不作为登录凭证。"""
+"""页面使用的 HTTP 接口：服务商、模型、知识库、在线对话、系统日志。
+
+身份来自登录（见 auth.py / routes_auth.py）；角色决定「能做哪类事」，资源级权限（access.py）决定「能碰哪一个」。
+"""
 
 import asyncio
 import json
 import re
 import sqlite3
-from typing import Annotated, Literal
+from typing import Literal
 from urllib.parse import urlparse
 
-from fastapi import APIRouter, Depends, File, Header, Query, UploadFile
+from fastapi import APIRouter, Depends, File, Query, UploadFile
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field
 
+from . import access, audit
+from .auth import User, current_user, require_role
 from .dialogue import hit_out, iter_chat, retrieve_knowledge_bases
 from .app_engine import iter_app_conversation_turn
 from .app_store import reset_apps, strip_knowledge_base
@@ -49,6 +54,7 @@ from .store import (
     set_message_feedback,
 )
 from . import clients
+from .routes_kb import kb_edit, kb_read
 from .chunking import CHUNK_METHODS
 from .kb_meta import KB_TYPES, enrich
 
@@ -63,17 +69,6 @@ CAPABILITIES = {
     "custom": {"llm", "embedding", "rerank"},
     "local": {"llm", "embedding", "rerank"},
 }
-
-
-def require_role(*allowed: str):
-    def dependency(x_role: Annotated[str | None, Header()] = None) -> str:
-        if x_role not in {"admin", "manager", "user"}:
-            raise AppError("请先选择角色", 401)
-        if x_role not in allowed:
-            raise AppError("当前角色无法执行此操作", 403)
-        return x_role
-
-    return dependency
 
 
 class ProviderIn(BaseModel):
@@ -261,12 +256,12 @@ def health() -> dict:
 
 
 @router.get("/providers")
-def read_providers(_role: str = Depends(require_role("admin", "manager", "user"))) -> list[dict]:
+def read_providers(_user: User = Depends(current_user)) -> list[dict]:
     return list_providers()
 
 
 @router.post("/providers")
-def create_provider(payload: ProviderIn, _role: str = Depends(require_role("admin"))) -> dict:
+def create_provider(payload: ProviderIn, _user: User = Depends(require_role("admin"))) -> dict:
     if payload.kind not in PROVIDER_KINDS:
         raise AppError("不支持这个服务商")
     name = payload.name.strip()
@@ -285,7 +280,7 @@ def create_provider(payload: ProviderIn, _role: str = Depends(require_role("admi
 
 
 @router.post("/providers/{provider_id}/test")
-def test_provider(provider_id: str, _role: str = Depends(require_role("admin"))) -> dict:
+def test_provider(provider_id: str, _user: User = Depends(require_role("admin"))) -> dict:
     provider = get_provider_row(provider_id)
     if provider is None:
         raise AppError("服务商不存在", 404)
@@ -299,7 +294,7 @@ def test_provider(provider_id: str, _role: str = Depends(require_role("admin")))
 
 
 @router.get("/providers/{provider_id}/models")
-def read_provider_models(provider_id: str, _role: str = Depends(require_role("admin"))) -> dict:
+def read_provider_models(provider_id: str, _user: User = Depends(require_role("admin"))) -> dict:
     provider = get_provider_row(provider_id)
     if provider is None:
         raise AppError("服务商不存在", 404)
@@ -313,7 +308,7 @@ def read_provider_models(provider_id: str, _role: str = Depends(require_role("ad
 
 
 @router.delete("/providers/{provider_id}")
-def remove_provider(provider_id: str, _role: str = Depends(require_role("admin"))) -> dict:
+def remove_provider(provider_id: str, _user: User = Depends(require_role("admin"))) -> dict:
     if get_provider_row(provider_id) is None:
         raise AppError("服务商不存在", 404)
     delete_provider(provider_id)
@@ -321,12 +316,12 @@ def remove_provider(provider_id: str, _role: str = Depends(require_role("admin")
 
 
 @router.get("/models")
-def read_models(_role: str = Depends(require_role("admin", "manager", "user"))) -> list[dict]:
+def read_models(_user: User = Depends(current_user)) -> list[dict]:
     return list_models()
 
 
 @router.post("/models")
-def create_model(payload: ModelIn, _role: str = Depends(require_role("admin"))) -> dict:
+def create_model(payload: ModelIn, _user: User = Depends(require_role("admin"))) -> dict:
     provider = get_provider_row(payload.provider_id)
     if provider is None:
         raise AppError("请选择模型服务商")
@@ -357,7 +352,7 @@ def _model_meta(context_window: int | None, tags: list[str], dims: int | None, s
 
 
 @router.patch("/models/{model_config_id}")
-def patch_model(model_config_id: str, payload: ModelPatch, _role: str = Depends(require_role("admin"))) -> dict:
+def patch_model(model_config_id: str, payload: ModelPatch, _user: User = Depends(require_role("admin"))) -> dict:
     if get_model_bundle(model_config_id) is None:
         raise AppError("模型不存在", 404)
     current = next(item for item in list_models() if item["id"] == model_config_id)
@@ -374,7 +369,7 @@ def patch_model(model_config_id: str, payload: ModelPatch, _role: str = Depends(
 
 
 @router.post("/models/{model_config_id}/default")
-def make_default_model(model_config_id: str, _role: str = Depends(require_role("admin"))) -> dict:
+def make_default_model(model_config_id: str, _user: User = Depends(require_role("admin"))) -> dict:
     """把一个对话模型设为默认。构建时抽取元数据等「没指定模型」的场景会用它。"""
     bundle = get_model_bundle(model_config_id)
     if bundle is None:
@@ -385,7 +380,7 @@ def make_default_model(model_config_id: str, _role: str = Depends(require_role("
 
 
 @router.post("/models/{model_config_id}/test")
-def test_model(model_config_id: str, _role: str = Depends(require_role("admin"))) -> dict:
+def test_model(model_config_id: str, _user: User = Depends(require_role("admin"))) -> dict:
     bundle = get_model_bundle(model_config_id)
     if bundle is None:
         raise AppError("模型不存在", 404)
@@ -394,7 +389,7 @@ def test_model(model_config_id: str, _role: str = Depends(require_role("admin"))
 
 
 @router.delete("/models/{model_config_id}")
-def remove_model(model_config_id: str, _role: str = Depends(require_role("admin"))) -> dict:
+def remove_model(model_config_id: str, _user: User = Depends(require_role("admin"))) -> dict:
     if get_model_bundle(model_config_id) is None:
         raise AppError("模型不存在", 404)
     delete_model(model_config_id)
@@ -402,12 +397,12 @@ def remove_model(model_config_id: str, _role: str = Depends(require_role("admin"
 
 
 @router.get("/vision")
-def read_vision(_role: str = Depends(require_role("admin", "manager", "user"))) -> dict:
+def read_vision(_user: User = Depends(current_user)) -> dict:
     return get_vision()
 
 
 @router.put("/vision")
-def update_vision(payload: VisionIn, _role: str = Depends(require_role("admin"))) -> dict:
+def update_vision(payload: VisionIn, _user: User = Depends(require_role("admin"))) -> dict:
     if payload.model_config_id:
         bundle = get_model_bundle(payload.model_config_id)
         if bundle is None or bundle[1]["capability"] != "llm" or not bundle[1]["supports_vision"]:
@@ -418,7 +413,7 @@ def update_vision(payload: VisionIn, _role: str = Depends(require_role("admin"))
 @router.get("/knowledge-bases")
 def read_knowledge_bases(
     same_embedding_as: str | None = Query(default=None, alias="sameEmbeddingAs"),
-    _role: str = Depends(require_role("admin", "manager", "user")),
+    user: User = Depends(current_user),
 ) -> list[dict]:
     """知识库列表。sameEmbeddingAs=某知识库编号 时，只返回和它用同一个 Embedding 的库（应用选多个库时要求向量一致）。"""
     items = list_knowledge_bases()
@@ -428,11 +423,12 @@ def read_knowledge_bases(
             raise AppError("知识库不存在", 404)
         model_id = base["settings"]["embeddingModelId"]
         items = [item for item in items if item["settings"]["embeddingModelId"] == model_id]
-    return enrich(items)
+    # 只返回我有权限的知识库；「仅通过应用使用」的库看不到文件明细。
+    return access.decorate_knowledge_bases(enrich(items), user)
 
 
 @router.post("/knowledge-bases")
-def create_knowledge_base(payload: KnowledgeIn, _role: str = Depends(require_role("admin", "manager"))) -> dict:
+def create_knowledge_base(payload: KnowledgeIn, user: User = Depends(require_role(*access.KB_EDIT_ROLES))) -> dict:
     name = payload.name.strip()
     if not name or len(name) > 40:
         raise AppError("知识库名称需要在 1 到 40 个字符之间")
@@ -444,22 +440,24 @@ def create_knowledge_base(payload: KnowledgeIn, _role: str = Depends(require_rol
         created = insert_knowledge_base(name, payload.description.strip(), payload.type, KB_TYPES[payload.type][1])
     except sqlite3.IntegrityError as error:
         raise _integrity(error) from error
-    return enrich([created])[0]
+    access.claim_new_knowledge_base(created["id"], user)
+    audit.record(user, "创建知识库", "knowledge_base", created["id"], name)
+    return access.decorate_knowledge_bases(enrich([created]), user)[0]
 
 
 @router.get("/knowledge-bases/{knowledge_base_id}")
-def read_knowledge_base(knowledge_base_id: str, _role: str = Depends(require_role("admin", "manager", "user"))) -> dict:
+def read_knowledge_base(knowledge_base_id: str, user: User = Depends(current_user)) -> dict:
+    access.ensure_kb(user, knowledge_base_id, "read")
     knowledge_base = get_knowledge_base(knowledge_base_id)
-    if knowledge_base is None:
-        raise AppError("知识库不存在", 404)
-    return enrich([knowledge_base])[0]
+    assert knowledge_base is not None
+    return access.decorate_knowledge_bases(enrich([knowledge_base]), user)[0]
 
 
 @router.patch("/knowledge-bases/{knowledge_base_id}")
 def patch_knowledge_base(
     knowledge_base_id: str,
     payload: KnowledgeUpdate,
-    _role: str = Depends(require_role("admin", "manager")),
+    user: User = Depends(kb_edit),
 ) -> dict:
     current = get_knowledge_base_row(knowledge_base_id)
     if current is None:
@@ -482,15 +480,17 @@ def patch_knowledge_base(
         raise _integrity(error) from error
     updated = get_knowledge_base(knowledge_base_id)
     assert updated is not None
-    return enrich([updated])[0]
+    return access.decorate_knowledge_bases(enrich([updated]), user)[0]
 
 
 @router.delete("/knowledge-bases/{knowledge_base_id}")
-def remove_knowledge_base(knowledge_base_id: str, _role: str = Depends(require_role("admin", "manager"))) -> dict:
-    if get_knowledge_base_row(knowledge_base_id) is None:
+def remove_knowledge_base(knowledge_base_id: str, user: User = Depends(kb_edit)) -> dict:
+    row = get_knowledge_base_row(knowledge_base_id)
+    if row is None:
         raise AppError("知识库不存在", 404)
     delete_knowledge_base(knowledge_base_id)
     strip_knowledge_base(knowledge_base_id)
+    audit.record(user, "删除知识库", "knowledge_base", knowledge_base_id, row["name"])
     return {"deleted": True}
 
 
@@ -498,7 +498,7 @@ def remove_knowledge_base(knowledge_base_id: str, _role: str = Depends(require_r
 async def upload_documents(
     knowledge_base_id: str,
     files: list[UploadFile] = File(...),
-    _role: str = Depends(require_role("admin", "manager")),
+    _user: User = Depends(kb_edit),
 ) -> list[dict]:
     return await save_uploads(knowledge_base_id, files)
 
@@ -507,7 +507,7 @@ async def upload_documents(
 def remove_document(
     knowledge_base_id: str,
     document_id: str,
-    _role: str = Depends(require_role("admin", "manager")),
+    _user: User = Depends(kb_edit),
 ) -> dict:
     if delete_document(knowledge_base_id, document_id) is None:
         raise AppError("文件不存在", 404)
@@ -518,7 +518,7 @@ def remove_document(
 async def build_knowledge_base(
     knowledge_base_id: str,
     payload: BuildIn,
-    _role: str = Depends(require_role("admin", "manager")),
+    _user: User = Depends(kb_edit),
 ) -> dict:
     document_ids = prepare_build(knowledge_base_id, payload.rebuild)
 
@@ -532,7 +532,7 @@ async def build_knowledge_base(
 
 
 @router.get("/knowledge-bases/{knowledge_base_id}/chunks")
-def read_chunks(knowledge_base_id: str, _role: str = Depends(require_role("admin", "manager"))) -> dict:
+def read_chunks(knowledge_base_id: str, _user: User = Depends(kb_read)) -> dict:
     if get_knowledge_base_row(knowledge_base_id) is None:
         raise AppError("知识库不存在", 404)
     return list_chunks(knowledge_base_id)
@@ -542,7 +542,7 @@ def read_chunks(knowledge_base_id: str, _role: str = Depends(require_role("admin
 def retrieve(
     knowledge_base_id: str,
     payload: RetrieveIn,
-    role: str = Depends(require_role("admin", "manager")),
+    user: User = Depends(kb_read),
 ) -> dict:
     import time
 
@@ -555,7 +555,9 @@ def retrieve(
         raise AppError("知识库不存在", 404)
     overrides = _retrieve_overrides(payload)
     try:
-        hits, _search_query = retrieve_knowledge_bases([knowledge_base_id], query, None, overrides)
+        # 可编辑的人要能看到库里的全部内容来排查问题；只读的人按文档可见范围过滤。
+        viewer = None if access.kb_perm(user, knowledge_base_id) == "edit" else access.viewer_of(user)
+        hits, _search_query = retrieve_knowledge_bases([knowledge_base_id], query, None, overrides, viewer)
     except Exception as error:
         duration_ms = int((time.perf_counter() - started) * 1000)
         message = error.message if isinstance(error, AppError) else "检索失败"
@@ -573,7 +575,9 @@ def retrieve(
                 "duration_ms": duration_ms,
                 "status": "failed",
                 "error": message,
-                "role": role,
+                "role": user.role,
+                "user_id": user.id,
+                "channel": "retrieval",
             }
         )
         raise
@@ -592,7 +596,9 @@ def retrieve(
             "duration_ms": duration_ms,
             "status": "success",
             "error": None,
-            "role": role,
+            "role": user.role,
+            "user_id": user.id,
+            "channel": "retrieval",
         }
     )
     return {
@@ -631,34 +637,40 @@ def _retrieve_overrides(payload: RetrieveIn) -> dict:
     return overrides
 
 
+def _own_conversation(conversation_id: str, user: User) -> dict:
+    """取对话，并确认它是自己的（别人的对话当作不存在，不暴露它的存在）。"""
+    conversation = get_conversation(conversation_id)
+    if conversation is None or conversation.get("userId") != user.id:
+        raise AppError("对话不存在", 404)
+    return conversation
+
+
 @router.get("/conversations")
-def read_conversations(_role: str = Depends(require_role("admin", "manager", "user"))) -> list[dict]:
-    return list_conversations()
+def read_conversations(user: User = Depends(current_user)) -> list[dict]:
+    return list_conversations(user_id=user.id)
 
 
 @router.post("/conversations")
-def create_conversation(_role: str = Depends(require_role("admin", "manager", "user"))) -> dict:
-    return insert_conversation("新对话")
+def create_conversation(user: User = Depends(current_user)) -> dict:
+    return insert_conversation("新对话", user_id=user.id)
 
 
 @router.get("/conversations/{conversation_id}")
-def read_conversation(conversation_id: str, _role: str = Depends(require_role("admin", "manager", "user"))) -> dict:
-    conversation = get_conversation(conversation_id)
-    if conversation is None:
-        raise AppError("对话不存在", 404)
-    return conversation
+def read_conversation(conversation_id: str, user: User = Depends(current_user)) -> dict:
+    return _own_conversation(conversation_id, user)
 
 
 @router.post("/conversations/{conversation_id}/messages")
 def create_message(
     conversation_id: str,
     payload: MessageIn,
-    role: str = Depends(require_role("admin", "manager", "user")),
+    user: User = Depends(current_user),
 ) -> StreamingResponse:
+    conversation = _own_conversation(conversation_id, user)
+
     def generate():
         try:
-            conversation = get_conversation(conversation_id)
-            if conversation is not None and conversation.get("appId"):
+            if conversation.get("appId"):
                 # 应用下的对话：按应用配置回答
                 events = iter_app_conversation_turn(
                     conversation_id,
@@ -666,16 +678,20 @@ def create_message(
                     fields=payload.fields,
                     knowledge_base_ids=payload.knowledge_base_ids,
                     model_config_id=payload.model_config_id,
-                    role=role,
+                    user=user,
                 )
             else:
-                # 「在线对话」页的普通对话：知识库和模型由页面手动选择
+                # 「在线对话」页的普通对话：知识库和模型由页面手动选择，必须是我有只读以上权限的库
+                chosen = payload.knowledge_base_ids or []
+                perms = access.kb_perm_map(user)
+                if any(perms.get(item) not in ("read", "edit") for item in chosen):
+                    raise AppError("你没有所选知识库的直接使用权限（「仅通过应用使用」的库只能通过应用提问）", 403)
                 events = iter_chat(
                     conversation_id,
                     payload.content,
-                    payload.knowledge_base_ids or [],
+                    chosen,
                     payload.model_config_id or "",
-                    role,
+                    user,
                 )
             for event in events:
                 yield f"data: {json.dumps(event, ensure_ascii=False)}\n\n"
@@ -689,12 +705,13 @@ def create_message(
 def feedback_message(
     message_id: str,
     payload: FeedbackIn,
-    _role: str = Depends(require_role("admin", "manager", "user")),
+    user: User = Depends(current_user),
 ) -> dict:
-    """给一条回答点 👍/👎（或取消）。只有机器人的回答可以评价。"""
+    """给一条回答点 👍/👎（或取消）。只有机器人的回答可以评价，并且只能评价自己对话里的。"""
     row = get_message_row(message_id)
     if row is None:
         raise AppError("消息不存在", 404)
+    _own_conversation(row["conversation_id"], user)
     if row["role"] != "assistant" or row["status"] != "success":
         raise AppError("只能评价已经完成的回答")
     return set_message_feedback(message_id, payload.value, payload.reason.strip())
@@ -702,7 +719,7 @@ def feedback_message(
 
 @router.get("/logs/summary")
 def read_summary(
-    _role: str = Depends(require_role("admin")),
+    _user: User = Depends(require_role("admin")),
     role: str | None = None,
     status: str | None = None,
     model: str | None = None,
@@ -726,7 +743,7 @@ def read_summary(
 
 @router.get("/logs/queries")
 def read_queries(
-    _role: str = Depends(require_role("admin")),
+    _user: User = Depends(require_role("admin")),
     role: str | None = None,
     status: str | None = None,
     model: str | None = None,
@@ -751,12 +768,14 @@ def read_queries(
 @router.delete("/workspace")
 def clear_workspace(
     confirm: bool = False,
-    _role: str = Depends(require_role("admin")),
+    user: User = Depends(require_role("admin")),
 ) -> dict:
-    """清空本机所有数据。危险操作：只有管理员能做，并且必须带 ?confirm=true 二次确认。"""
+    """清空业务数据（知识库、模型、应用、对话、日志）。账号、部门和审计日志保留。
+    危险操作：只有管理员能做，并且必须带 ?confirm=true 二次确认。"""
     if not confirm:
         raise AppError("这会清空所有数据，请在地址后加上 ?confirm=true 确认")
     reset_workspace()
     # 应用也一并清空，只把内置的「写文章/写周报」恢复成初始状态。
     reset_apps()
+    audit.record(user, "清空业务数据", "workspace", "", "全部知识库、模型、应用、对话和日志")
     return {"cleared": True}

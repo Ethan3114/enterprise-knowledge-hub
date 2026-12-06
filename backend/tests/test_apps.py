@@ -27,8 +27,10 @@ from app.store import (
     normalize_vector,
     replace_document_chunks,
 )
+from app.access import set_kb_members
 
 ADMIN = {"X-Role": "admin"}
+DEVELOPER = {"X-Role": "developer"}
 MANAGER = {"X-Role": "manager"}
 USER = {"X-Role": "user"}
 
@@ -63,6 +65,8 @@ def world(client, monkeypatch):
             "UPDATE knowledge_bases SET embedding_model_id = ?, rerank_enabled = 0 WHERE id = ?",
             (embedding["id"], knowledge_base["id"]),
         )
+    # 登录权限（M3）：新库默认只能「通过应用使用」，这里给全员只读，在线对话的老用例才能直接对话。
+    set_kb_members(knowledge_base["id"], [("all", "", "read")])
 
     state = SimpleNamespace(
         client=client,
@@ -105,11 +109,15 @@ def test_builtin_apps_are_seeded_with_old_fields(client: TestClient):
     listed = client.get("/api/apps", headers=USER).json()
     assert [item["id"] for item in listed] == ["article", "weekly-report"]
     assert all(item["status"] == "published" and item["builtin"] for item in listed)
-    article = client.get("/api/apps/article", headers=USER).json()
+    article = client.get("/api/apps/article", headers=ADMIN).json()
     keys = [item["key"] for item in article["draft"]["fields"]]
     assert keys == ["topic", "audience", "length"]
     assert article["draft"]["fields"][0]["required"] is True
     assert "文中的事实必须能在资料中找到" in article["draft"]["prompt"]
+    # 登录权限（M3）：使用者只拿到表单和开场白，看不到提示词、模型和知识库配置
+    as_user = client.get("/api/apps/article", headers=USER).json()
+    assert [item["key"] for item in as_user["draft"]["fields"]] == keys
+    assert as_user["draft"]["prompt"] == "" and as_user["draft"]["knowledgeBaseIds"] == []
 
 
 def test_only_editors_can_create_and_delete_apps(client: TestClient):
@@ -118,7 +126,12 @@ def test_only_editors_can_create_and_delete_apps(client: TestClient):
     assert created["status"] == "draft"
     assert created["type"] == "simple"
     assert client.delete(f"/api/apps/{created['id']}", headers=USER).status_code == 403
-    assert client.delete(f"/api/apps/{created['id']}", headers=MANAGER).status_code == 200
+    # 登录权限（M3）：知识库管理员不再管应用；应用开发者只能删自己负责或同部门的应用
+    assert client.delete(f"/api/apps/{created['id']}", headers=MANAGER).status_code == 403
+    assert client.delete(f"/api/apps/{created['id']}", headers=DEVELOPER).status_code == 403
+    own = client.post("/api/apps", headers=DEVELOPER, json={"name": "开发者的应用", "scene": "office"}).json()
+    assert client.delete(f"/api/apps/{own['id']}", headers=DEVELOPER).status_code == 200
+    assert client.delete(f"/api/apps/{created['id']}", headers=ADMIN).status_code == 200
     assert client.get(f"/api/apps/{created['id']}", headers=ADMIN).status_code == 404
 
 
@@ -151,7 +164,7 @@ def test_list_filters_by_scene_type_and_keyword(client: TestClient):
 
 
 def test_templates_and_create_from_template(client: TestClient):
-    templates = client.get("/api/app-templates", headers=MANAGER).json()
+    templates = client.get("/api/app-templates", headers=DEVELOPER).json()
     assert {"article", "weekly-report", "policy-qa", "meeting-minutes"} <= {item["key"] for item in templates}
     assert client.get("/api/app-templates", headers=USER).status_code == 403
     created = client.post("/api/apps/from-template/policy-qa", headers=ADMIN, json={})
@@ -420,18 +433,19 @@ def test_app_conversation_persists_steps_and_feedback(client: TestClient, world)
     assert assistant["citations"][0]["documentId"] == world.document_id
     assert assistant["feedback"] == ""
 
-    liked = client.post(f"/api/messages/{assistant['id']}/feedback", headers=USER, json={"value": "up"}).json()
+    # 登录权限（M3）：对话是各人自己的，评价只能评自己对话里的回答，所以这里用对话的主人（管理员）操作
+    liked = client.post(f"/api/messages/{assistant['id']}/feedback", headers=ADMIN, json={"value": "up"}).json()
     assert liked["feedback"] == "up"
     disliked = client.post(
-        f"/api/messages/{assistant['id']}/feedback", headers=USER, json={"value": "down", "reason": "答非所问"}
+        f"/api/messages/{assistant['id']}/feedback", headers=ADMIN, json={"value": "down", "reason": "答非所问"}
     ).json()
     assert (disliked["feedback"], disliked["feedbackReason"]) == ("down", "答非所问")
-    cleared = client.post(f"/api/messages/{assistant['id']}/feedback", headers=USER, json={"value": ""}).json()
+    cleared = client.post(f"/api/messages/{assistant['id']}/feedback", headers=ADMIN, json={"value": ""}).json()
     assert (cleared["feedback"], cleared["feedbackReason"]) == ("", "")
 
-    assert client.post(f"/api/messages/{user_message['id']}/feedback", headers=USER, json={"value": "up"}).status_code == 400
-    assert client.post("/api/messages/missing/feedback", headers=USER, json={"value": "up"}).status_code == 404
-    assert client.post(f"/api/messages/{assistant['id']}/feedback", headers=USER, json={"value": "bad"}).status_code == 422
+    assert client.post(f"/api/messages/{user_message['id']}/feedback", headers=ADMIN, json={"value": "up"}).status_code == 400
+    assert client.post("/api/messages/missing/feedback", headers=ADMIN, json={"value": "up"}).status_code == 404
+    assert client.post(f"/api/messages/{assistant['id']}/feedback", headers=ADMIN, json={"value": "bad"}).status_code == 422
 
     assert [item["id"] for item in client.get(f"/api/apps/{app_id}/conversations", headers=ADMIN).json()] == [conversation["id"]]
     assert client.get("/api/conversations", headers=ADMIN).json() == []
