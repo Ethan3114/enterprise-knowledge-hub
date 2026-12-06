@@ -32,6 +32,7 @@ def migrate_enterprise(connection) -> None:
     })
     first_kbs = _add_columns(connection, "knowledge_bases", {"owner_id": "TEXT", "dept_id": "TEXT"})
     _add_columns(connection, "conversations", {"user_id": "TEXT"})
+    _add_columns(connection, "users", {"must_change_password": "INTEGER NOT NULL DEFAULT 0"})
     _add_columns(connection, "query_logs", {
         "app_id": "TEXT",
         "app_version": "INTEGER NOT NULL DEFAULT 0",

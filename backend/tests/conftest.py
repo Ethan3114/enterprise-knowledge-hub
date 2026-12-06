@@ -14,6 +14,8 @@ ROLE_ACCOUNTS = {"admin": "admin", "developer": "t-developer", "manager": "t-man
 def isolate_data(tmp_path, monkeypatch):
     monkeypatch.setenv("KNOWLEDGE_HUB_DATA", str(tmp_path))
     assert data_dir() == tmp_path
+    # 旧测试大量直接用 admin/admin123 登录；「首次必须改密码」默认关掉，专门的测试（test_password_change.py）再打开。
+    monkeypatch.setenv("HUB_FORCE_PASSWORD_CHANGE", "0")
 
 
 @pytest.fixture(autouse=True)

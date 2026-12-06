@@ -65,6 +65,8 @@ class UserIn(BaseModel):
     password: str
     role: str = "user"
     dept_id: str | None = Field(default=None, alias="deptId")
+    # 要求这个人第一次登录后先改密码（管理员给别人设初始密码时勾选）。
+    must_change_password: bool = Field(default=False, alias="mustChangePassword")
 
 
 class UserPatch(BaseModel):
@@ -74,6 +76,7 @@ class UserPatch(BaseModel):
     dept_id: str | None = Field(default=None, alias="deptId")
     status: str | None = None
     password: str | None = None
+    must_change_password: bool | None = Field(default=None, alias="mustChangePassword")
 
 
 class DepartmentIn(BaseModel):
@@ -97,6 +100,7 @@ def me_out(user: User) -> dict:
         "roleLabel": ROLE_LABELS[user.role],
         "deptId": user.dept_id,
         "deptName": user.dept_name,
+        "mustChangePassword": user.must_change_password,
     }
 
 
@@ -153,6 +157,9 @@ def change_password(
     stored = get_password_hash(user.id)
     if stored is None or not verify_password(payload.old_password, stored):
         raise AppError("原密码不对", 400)
+    if payload.new_password == payload.old_password:
+        raise AppError("新密码不能和原密码一样", 400)
+    # 改密码的同时会清掉「必须改密码」标记（见 update_user）。
     update_user(user.id, {"password": payload.new_password})
     # 改完密码，其他地方登录的会话全部失效，只保留当前这个。
     delete_user_sessions(user.id, keep_token=token)
@@ -169,7 +176,9 @@ def read_users(_user: User = Depends(require_role("admin"))) -> list[dict]:
 def create_user_route(payload: UserIn, user: User = Depends(require_role("admin"))) -> dict:
     account = _clean_text(payload.account, "账号", 40)
     name = _clean_text(payload.name, "姓名", 40)
-    created = create_user(account, name, payload.password, payload.role, payload.dept_id)
+    created = create_user(
+        account, name, payload.password, payload.role, payload.dept_id, payload.must_change_password
+    )
     audit.record(user, "创建成员", "user", created["id"], name, f"账号 {account}，角色 {ROLE_LABELS[payload.role]}")
     return created
 
@@ -201,6 +210,10 @@ def patch_user(user_id: str, payload: UserPatch, user: User = Depends(require_ro
     if payload.password:
         changes["password"] = payload.password
         notes.append("重置了密码")
+    if payload.must_change_password is not None:
+        changes["mustChangePassword"] = payload.must_change_password
+        if payload.must_change_password:
+            notes.append("要求下次登录先改密码")
     updated = update_user(user_id, changes)
     # 停用、改密码后，这个人已有的登录立刻失效。
     if updated["status"] != "active" or payload.password:
