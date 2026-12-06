@@ -9,10 +9,14 @@ from fastapi.responses import JSONResponse
 
 from .app_store import seed_builtin_apps
 from .errors import AppError
+from .migrate_enterprise import adopt_legacy_conversations, encrypt_plain_api_keys
 from .routes import router
 from .routes_apps import router as apps_router
+from .routes_auth import router as auth_router
+from .routes_enterprise import router as enterprise_router
 from .routes_kb import router as kb_router
 from .store import startup
+from .store_users import ensure_default_admin
 
 
 class UTF8JSONResponse(JSONResponse):
@@ -23,6 +27,10 @@ class UTF8JSONResponse(JSONResponse):
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     startup()
+    # 第一次启动：建默认管理员；升级前的明文密钥加密；没有主人的老对话划给管理员。
+    ensure_default_admin()
+    encrypt_plain_api_keys()
+    adopt_legacy_conversations()
     # 内置应用（写文章、写周报）已经存在就不动，不存在就建好。
     seed_builtin_apps()
     yield
@@ -44,6 +52,8 @@ def create_app() -> FastAPI:
     app.include_router(router)
     app.include_router(apps_router)
     app.include_router(kb_router)
+    app.include_router(auth_router)
+    app.include_router(enterprise_router)
     return app
 
 

@@ -9,7 +9,9 @@ import numpy as np
 
 from .config import files_dir
 from .db import init_db, transaction
+from . import secret_box
 from .metadata import normalize_metadata, tag_text
+from .migrate_enterprise import adopt_legacy_conversations, encrypt_plain_api_keys, migrate_enterprise
 from .textutil import search_tokens
 
 def now() -> str:
@@ -199,9 +201,13 @@ def list_providers() -> list[dict]:
     return [provider_out(row) for row in rows]
 
 
-def get_provider_row(provider_id: str):
+def get_provider_row(provider_id: str) -> dict | None:
+    """服务商一行（字典）。api_key 已解密，只在后端内部使用，绝不返回给页面。"""
     with transaction() as connection:
-        return connection.execute("SELECT * FROM providers WHERE id = ?", (provider_id,)).fetchone()
+        row = connection.execute("SELECT * FROM providers WHERE id = ?", (provider_id,)).fetchone()
+    if row is None:
+        return None
+    return {**dict(row), "api_key": secret_box.decrypt(row["api_key"])}
 
 
 def insert_provider(kind: str, name: str, base_url: str, api_key: str) -> dict:
@@ -213,7 +219,7 @@ def insert_provider(kind: str, name: str, base_url: str, api_key: str) -> dict:
             INSERT INTO providers(id, kind, name, base_url, api_key, created_at)
             VALUES (?, ?, ?, ?, ?, ?)
             """,
-            (provider_id, kind, name, base_url, api_key, timestamp),
+            (provider_id, kind, name, base_url, secret_box.encrypt(api_key), timestamp),
         )
         row = connection.execute("SELECT * FROM providers WHERE id = ?", (provider_id,)).fetchone()
     return provider_out(row)
@@ -269,7 +275,7 @@ def get_model_bundle(model_config_id: str) -> tuple[dict, dict] | None:
         "kind": row["provider_kind"],
         "name": row["provider_name"],
         "base_url": row["base_url"],
-        "api_key": row["api_key"],
+        "api_key": secret_box.decrypt(row["api_key"]),
     }
     model = {
         "id": row["id"],
@@ -410,6 +416,11 @@ def insert_knowledge_base(name: str, description: str, kb_type: str = "general",
             ) VALUES (?, ?, ?, 'draft', NULL, NULL, 1, 1, 1, 600, 80, 'recursive', 200, 'hybrid', 20, 0.3, 6000, 1, 1, 0, ?, ?, ?, ?)
             """,
             (knowledge_base_id, name, description, kb_type, color, timestamp, timestamp),
+        )
+        # 新知识库默认全员「仅通过应用使用」；要开放直接对话、让别人编辑，在知识库设置里加协作者。
+        connection.execute(
+            "INSERT INTO kb_members(kb_id, subject_type, subject_id, perm) VALUES (?, 'all', '', 'app')",
+            (knowledge_base_id,),
         )
     created = get_knowledge_base(knowledge_base_id)
     assert created is not None
@@ -719,32 +730,32 @@ def normalize_vector(vector: list[float]) -> tuple[bytes, int]:
     return array.tobytes(), int(array.shape[0])
 
 
-def insert_conversation(title: str, app_id: str | None = None) -> dict:
-    """新建对话。app_id 不为空表示这是某个应用下的对话。"""
+def insert_conversation(title: str, app_id: str | None = None, user_id: str | None = None) -> dict:
+    """新建对话。app_id 不为空表示这是某个应用下的对话；user_id 是对话的主人。"""
     timestamp = now()
     conversation_id = new_id()
     with transaction() as connection:
         connection.execute(
             """
-            INSERT INTO conversations(id, title, knowledge_base_ids, model_config_id, route_mode, app_id, created_at, updated_at)
-            VALUES (?, ?, '[]', NULL, 'manual', ?, ?, ?)
+            INSERT INTO conversations(id, title, knowledge_base_ids, model_config_id, route_mode, app_id, user_id, created_at, updated_at)
+            VALUES (?, ?, '[]', NULL, 'manual', ?, ?, ?, ?)
             """,
-            (conversation_id, title, app_id, timestamp, timestamp),
+            (conversation_id, title, app_id, user_id, timestamp, timestamp),
         )
     return get_conversation(conversation_id)
 
 
-def list_conversations(app_id: str | None = None) -> list[dict]:
-    """不传 app_id：只列「在线对话」页的普通对话；传了：只列这个应用下的对话。"""
+def list_conversations(app_id: str | None = None, user_id: str | None = None) -> list[dict]:
+    """不传 app_id：只列「在线对话」页的普通对话；传了：只列这个应用下的对话。传 user_id 只列这个人的。"""
+    clauses = ["app_id IS NULL"] if app_id is None else ["app_id = ?"]
+    params: list = [] if app_id is None else [app_id]
+    if user_id is not None:
+        clauses.append("user_id = ?")
+        params.append(user_id)
     with transaction() as connection:
-        if app_id is None:
-            rows = connection.execute(
-                "SELECT * FROM conversations WHERE app_id IS NULL ORDER BY updated_at DESC"
-            ).fetchall()
-        else:
-            rows = connection.execute(
-                "SELECT * FROM conversations WHERE app_id = ? ORDER BY updated_at DESC", (app_id,)
-            ).fetchall()
+        rows = connection.execute(
+            f"SELECT * FROM conversations WHERE {' AND '.join(clauses)} ORDER BY updated_at DESC", params
+        ).fetchall()
     return [_conversation_out(row) for row in rows]
 
 
@@ -842,22 +853,27 @@ def set_message_feedback(message_id: str, value: str, reason: str) -> dict:
             "UPDATE messages SET feedback = ?, feedback_reason = ? WHERE id = ?",
             (value, reason if value == "down" else "", message_id),
         )
+        # 日志里的「反馈」列跟着这条回答的评价走。
+        connection.execute("UPDATE query_logs SET feedback = ? WHERE message_id = ?", (value, message_id))
     row = get_message_row(message_id)
     assert row is not None
     return _message_out(row)
 
 
-def insert_log(entry: dict) -> None:
+def insert_log(entry: dict) -> str:
+    """写一条日志，返回日志编号（也就是页面上的 Trace ID）。应用级字段都是可选的。"""
+    log_id = new_id()
     with transaction() as connection:
         connection.execute(
             """
             INSERT INTO query_logs(
               id, kind, conversation_id, query, knowledge_base_ids, knowledge_base_names, model_name,
-              prompt_tokens, completion_tokens, duration_ms, status, error, role, created_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+              prompt_tokens, completion_tokens, duration_ms, status, error, role, created_at,
+              app_id, app_version, user_id, channel, turns, outcome, trace, question, message_id
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
-                new_id(),
+                log_id,
                 entry["kind"],
                 entry.get("conversation_id"),
                 entry["query"],
@@ -871,8 +887,18 @@ def insert_log(entry: dict) -> None:
                 entry.get("error"),
                 entry["role"],
                 now(),
+                entry.get("app_id"),
+                int(entry.get("app_version") or 0),
+                entry.get("user_id"),
+                entry.get("channel") or "",
+                int(entry.get("turns") or 0),
+                entry.get("outcome") or "",
+                entry.get("trace") or "",
+                entry.get("question") or "",
+                entry.get("message_id"),
             ),
         )
+    return log_id
 
 
 def query_logs(filters: dict) -> list[dict]:
@@ -985,6 +1011,7 @@ def _conversation_out(row) -> dict:
         "modelConfigId": row["model_config_id"],
         "routeMode": row["route_mode"],
         "appId": row["app_id"] if "app_id" in row.keys() else None,
+        "userId": row["user_id"] if "user_id" in row.keys() else None,
         "createdAt": row["created_at"],
         "updatedAt": row["updated_at"],
     }
@@ -1076,6 +1103,7 @@ def _migrate(connection) -> None:
         connection.execute("ALTER TABLE messages ADD COLUMN steps TEXT NOT NULL DEFAULT '[]'")
     _migrate_knowledge_upgrade(connection)
     _remove_openrouter(connection)
+    migrate_enterprise(connection)
 
 
 def _add_columns(connection, table: str, columns: dict[str, str]) -> None:

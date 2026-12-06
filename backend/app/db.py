@@ -6,6 +6,7 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 
 from .config import database_path
+from .schema_enterprise import ENTERPRISE_SCHEMA
 
 _LOCK = threading.RLock()
 
@@ -217,6 +218,7 @@ def transaction() -> Iterator[sqlite3.Connection]:
 def init_db() -> None:
     with transaction() as connection:
         connection.executescript(SCHEMA)
+        connection.executescript(ENTERPRISE_SCHEMA)
         connection.execute(
             "INSERT OR IGNORE INTO vision_settings(id, model_config_id, saved_at) VALUES (1, NULL, NULL)"
         )

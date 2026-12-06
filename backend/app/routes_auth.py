@@ -1,0 +1,255 @@
+"""登录、当前用户、成员与部门管理、审计日志的接口。
+
+  POST /api/auth/login      账号密码登录，成功后浏览器拿到登录 Cookie
+  POST /api/auth/logout     退出登录，Cookie 立即作废
+  GET  /api/me              我是谁（姓名、部门、角色）
+  POST /api/me/password     改自己的密码
+  GET/POST/PATCH /api/users 成员管理（仅平台管理员）
+  GET/POST/PATCH/DELETE /api/departments  部门管理（读取所有人可用，修改仅平台管理员）
+  GET  /api/directory       部门和成员的简要名单，给「选择可见范围/协作者」用
+  GET  /api/audit-logs      审计日志（仅平台管理员）
+"""
+
+from fastapi import APIRouter, Depends, Query, Response
+from pydantic import BaseModel, ConfigDict, Field
+
+from . import audit
+from .auth import (
+    ROLE_LABELS,
+    ROLES,
+    SESSION_COOKIE,
+    SESSION_DAYS,
+    User,
+    create_session,
+    current_user,
+    delete_session,
+    delete_user_sessions,
+    login,
+    require_role,
+    session_token,
+    verify_password,
+)
+from .errors import AppError
+from .store_users import (
+    create_department,
+    create_user,
+    delete_department,
+    get_password_hash,
+    get_user,
+    list_departments,
+    list_users,
+    update_department,
+    update_user,
+)
+
+router = APIRouter(prefix="/api")
+
+
+class LoginIn(BaseModel):
+    account: str
+    password: str
+
+
+class PasswordIn(BaseModel):
+    model_config = ConfigDict(populate_by_name=True)
+    old_password: str = Field(alias="oldPassword")
+    new_password: str = Field(alias="newPassword")
+
+
+class UserIn(BaseModel):
+    model_config = ConfigDict(populate_by_name=True)
+    account: str
+    name: str
+    password: str
+    role: str = "user"
+    dept_id: str | None = Field(default=None, alias="deptId")
+
+
+class UserPatch(BaseModel):
+    model_config = ConfigDict(populate_by_name=True)
+    name: str | None = None
+    role: str | None = None
+    dept_id: str | None = Field(default=None, alias="deptId")
+    status: str | None = None
+    password: str | None = None
+
+
+class DepartmentIn(BaseModel):
+    model_config = ConfigDict(populate_by_name=True)
+    name: str
+    parent_id: str | None = Field(default=None, alias="parentId")
+
+
+class DepartmentPatch(BaseModel):
+    model_config = ConfigDict(populate_by_name=True)
+    name: str | None = None
+    parent_id: str | None = Field(default=None, alias="parentId")
+
+
+def me_out(user: User) -> dict:
+    return {
+        "id": user.id,
+        "account": user.account,
+        "name": user.name,
+        "role": user.role,
+        "roleLabel": ROLE_LABELS[user.role],
+        "deptId": user.dept_id,
+        "deptName": user.dept_name,
+    }
+
+
+def _clean_text(value: str, label: str, limit: int) -> str:
+    text = value.strip()
+    if not text or len(text) > limit:
+        raise AppError(f"{label}需要在 1 到 {limit} 个字符之间")
+    return text
+
+
+@router.post("/auth/login")
+def login_route(payload: LoginIn, response: Response) -> dict:
+    user = login(payload.account, payload.password)
+    token, expires = create_session(user.id)
+    # HttpOnly：页面上的脚本读不到这个 Cookie；SameSite=Lax：别的网站发起的请求不会带上它。
+    response.set_cookie(
+        SESSION_COOKIE,
+        token,
+        max_age=SESSION_DAYS * 24 * 3600,
+        expires=expires.astimezone(),
+        httponly=True,
+        samesite="lax",
+        path="/",
+    )
+    return {"user": me_out(user), "token": token, "expiresAt": expires.isoformat(timespec="seconds")}
+
+
+@router.post("/auth/logout")
+def logout_route(response: Response, token: str | None = Depends(session_token)) -> dict:
+    if token:
+        delete_session(token)
+    response.delete_cookie(SESSION_COOKIE, path="/")
+    return {"loggedOut": True}
+
+
+@router.get("/me")
+def read_me(user: User = Depends(current_user)) -> dict:
+    return me_out(user)
+
+
+@router.post("/me/password")
+def change_password(
+    payload: PasswordIn,
+    user: User = Depends(current_user),
+    token: str | None = Depends(session_token),
+) -> dict:
+    stored = get_password_hash(user.id)
+    if stored is None or not verify_password(payload.old_password, stored):
+        raise AppError("原密码不对", 400)
+    update_user(user.id, {"password": payload.new_password})
+    # 改完密码，其他地方登录的会话全部失效，只保留当前这个。
+    delete_user_sessions(user.id, keep_token=token)
+    audit.record(user, "修改自己的密码", "user", user.id, user.name)
+    return {"changed": True}
+
+
+@router.get("/users")
+def read_users(_user: User = Depends(require_role("admin"))) -> list[dict]:
+    return list_users()
+
+
+@router.post("/users")
+def create_user_route(payload: UserIn, user: User = Depends(require_role("admin"))) -> dict:
+    account = _clean_text(payload.account, "账号", 40)
+    name = _clean_text(payload.name, "姓名", 40)
+    created = create_user(account, name, payload.password, payload.role, payload.dept_id)
+    audit.record(user, "创建成员", "user", created["id"], name, f"账号 {account}，角色 {ROLE_LABELS[payload.role]}")
+    return created
+
+
+@router.patch("/users/{user_id}")
+def patch_user(user_id: str, payload: UserPatch, user: User = Depends(require_role("admin"))) -> dict:
+    existing = get_user(user_id)
+    if existing is None:
+        raise AppError("用户不存在", 404)
+    changes: dict = {}
+    notes: list[str] = []
+    if payload.name is not None:
+        changes["name"] = _clean_text(payload.name, "姓名", 40)
+    if payload.role is not None:
+        if payload.role not in ROLES:
+            raise AppError("请选择角色")
+        changes["role"] = payload.role
+        if payload.role != existing["role"]:
+            notes.append(f"角色改为 {ROLE_LABELS[payload.role]}")
+    if "dept_id" in payload.model_fields_set:
+        changes["deptId"] = payload.dept_id
+        notes.append("调整了部门")
+    if payload.status is not None:
+        if payload.status not in {"active", "disabled"}:
+            raise AppError("状态只能是启用或停用")
+        changes["status"] = payload.status
+        if payload.status != existing["status"]:
+            notes.append("启用" if payload.status == "active" else "停用")
+    if payload.password:
+        changes["password"] = payload.password
+        notes.append("重置了密码")
+    updated = update_user(user_id, changes)
+    # 停用、改密码后，这个人已有的登录立刻失效。
+    if updated["status"] != "active" or payload.password:
+        delete_user_sessions(user_id)
+    audit.record(user, "修改成员", "user", user_id, updated["name"], "；".join(notes))
+    return updated
+
+
+@router.get("/departments")
+def read_departments(_user: User = Depends(current_user)) -> list[dict]:
+    return list_departments()
+
+
+@router.post("/departments")
+def create_department_route(payload: DepartmentIn, user: User = Depends(require_role("admin"))) -> dict:
+    name = _clean_text(payload.name, "部门名称", 40)
+    created = create_department(name, payload.parent_id)
+    audit.record(user, "创建部门", "department", created["id"], name)
+    return created
+
+
+@router.patch("/departments/{dept_id}")
+def patch_department(dept_id: str, payload: DepartmentPatch, user: User = Depends(require_role("admin"))) -> dict:
+    name = _clean_text(payload.name, "部门名称", 40) if payload.name is not None else None
+    updated = update_department(
+        dept_id, name, payload.parent_id, set_parent="parent_id" in payload.model_fields_set
+    )
+    audit.record(user, "修改部门", "department", dept_id, updated["name"])
+    return updated
+
+
+@router.delete("/departments/{dept_id}")
+def remove_department(dept_id: str, user: User = Depends(require_role("admin"))) -> dict:
+    name = next((item["name"] for item in list_departments() if item["id"] == dept_id), "")
+    delete_department(dept_id)
+    audit.record(user, "删除部门", "department", dept_id, name)
+    return {"deleted": True}
+
+
+@router.get("/directory")
+def read_directory(_user: User = Depends(current_user)) -> dict:
+    """部门和启用中成员的简要名单（不含账号和角色），用来选「可见范围」和「协作者」。"""
+    return {
+        "departments": [{"id": item["id"], "name": item["name"], "parentId": item["parentId"]} for item in list_departments()],
+        "users": [
+            {"id": item["id"], "name": item["name"], "deptId": item["deptId"], "deptName": item["deptName"]}
+            for item in list_users()
+            if item["status"] == "active"
+        ],
+    }
+
+
+@router.get("/audit-logs")
+def read_audit_logs(
+    q: str | None = None,
+    action: str | None = None,
+    limit: int = Query(default=200, ge=1, le=500),
+    _user: User = Depends(require_role("admin")),
+) -> list[dict]:
+    return audit.list_audit(q=q, action=action, limit=limit)
+

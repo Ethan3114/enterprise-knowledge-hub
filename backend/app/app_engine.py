@@ -22,8 +22,12 @@ from datetime import datetime
 from langchain_core.messages import HumanMessage, SystemMessage
 
 from . import clients
+from . import access
 from .app_schema import validate_draft
-from .app_store import get_app
+from .app_store import get_app, get_app_row
+from .app_versions import live_config, live_version_number
+from .auth import User
+from .log_trace import build_trace, outcome_of
 from .dialogue import (
     NO_HIT_ANSWER,
     REWRITE_PROMPT,
@@ -49,12 +53,6 @@ from .store import (
 FORBIDDEN_ANSWER = "这个话题不在本应用的服务范围内，我没法回答。"
 EMPTY_PLACEHOLDER = "（未填写）"
 _VARIABLE = re.compile(r"\{\{\s*([^{}]+?)\s*\}\}")
-
-
-def ensure_usable(app: dict, role: str) -> None:
-    """「使用者」角色只能用已上线的应用；管理员和知识库管理人员可以试用草稿。"""
-    if role == "user" and app["status"] != "published":
-        raise AppError("这个应用还没有上线", 403)
 
 
 def render_prompt(template: str, variables: dict[str, str]) -> str:
@@ -129,6 +127,9 @@ class TurnPlan:
     knowledge_base_ids: list[str]
     provider: dict
     model: dict
+    # 提问人和这次用的是哪个线上版本（0 表示草稿），检索过滤和日志都要用。
+    user: User | None = None
+    app_version: int = 0
 
 
 @dataclass
@@ -153,15 +154,31 @@ def prepare_turn(
     fields: dict,
     knowledge_base_ids: list[str] | None,
     model_config_id: str | None,
+    user: User | None = None,
+    app_version: int = 0,
 ) -> TurnPlan:
     """开始回答前的检查。请求里没给知识库或模型时，用应用配置里的。"""
     request_text = build_request_text(draft, fields, question)
     effective_kb = list(knowledge_base_ids or draft["knowledgeBaseIds"])
+    _check_requested_knowledge_bases(effective_kb, draft, user)
     # 没有知识库只在「允许自由回答」时可以（比如会议纪要整理）。
     if not effective_kb and draft["retrieval"]["noHitPolicy"] == "refuse":
         raise AppError("请选择至少一个知识库")
     provider, model = _bundle(model_config_id or draft["model"]["modelConfigId"], "llm", "对话")
-    return TurnPlan(app, draft, fields, request_text, effective_kb, provider, model)
+    return TurnPlan(app, draft, fields, request_text, effective_kb, provider, model, user, app_version)
+
+
+def _check_requested_knowledge_bases(knowledge_base_ids: list[str], draft: dict, user: User | None) -> None:
+    """请求里临时指定的知识库（比如「写文章」让使用者自己选库），如果不在应用自己配置的范围里，
+    提问人至少要对它有「仅通过应用使用」这一档权限——在应用里使用它，正是这一档的含义。"""
+    if user is None or user.is_admin:
+        return
+    extra = [item for item in knowledge_base_ids if item not in draft["knowledgeBaseIds"]]
+    if not extra:
+        return
+    perms = access.kb_perm_map(user)
+    if any(item not in perms for item in extra):
+        raise AppError("你没有所选知识库的访问权限", 403)
 
 
 def _system_prompt(plan: TurnPlan, has_context: bool) -> str:
@@ -226,6 +243,7 @@ def run_turn(plan: TurnPlan, previous: tuple[str, str], output: TurnOutput) -> I
             plan.request_text,
             rewrite if previous_user else None,
             _retrieval_overrides(draft),
+            access.viewer_of(plan.user) if plan.user else None,
         )
         detail = f"命中 {len(hits)} 条资料" if hits else "没有找到相关资料"
         if search_query != plan.request_text:
@@ -264,9 +282,12 @@ def _speak(text: str, output: TurnOutput) -> Iterator[dict]:
         yield {"type": "token", "text": character}
 
 
-def _log(plan: TurnPlan, role: str, prefix: str, conversation_id: str | None, status: str,
-         error: str | None, duration_ms: int, output: TurnOutput | None) -> None:
+def _log(plan: TurnPlan, prefix: str, conversation_id: str | None, status: str,
+         error: str | None, duration_ms: int, output: TurnOutput | None, *, channel: str,
+         message_id: str | None = None, turns: int = 1) -> None:
     usage = output.usage if output else {}
+    citations = output.citations if output else []
+    user = plan.user
     insert_log(
         {
             "kind": "app",
@@ -280,7 +301,19 @@ def _log(plan: TurnPlan, role: str, prefix: str, conversation_id: str | None, st
             "duration_ms": duration_ms,
             "status": status,
             "error": error,
-            "role": role,
+            "role": user.role if user else "",
+            "app_id": plan.app["id"],
+            "app_version": plan.app_version,
+            "user_id": user.id if user else None,
+            "channel": channel,
+            "turns": turns,
+            "outcome": outcome_of(status, bool(plan.knowledge_base_ids), len(citations)),
+            "question": plan.request_text,
+            "message_id": message_id,
+            "trace": build_trace(
+                output.steps.steps if output else [], citations, usage,
+                output.answer if output and status == "success" else "", error,
+            ),
         }
     )
 
@@ -294,19 +327,22 @@ def _iter_stateless(
     knowledge_base_ids: list[str] | None,
     model_config_id: str | None,
     previous: tuple[str, str],
-    role: str,
+    user: User,
     log_prefix: str,
+    channel: str,
+    app_version: int,
 ) -> Iterator[dict]:
     plan = prepare_turn(
         app, draft, question=question, fields=fields,
         knowledge_base_ids=knowledge_base_ids, model_config_id=model_config_id,
+        user=user, app_version=app_version,
     )
     started = time.perf_counter()
     output = TurnOutput()
     try:
         yield from run_turn(plan, previous, output)
         duration_ms = int((time.perf_counter() - started) * 1000)
-        _log(plan, role, log_prefix, None, "success", None, duration_ms, output)
+        _log(plan, log_prefix, None, "success", None, duration_ms, output, channel=channel)
         yield {
             "type": "done",
             "promptTokens": int(output.usage.get("input_tokens") or 0),
@@ -317,16 +353,27 @@ def _iter_stateless(
         message = error.message if isinstance(error, AppError) else redact(str(error))
         output.steps.fail_open_steps(message)
         duration_ms = int((time.perf_counter() - started) * 1000)
-        _log(plan, role, log_prefix, None, "failed", message, duration_ms, None)
+        _log(plan, log_prefix, None, "failed", message, duration_ms, output, channel=channel)
         yield {"type": "error", "message": message}
 
 
-def _load_app(app_id: str, role: str) -> dict:
-    app = get_app(app_id)
-    if app is None:
+def _load_app(app_id: str, user: User) -> dict:
+    """读取应用并确认这个人能用（已发布且在可见范围内；编辑者可以用草稿）。"""
+    row = get_app_row(app_id)
+    if row is None:
         raise AppError("应用不存在", 404)
-    ensure_usable(app, role)
+    access.ensure_can_use(user, row)
+    app = get_app(app_id)
+    assert app is not None
     return app
+
+
+def _runtime(app: dict) -> tuple[dict, int]:
+    """正式使用时跑哪份配置：有线上版本就用线上版本，否则（只有编辑者能碰到的草稿应用）用草稿。"""
+    config = live_config(app["id"])
+    if config is None:
+        return app["draft"], 0
+    return config, live_version_number(app["id"])
 
 
 def iter_app_run(
@@ -334,15 +381,16 @@ def iter_app_run(
     knowledge_base_ids: list[str] | None,
     model_config_id: str | None,
     fields: dict,
-    role: str,
+    user: User,
     question: str = "",
 ) -> Iterator[dict]:
-    """无状态运行：用已保存的应用配置生成一次结果（旧接口 /apps/{id}/run 走这里）。"""
-    app = _load_app(app_id, role)
+    """无状态运行：用应用的线上版本生成一次结果（旧接口 /apps/{id}/run 走这里）。"""
+    app = _load_app(app_id, user)
+    config, version = _runtime(app)
     yield from _iter_stateless(
-        app, app["draft"], question=question, fields=fields,
+        app, config, question=question, fields=fields,
         knowledge_base_ids=knowledge_base_ids, model_config_id=model_config_id,
-        previous=("", ""), role=role, log_prefix="",
+        previous=("", ""), user=user, log_prefix="", channel="workbench", app_version=version,
     )
 
 
@@ -355,17 +403,17 @@ def iter_app_debug(
     history: list[dict],
     knowledge_base_ids: list[str] | None,
     model_config_id: str | None,
-    role: str,
+    user: User,
 ) -> Iterator[dict]:
     """调试：优先用页面带来的「还没保存的草稿」，没带就用已保存的。调试对话不落库。"""
-    app = _load_app(app_id, role)
+    app = _load_app(app_id, user)
     effective = validate_draft(draft) if draft is not None else app["draft"]
     # 页面传来的历史只取上一轮成功的问答，和正式对话的规则一致。
     messages = [{"role": item["role"], "content": item["content"], "status": "success"} for item in history]
     yield from _iter_stateless(
         app, effective, question=question, fields=fields,
         knowledge_base_ids=knowledge_base_ids, model_config_id=model_config_id,
-        previous=previous_exchange(messages), role=role, log_prefix="【调试】",
+        previous=previous_exchange(messages), user=user, log_prefix="【调试】", channel="debug", app_version=0,
     )
 
 
@@ -376,19 +424,23 @@ def iter_app_conversation_turn(
     fields: dict,
     knowledge_base_ids: list[str] | None,
     model_config_id: str | None,
-    role: str,
+    user: User,
 ) -> Iterator[dict]:
     """应用对话里的一轮：消息、引用、过程步骤都存进数据库，刷新页面后还在。"""
     conversation = get_conversation(conversation_id)
     if conversation is None or not conversation.get("appId"):
         raise AppError("对话不存在", 404)
-    app = _load_app(conversation["appId"], role)
+    app = _load_app(conversation["appId"], user)
+    config, version = _runtime(app)
     plan = prepare_turn(
-        app, app["draft"], question=question, fields=fields,
+        app, config, question=question, fields=fields,
         knowledge_base_ids=knowledge_base_ids, model_config_id=model_config_id,
+        user=user, app_version=version,
     )
     started = time.perf_counter()
-    previous = previous_exchange(previous_messages(conversation_id))
+    previous_rows = previous_messages(conversation_id)
+    previous = previous_exchange(previous_rows)
+    turns = sum(1 for item in previous_rows if item["role"] == "user") + 1
     user_message_id = insert_message(conversation_id, "user", plan.request_text)
     title = conversation["title"]
     if title == "新对话":
@@ -411,7 +463,8 @@ def iter_app_conversation_turn(
             status="success",
             steps=output.steps.steps,
         )
-        _log(plan, role, "", conversation_id, "success", None, duration_ms, output)
+        _log(plan, "", conversation_id, "success", None, duration_ms, output,
+             channel="workbench", message_id=assistant_id, turns=turns)
         yield {
             "type": "done",
             "messageId": assistant_id,
@@ -433,7 +486,8 @@ def iter_app_conversation_turn(
             status="cancelled",
             steps=output.steps.steps,
         )
-        _log(plan, role, "", conversation_id, "cancelled", None, duration_ms, None)
+        _log(plan, "", conversation_id, "cancelled", None, duration_ms, output,
+             channel="workbench", message_id=assistant_id, turns=turns)
         raise
     except Exception as error:
         message = error.message if isinstance(error, AppError) else redact(str(error))
@@ -449,5 +503,6 @@ def iter_app_conversation_turn(
             status="failed",
             steps=output.steps.steps,
         )
-        _log(plan, role, "", conversation_id, "failed", message, duration_ms, None)
+        _log(plan, "", conversation_id, "failed", message, duration_ms, output,
+             channel="workbench", message_id=assistant_id, turns=turns)
         yield {"type": "error", "message": message}
