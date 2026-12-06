@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
-import { RobotOutlined, SendOutlined } from '@ant-design/icons';
-import { Button, Checkbox, Collapse, Drawer, Input, Select, Space, Tag, Typography } from 'antd';
+import { CheckOutlined, CloseOutlined, CustomerServiceOutlined, PaperClipOutlined, RobotOutlined, SendOutlined } from '@ant-design/icons';
+import { App, Button, Checkbox, Collapse, Drawer, Input, Select, Space, Tag, Typography } from 'antd';
 import type { FormField } from '../appDomain';
 import type { ChatMessage, RetrievalHit } from '../domain';
+import type { UploadedFile } from '../uploads';
 import ChunkTags from './ChunkTags';
 import FeedbackButtons from './FeedbackButtons';
 import StepBar from './StepBar';
@@ -14,8 +15,12 @@ interface AppChatProps {
   suggestions: string[];
   messages: ChatMessage[];
   streaming: boolean;
-  /** 发送：question 是输入框里的话（表单应用可以为空），fields 是表单当前的填写内容 */
-  onSend: (question: string, fields: Record<string, string>) => void;
+  /** 发送：question 是输入框里的话（表单应用可以为空），fields 是表单当前的填写内容，uploadIds 是这次附上的文件 */
+  onSend: (question: string, fields: Record<string, string>, uploadIds: string[]) => void;
+  /** Agent 在等确认时，用户点「确认」或「取消」 */
+  onConfirm?: (message: ChatMessage, approve: boolean) => void;
+  /** 传了它，输入框旁边就会出现「附件」按钮 */
+  onUpload?: (file: File) => Promise<UploadedFile>;
   /** 传了它就会显示 👍👎；调试预览里的消息没有存库，所以不传 */
   onMessageChange?: (message: ChatMessage) => void;
   /** 不能发送时给用户看的原因，例如「请先选择对话模型」 */
@@ -75,9 +80,15 @@ export default function AppChat({
   messages,
   streaming,
   onSend,
+  onConfirm,
+  onUpload,
   onMessageChange,
   blockedReason,
 }: AppChatProps) {
+  const { message: messageApi } = App.useApp();
+  const [attachments, setAttachments] = useState<UploadedFile[]>([]);
+  const [uploading, setUploading] = useState(false);
+  const fileInput = useRef<HTMLInputElement>(null);
   const [values, setValues] = useState<Record<string, string>>({});
   const [draft, setDraft] = useState('');
   const [citation, setCitation] = useState<RetrievalHit | null>(null);
@@ -85,6 +96,8 @@ export default function AppChat({
   const hasForm = fields.length > 0;
   const requiredReady = fields.filter((field) => field.required).every((field) => values[field.key]?.trim());
   const started = messages.length > 0;
+  // 有一条操作在等用户确认时，先确认或取消，不让继续发新消息
+  const waitingConfirm = messages.some((item) => item.role === 'assistant' && item.status === 'waiting' && item.pending);
 
   useEffect(() => {
     endRef.current?.scrollIntoView?.({ block: 'end' });
@@ -92,17 +105,36 @@ export default function AppChat({
 
   const submitForm = () => {
     if (requiredReady && !streaming && !blockedReason) {
-      onSend('', values);
+      onSend('', values, []);
+    }
+  };
+
+  const pickFile = async (file: File | undefined) => {
+    if (!file || !onUpload) {
+      return;
+    }
+    setUploading(true);
+    try {
+      const uploaded = await onUpload(file);
+      setAttachments((current) => [...current, uploaded]);
+    } catch (error) {
+      messageApi.error(error instanceof Error ? error.message : '上传失败');
+    } finally {
+      setUploading(false);
+      if (fileInput.current) {
+        fileInput.current.value = '';
+      }
     }
   };
 
   const submitQuestion = (text: string) => {
     const question = text.trim();
-    if (!question || streaming || blockedReason || (hasForm && !requiredReady)) {
+    if (!question || streaming || waitingConfirm || blockedReason || (hasForm && !requiredReady)) {
       return;
     }
     setDraft('');
-    onSend(question, values);
+    onSend(question, values, attachments.map((item) => item.id));
+    setAttachments([]);
   };
 
   const formPanel = hasForm ? (
@@ -175,9 +207,38 @@ export default function AppChat({
               <span className="app-avatar"><RobotOutlined /></span>
               <div className="app-assistant-column">
                 <StepBar steps={message.steps} />
-                <div className="app-bubble app-bubble-assistant">
-                  {message.content || (streaming && isLast ? '正在组织回答' : '')}
-                </div>
+                {message.content || (streaming && isLast) || !message.pending ? (
+                  <div className="app-bubble app-bubble-assistant">
+                    {message.content || (streaming && isLast ? '正在组织回答' : '')}
+                  </div>
+                ) : null}
+                {message.pending && message.status === 'waiting' ? (
+                  <div className="confirm-card" role="group" aria-label="需要你确认">
+                    <div className="confirm-card-title">需要你确认：{message.pending.toolName}</div>
+                    {message.pending.description ? <div className="confirm-card-desc">{message.pending.description}</div> : null}
+                    <dl className="confirm-card-args">
+                      {Object.entries(message.pending.args).map(([key, value]) => (
+                        <div key={key}>
+                          <dt>{key}</dt>
+                          <dd>{String(value)}</dd>
+                        </div>
+                      ))}
+                    </dl>
+                    <div className="confirm-card-actions">
+                      <Button type="primary" size="small" icon={<CheckOutlined />} disabled={streaming} onClick={() => onConfirm?.(message, true)}>
+                        确认执行
+                      </Button>
+                      <Button size="small" icon={<CloseOutlined />} disabled={streaming} onClick={() => onConfirm?.(message, false)}>
+                        取消
+                      </Button>
+                    </div>
+                  </div>
+                ) : null}
+                {message.handoff ? (
+                  <div className="handoff-tag">
+                    <CustomerServiceOutlined /> 已转接人工客服
+                  </div>
+                ) : null}
                 {message.status === 'success' && message.citations.length ? (
                   <div className="app-citations">
                     <Typography.Text type="secondary" className="small-text">引用</Typography.Text>
@@ -203,15 +264,44 @@ export default function AppChat({
       </div>
 
       {blockedReason ? <div className="chat-requirement app-blocked">{blockedReason}</div> : null}
+      {attachments.length ? (
+        <div className="app-attachments" aria-label="已附上的文件">
+          {attachments.map((item) => (
+            <Tag key={item.id} closable onClose={() => setAttachments((current) => current.filter((file) => file.id !== item.id))}>
+              <PaperClipOutlined /> {item.name}
+            </Tag>
+          ))}
+        </div>
+      ) : null}
       {!hasForm || started ? (
         <div className="chat-composer app-composer">
+          {onUpload ? (
+            <>
+              <input
+                ref={fileInput}
+                type="file"
+                hidden
+                accept=".txt,.md,.csv,.json,.pdf,.docx,.xlsx"
+                aria-label="选择要上传的文件"
+                onChange={(event) => void pickFile(event.target.files?.[0])}
+              />
+              <Button
+                shape="circle"
+                icon={<PaperClipOutlined />}
+                aria-label="上传文件"
+                loading={uploading}
+                disabled={streaming || waitingConfirm}
+                onClick={() => fileInput.current?.click()}
+              />
+            </>
+          ) : null}
           <Input.TextArea
             value={draft}
             onChange={(event) => setDraft(event.target.value)}
             autoSize={{ minRows: 1, maxRows: 5 }}
-            placeholder={hasForm ? '补充要求，例如：再简短一点' : '输入问题，按 Enter 发送'}
+            placeholder={waitingConfirm ? '请先确认或取消上面的操作' : hasForm ? '补充要求，例如：再简短一点' : '输入问题，按 Enter 发送'}
             aria-label="输入问题"
-            disabled={streaming}
+            disabled={streaming || waitingConfirm}
             onKeyDown={(event) => {
               if (event.key === 'Enter' && !event.shiftKey) {
                 event.preventDefault();
@@ -224,7 +314,7 @@ export default function AppChat({
             shape="circle"
             icon={<SendOutlined />}
             aria-label="发送"
-            disabled={!draft.trim() || streaming || Boolean(blockedReason) || (hasForm && !requiredReady)}
+            disabled={!draft.trim() || streaming || waitingConfirm || Boolean(blockedReason) || (hasForm && !requiredReady)}
             onClick={() => submitQuestion(draft)}
           />
         </div>

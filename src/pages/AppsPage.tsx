@@ -114,7 +114,7 @@ export default function AppsPage() {
               { value: 'all', label: '全部' },
               { value: 'simple', label: '简易应用' },
               { value: 'chatflow', label: <Tooltip title="下个阶段开放">Chat Flow</Tooltip>, disabled: true },
-              { value: 'agent', label: <Tooltip title="下个阶段开放">Agent</Tooltip>, disabled: true },
+              { value: 'agent', label: 'Agent' },
             ]}
           />
           <Select
@@ -234,6 +234,7 @@ function NewAppModal({ onClose, onCreated }: { onClose: () => void; onCreated: (
   const [templates, setTemplates] = useState<AppTemplate[]>([]);
   const [busy, setBusy] = useState(false);
   const [form] = Form.useForm<{ name: string; scene: string }>();
+  const [blankType, setBlankType] = useState<'simple' | 'agent'>('simple');
 
   useEffect(() => {
     void api<AppTemplate[]>('/app-templates')
@@ -261,7 +262,7 @@ function NewAppModal({ onClose, onCreated }: { onClose: () => void; onCreated: (
     try {
       const created = await api<AppDetail>('/apps', {
         method: 'POST',
-        body: JSON.stringify({ name: values.name, scene: values.scene, type: 'simple' }),
+        body: JSON.stringify({ name: values.name, scene: values.scene, type: blankType }),
       });
       onCreated(created);
     } catch (error) {
@@ -289,7 +290,10 @@ function NewAppModal({ onClose, onCreated }: { onClose: () => void; onCreated: (
                   >
                     <AppIcon icon={template.icon} color={template.color} size={38} />
                     <span className="app-template-text">
-                      <strong>{template.name}</strong>
+                      <strong>
+                        {template.name}
+                        {template.type === 'agent' ? <Tag color="purple" className="app-template-tag">Agent</Tag> : null}
+                      </strong>
                       <small>{template.flow}</small>
                     </span>
                   </button>
@@ -303,16 +307,18 @@ function NewAppModal({ onClose, onCreated }: { onClose: () => void; onCreated: (
             children: (
               <Form form={form} layout="vertical" initialValues={{ scene: 'office' }}>
                 <Form.Item label="应用类型">
-                  <Radio.Group value="simple">
+                  <Radio.Group value={blankType} onChange={(event) => setBlankType(event.target.value)}>
                     <Radio.Button value="simple">简易应用</Radio.Button>
                     <Tooltip title="下个阶段开放">
                       <Radio.Button value="chatflow" disabled>Chat Flow</Radio.Button>
                     </Tooltip>
-                    <Tooltip title="下个阶段开放">
-                      <Radio.Button value="agent" disabled>Agent</Radio.Button>
-                    </Tooltip>
+                    <Radio.Button value="agent">Agent</Radio.Button>
                   </Radio.Group>
-                  <div className="app-type-hint">简易应用：提示词 + 知识库 + 表单，几分钟配置完成。</div>
+                  <div className="app-type-hint">
+                    {blankType === 'agent'
+                      ? 'Agent：AI 自己决定调用哪些工具（查订单、建工单……），需要时还能转人工。'
+                      : '简易应用：提示词 + 知识库 + 表单，几分钟配置完成。'}
+                  </div>
                 </Form.Item>
                 <Form.Item
                   name="name"

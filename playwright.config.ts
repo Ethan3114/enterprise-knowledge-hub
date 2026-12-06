@@ -21,13 +21,25 @@ export default defineConfig({
       use: { ...devices['Pixel 7'] },
     },
   ],
-  webServer: {
-    command: 'bash scripts/dev.sh',
-    url: 'http://127.0.0.1:4173',
-    reuseExistingServer: false,
-    timeout: 120_000,
-    env: {
-      KNOWLEDGE_HUB_DATA: '.cache/e2e-data',
+  webServer: [
+    {
+      // 假模型：Agent 的 e2e 用它代替真实 AI（e2e/mock_llm.py）
+      command: 'backend/.venv/bin/uvicorn mock_llm:app --app-dir e2e --host 127.0.0.1 --port 9181',
+      url: 'http://127.0.0.1:9181/docs',
+      reuseExistingServer: false,
+      timeout: 60_000,
     },
-  },
+    {
+      // 每次都从干净的数据开始，这样「默认管理员首次登录必须改密码」的流程是确定的
+      command: 'rm -rf .cache/e2e-data && bash scripts/dev.sh',
+      url: 'http://127.0.0.1:4173',
+      reuseExistingServer: false,
+      timeout: 120_000,
+      env: {
+        KNOWLEDGE_HUB_DATA: '.cache/e2e-data',
+        // 假模型（同时充当一个模拟的第三方接口）在本机，需要显式放行（正式环境默认禁止访问本机地址）
+        HUB_TOOL_ALLOW_HOSTS: '127.0.0.1:9181',
+      },
+    },
+  ],
 });

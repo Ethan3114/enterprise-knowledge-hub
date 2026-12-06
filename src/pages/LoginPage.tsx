@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { DatabaseOutlined, LockOutlined, UserOutlined } from '@ant-design/icons';
-import { Alert, Button, Form, Input, Tag, Typography } from 'antd';
+import { Alert, Button, Form, Input, Typography } from 'antd';
 import { Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { ApiError } from '../api';
 import { homePathFor } from '../routing';
@@ -53,13 +53,6 @@ export default function LoginPage() {
             登录
           </Button>
         </Form>
-
-        <div className="login-hint">
-          <Tag color="geekblue">本机演示</Tag>
-          <span>
-            默认管理员账号 <strong>admin</strong>，初始密码 <strong>admin123</strong>。登录后请先在右上角改密码。
-          </span>
-        </div>
       </section>
     </main>
   );

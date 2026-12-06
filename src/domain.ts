@@ -184,6 +184,8 @@ export interface CurrentUser {
   roleLabel: string;
   deptId: string | null;
   deptName: string;
+  /** 还在用初始密码：必须先改密码才能继续使用 */
+  mustChangePassword?: boolean;
 }
 
 export const providerLabels: Record<ProviderKind, string> = {
@@ -316,6 +318,19 @@ export interface ProcessStep {
   status: 'running' | 'done' | 'failed';
   detail: string;
   durationMs: number | null;
+  /** Agent 的步骤：plan = 规划，tool = 一次工具调用（args 是传给工具的参数，output 是返回内容摘要） */
+  kind?: 'plan' | 'tool';
+  args?: Record<string, unknown>;
+  output?: string;
+}
+
+/** Agent 想执行、正等用户点「确认」的一次工具调用 */
+export interface PendingConfirm {
+  runId: string;
+  callId: string;
+  toolName: string;
+  description: string;
+  args: Record<string, unknown>;
 }
 
 /** 对一条回答的评价：up=👍，down=👎，空字符串=还没评价。 */
@@ -332,6 +347,10 @@ export interface ChatMessage {
   status: string;
   /** 过程条的步骤；旧消息可能没有 */
   steps?: ProcessStep[];
+  /** 已转人工 */
+  handoff?: boolean;
+  /** 等待用户确认的工具调用（status 为 waiting 时有） */
+  pending?: PendingConfirm | null;
   feedback?: Feedback;
   feedbackReason?: string;
   createdAt: string;

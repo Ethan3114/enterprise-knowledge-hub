@@ -6,7 +6,7 @@
 import os
 import sqlite3
 
-from .auth import ROLES, check_password_rule, hash_password
+from .auth import ROLES, check_password_rule, hash_password, verify_password
 from .db import transaction
 from .errors import AppError
 from .store import new_id, now
@@ -14,6 +14,11 @@ from .store import new_id, now
 DEFAULT_ADMIN_ACCOUNT = "admin"
 # 演示用默认密码。正式使用请登录后改掉，或第一次启动前设置环境变量 HUB_ADMIN_PASSWORD。
 DEFAULT_ADMIN_PASSWORD = "admin123"
+
+
+def force_change_enabled() -> bool:
+    """默认开启「首次用初始密码登录后必须改密码」。只有自动化测试会把环境变量设成 0 来关掉它。"""
+    return os.environ.get("HUB_FORCE_PASSWORD_CHANGE", "1").strip() != "0"
 
 
 def department_out(row, member_count: int = 0) -> dict:
@@ -34,6 +39,7 @@ def user_out(row) -> dict:
         "deptId": row["dept_id"],
         "deptName": row["dept_name"] if "dept_name" in row.keys() and row["dept_name"] else "",
         "status": row["status"],
+        "mustChangePassword": bool(row["must_change_password"]),
         "lastActiveAt": row["last_active_at"],
         "createdAt": row["created_at"],
     }
@@ -47,11 +53,27 @@ def ensure_default_admin() -> None:
         password = os.environ.get("HUB_ADMIN_PASSWORD", "").strip() or DEFAULT_ADMIN_PASSWORD
         connection.execute(
             """
-            INSERT INTO users(id, account, name, password_hash, dept_id, role, status, created_at)
-            VALUES (?, ?, '管理员', ?, NULL, 'admin', 'active', ?)
+            INSERT INTO users(id, account, name, password_hash, dept_id, role, status, created_at, must_change_password)
+            VALUES (?, ?, '管理员', ?, NULL, 'admin', 'active', ?, ?)
             """,
-            (new_id(), DEFAULT_ADMIN_ACCOUNT, hash_password(password), now()),
+            (
+                new_id(), DEFAULT_ADMIN_ACCOUNT, hash_password(password), now(),
+                1 if password == DEFAULT_ADMIN_PASSWORD and force_change_enabled() else 0,
+            ),
         )
+
+
+def flag_default_password_admin() -> None:
+    """升级前建的默认管理员如果还在用 admin123，也要求改密码（只查 admin 这一个账号，开销很小）。"""
+    if not force_change_enabled():
+        return
+    with transaction() as connection:
+        row = connection.execute(
+            "SELECT id, password_hash, must_change_password FROM users WHERE account = ?",
+            (DEFAULT_ADMIN_ACCOUNT,),
+        ).fetchone()
+        if row and not row["must_change_password"] and verify_password(DEFAULT_ADMIN_PASSWORD, row["password_hash"]):
+            connection.execute("UPDATE users SET must_change_password = 1 WHERE id = ?", (row["id"],))
 
 
 # ---------- 部门 ----------
@@ -182,7 +204,9 @@ def _check_user_fields(connection, role: str | None, dept_id: str | None) -> Non
         raise AppError("部门不存在")
 
 
-def create_user(account: str, name: str, password: str, role: str, dept_id: str | None) -> dict:
+def create_user(
+    account: str, name: str, password: str, role: str, dept_id: str | None, must_change: bool = False
+) -> dict:
     check_password_rule(password)
     user_id = new_id()
     try:
@@ -190,10 +214,10 @@ def create_user(account: str, name: str, password: str, role: str, dept_id: str 
             _check_user_fields(connection, role, dept_id)
             connection.execute(
                 """
-                INSERT INTO users(id, account, name, password_hash, dept_id, role, status, created_at)
-                VALUES (?, ?, ?, ?, ?, ?, 'active', ?)
+                INSERT INTO users(id, account, name, password_hash, dept_id, role, status, created_at, must_change_password)
+                VALUES (?, ?, ?, ?, ?, ?, 'active', ?, ?)
                 """,
-                (user_id, account, name, hash_password(password), dept_id or None, role, now()),
+                (user_id, account, name, hash_password(password), dept_id or None, role, now(), 1 if must_change else 0),
             )
     except sqlite3.IntegrityError as error:
         raise AppError("这个账号已经存在", 409) from error
@@ -215,10 +239,15 @@ def update_user(user_id: str, changes: dict) -> dict:
             "dept_id": (changes.get("deptId") or None) if "deptId" in changes else row["dept_id"],
             "status": changes.get("status", row["status"]),
             "password_hash": row["password_hash"],
+            "must_change": row["must_change_password"],
         }
         if "password" in changes:
             check_password_rule(changes["password"])
             values["password_hash"] = hash_password(changes["password"])
+            # 换了密码就不用再强制改；除非管理员这次明确要求（下面的 mustChangePassword）。
+            values["must_change"] = 0
+        if "mustChangePassword" in changes:
+            values["must_change"] = 1 if changes["mustChangePassword"] else 0
         # 系统里至少要留一个启用中的管理员，否则没人能管理了。
         if row["role"] == "admin" and row["status"] == "active" and (
             values["role"] != "admin" or values["status"] != "active"
@@ -232,10 +261,13 @@ def update_user(user_id: str, changes: dict) -> dict:
         connection.execute(
             """
             UPDATE users SET name = ?, role = ?, dept_id = ?, status = ?, password_hash = ?,
-                             failed_attempts = 0, locked_until = NULL
+                             must_change_password = ?, failed_attempts = 0, locked_until = NULL
             WHERE id = ?
             """,
-            (values["name"], values["role"], values["dept_id"], values["status"], values["password_hash"], user_id),
+            (
+                values["name"], values["role"], values["dept_id"], values["status"], values["password_hash"],
+                values["must_change"], user_id,
+            ),
         )
     updated = get_user(user_id)
     assert updated is not None

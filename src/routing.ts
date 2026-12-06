@@ -17,6 +17,7 @@ export const pageRoles = {
   overview: ['admin', 'manager'],
   workbench: ['admin', 'developer', 'manager', 'user'],
   appEditor: ['admin', 'developer'],
+  tools: ['admin', 'developer'],
   knowledgeBases: ['admin', 'manager'],
   models: ['admin'],
   logs: ['admin'],

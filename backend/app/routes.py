@@ -19,6 +19,7 @@ from .auth import User, current_user, require_role
 from .dialogue import hit_out, iter_chat, retrieve_knowledge_bases
 from .app_engine import iter_app_conversation_turn
 from .app_store import reset_apps, strip_knowledge_base
+from .store_tools import reset_tools
 from .errors import AppError
 from .pipeline import prepare_build, run_build, save_uploads
 from .store import (
@@ -168,6 +169,8 @@ class MessageIn(BaseModel):
     knowledge_base_ids: list[str] | None = Field(default=None, alias="knowledgeBaseIds")
     model_config_id: str | None = Field(default=None, alias="modelConfigId")
     fields: dict[str, str] = Field(default_factory=dict)
+    # 对话里上传的文件编号（先 POST /api/uploads 拿到）。
+    upload_ids: list[str] = Field(default_factory=list, alias="uploadIds", max_length=10)
 
 
 class FeedbackIn(BaseModel):
@@ -679,6 +682,7 @@ def create_message(
                     knowledge_base_ids=payload.knowledge_base_ids,
                     model_config_id=payload.model_config_id,
                     user=user,
+                    upload_ids=payload.upload_ids,
                 )
             else:
                 # 「在线对话」页的普通对话：知识库和模型由页面手动选择，必须是我有只读以上权限的库
@@ -777,5 +781,6 @@ def clear_workspace(
     reset_workspace()
     # 应用也一并清空，只把内置的「写文章/写周报」恢复成初始状态。
     reset_apps()
+    reset_tools()
     audit.record(user, "清空业务数据", "workspace", "", "全部知识库、模型、应用、对话和日志")
     return {"cleared": True}

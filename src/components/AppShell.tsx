@@ -13,6 +13,7 @@ import {
   DeleteOutlined,
   MenuOutlined,
   SettingOutlined,
+  ToolOutlined,
 } from '@ant-design/icons';
 import {
   App,
@@ -71,6 +72,11 @@ export default function AppShell() {
       icon: <DashboardOutlined />,
       label: <Link to="/overview">系统概览</Link>,
     };
+    const tools = {
+      key: '/tools',
+      icon: <ToolOutlined />,
+      label: <Link to="/tools">工具</Link>,
+    };
     const knowledge = {
       key: '/knowledge-bases',
       icon: <BookOutlined />,
@@ -98,11 +104,11 @@ export default function AppShell() {
       case 'user':
         return [workbench, chat, apps];
       case 'developer':
-        return [workbench, apps, chat];
+        return [workbench, apps, tools, chat];
       case 'manager':
         return [overview, knowledge, workbench, apps, chat];
       default:
-        return [overview, knowledge, workbench, apps, chat, ...administration];
+        return [overview, knowledge, workbench, apps, tools, chat, ...administration];
     }
   }, [data.role]);
 

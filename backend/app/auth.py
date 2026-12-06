@@ -14,7 +14,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Annotated
 
-from fastapi import Cookie, Depends, Header
+from fastapi import Cookie, Depends, Header, Request
 
 from .db import transaction
 from .errors import AppError
@@ -45,6 +45,8 @@ class User:
     dept_id: str | None
     dept_name: str
     status: str
+    # 是否还在用初始密码：为 True 时，除了改密码，其他接口一律拒绝（见 current_user）。
+    must_change_password: bool = False
 
     @property
     def is_admin(self) -> bool:
@@ -145,6 +147,7 @@ def user_from_token(token: str) -> User | None:
         dept_id=row["dept_id"],
         dept_name=row["dept_name"] or "",
         status=row["status"],
+        must_change_password=bool(row["must_change_password"]),
     )
 
 
@@ -193,6 +196,7 @@ def login(account: str, password: str) -> User:
         dept_id=row["dept_id"],
         dept_name=row["dept_name"] or "",
         status=row["status"],
+        must_change_password=bool(row["must_change_password"]),
     )
 
 
@@ -210,11 +214,17 @@ def session_token(
     return read_token(hub_session, authorization)
 
 
-def current_user(token: Annotated[str | None, Depends(session_token)]) -> User:
-    """依赖：当前登录用户。没登录或登录已过期就是 401。"""
+# 还没改初始密码的账号，只允许访问这几个接口（看自己是谁、改密码）。
+PASSWORD_CHANGE_PATHS = {"/api/me", "/api/me/password"}
+
+
+def current_user(request: Request, token: Annotated[str | None, Depends(session_token)]) -> User:
+    """依赖：当前登录用户。没登录或登录已过期就是 401；还在用初始密码就只能去改密码（403）。"""
     user = user_from_token(token) if token else None
     if user is None:
         raise AppError("请先登录", 401)
+    if user.must_change_password and request.url.path not in PASSWORD_CHANGE_PATHS:
+        raise AppError("请先修改初始密码，再继续使用", 403)
     return user
 
 

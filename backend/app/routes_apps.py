@@ -34,6 +34,7 @@ from .app_templates import TEMPLATES, get_template, template_draft, template_sum
 from .app_versions import publish, unpublish
 from .auth import User, current_user, require_role
 from .errors import AppError
+from .store_tools import get_tool_by_key, get_tool_row
 from .store import get_knowledge_base_row, get_model_bundle, insert_conversation, list_conversations
 
 router = APIRouter(prefix="/api")
@@ -151,6 +152,7 @@ def _public_config(app: dict) -> dict:
         "model": {},
         "retrieval": {},
         "security": {},
+        "agent": {},
     }
 
 
@@ -159,6 +161,9 @@ def _check_draft_references(draft: dict) -> None:
     for knowledge_base_id in draft["knowledgeBaseIds"]:
         if get_knowledge_base_row(knowledge_base_id) is None:
             raise AppError("选择的知识库不存在，请重新选择")
+    for item in draft["agent"]["tools"]:
+        if get_tool_row(item["toolId"]) is None:
+            raise AppError("选择的工具已不存在，请重新添加")
     model_id = draft["model"]["modelConfigId"]
     if model_id:
         bundle = get_model_bundle(model_id)
@@ -187,12 +192,13 @@ def read_apps(
 def create_blank_app(payload: AppCreateIn, user: User = Depends(require_role(*EDITORS))) -> dict:
     if payload.type not in APP_TYPES:
         raise AppError("请选择应用类型")
-    if payload.type != "simple":
-        raise AppError("这一版只支持创建简易应用，Chat Flow 和 Agent 以后再开放")
+    if payload.type == "chatflow":
+        raise AppError("Chat Flow 以后再开放，现在可以创建简易应用或 Agent")
     created = create_app(
         name=_clean_name(payload.name),
         description=_clean_description(payload.description),
         scene=_check_scene(payload.scene),
+        app_type=payload.type,
         owner=user,
     )
     audit.record(user, "创建应用", "app", created["id"], created["name"])
@@ -208,13 +214,21 @@ def create_from_template(
     template = get_template(template_key)
     if template is None:
         raise AppError("模板不存在", 404)
+    draft = template_draft(template)
+    # 模板里的工具按调用名写，这里换成工具库里的真实编号；库里没有（被删了）的就跳过。
+    draft["agent"]["tools"] = [
+        {"toolId": tool["id"], "confirm": item["confirm"]}
+        for item in template.get("agentTools", [])
+        if (tool := get_tool_by_key(item["key"])) is not None
+    ]
     created = create_app(
         name=_clean_name(payload.name or template["name"]),
         description=template["description"],
         scene=template["scene"],
         icon=template["icon"],
         color=template["color"],
-        draft=template_draft(template),
+        draft=draft,
+        app_type=template.get("type", "simple"),
         template_key=template["key"],
         owner=user,
     )

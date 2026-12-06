@@ -1,5 +1,5 @@
 import type { ChatMessage } from './domain';
-import { mergeStep, type StreamEvent } from './sse';
+import { mergeStep, pendingFromEvent, type StreamEvent } from './sse';
 
 let counter = 0;
 
@@ -38,6 +38,14 @@ export function applyStreamEvent(messages: ChatMessage[], event: StreamEvent): C
     updated = { ...last, citations: event.items ?? [] };
   } else if (event.type === 'token' && event.text) {
     updated = { ...last, content: last.content + event.text };
+  } else if (event.type === 'confirm_required') {
+    updated = { ...last, status: 'waiting', pending: pendingFromEvent(event) };
+  } else if (event.type === 'paused') {
+    updated = { ...last, id: event.messageId ?? last.id };
+  } else if (event.type === 'resumed') {
+    updated = { ...last, status: 'building', pending: null };
+  } else if (event.type === 'handoff') {
+    updated = { ...last, handoff: true };
   } else if (event.type === 'done') {
     updated = { ...last, status: 'success', id: event.messageId ?? last.id };
   } else if (event.type === 'error') {

@@ -70,8 +70,8 @@ class RetrievalSection(_Base):
     max_context_tokens: int = Field(default=6000, ge=256, le=100000)
     rerank: bool = False
     query_optimization: bool = False
-    # 没检索到资料时怎么办：refuse=直接回复「没找到」，free=让模型凭常识回答。
-    no_hit_policy: Literal["refuse", "free"] = "refuse"
+    # 没检索到资料时怎么办：refuse=直接回复「没找到」，free=让模型凭常识回答，handoff=转人工。
+    no_hit_policy: Literal["refuse", "free", "handoff"] = "refuse"
 
 
 class FormField(_Base):
@@ -109,6 +109,10 @@ class ExperienceSection(_Base):
     opening: str = Field(default="", max_length=500)
     suggestions: list[str] = Field(default_factory=list, max_length=6)
     output_format: Literal["markdown", "plain", "json"] = "markdown"
+    # 是否允许在对话里上传文件（文件只用于这一次对话，不会进知识库）。
+    allow_upload: bool = False
+    # 转人工时给用户看的话（Agent 的「转人工」开关和「没命中时转人工」都用它）。
+    handoff_message: str = Field(default="已为你转接人工客服，请稍候，客服会尽快接手。", max_length=100)
 
     @field_validator("suggestions")
     @classmethod
@@ -120,10 +124,20 @@ class ExperienceSection(_Base):
 
 
 class SecuritySection(_Base):
-    """安全设置：回答是否必须带引用、哪些话题不回答。"""
+    """安全设置：回答是否必须带引用、哪些话题不回答、哪些敏感词要拦截。"""
 
     require_citation: bool = True
     forbidden_topics: list[str] = Field(default_factory=list, max_length=20)
+    # 敏感词：用户提问里出现就拒绝回答；模型回答里出现就替换成 *。
+    sensitive_words: list[str] = Field(default_factory=list, max_length=50)
+
+    @field_validator("sensitive_words")
+    @classmethod
+    def _clean_words(cls, value: list[str]) -> list[str]:
+        cleaned = [item.strip() for item in value if item.strip()]
+        if any(len(item) > 20 for item in cleaned):
+            raise ValueError("每个敏感词不要超过 20 个字")
+        return list(dict.fromkeys(cleaned))
 
     @field_validator("forbidden_topics")
     @classmethod
@@ -132,6 +146,35 @@ class SecuritySection(_Base):
         if any(len(item) > 30 for item in cleaned):
             raise ValueError("每个禁止话题不要超过 30 个字")
         return cleaned
+
+
+class AgentToolRef(_Base):
+    """Agent 用的一个工具：toolId 指向工具库；confirm=True 表示每次调用前要用户在对话里点确认。"""
+
+    tool_id: str
+    confirm: bool = False
+
+
+class AgentSection(_Base):
+    """Agent 专用配置：工具、转人工、最大步数、带入的历史轮数。只有 Agent 类型的应用会读它。"""
+
+    tools: list[AgentToolRef] = Field(default_factory=list, max_length=10)
+    handoff: bool = False
+    # 一次回答最多调用多少次工具；用完后模型必须直接给出答复。
+    max_steps: int = Field(default=6, ge=1, le=20)
+    # 带入模型的历史对话轮数（一问一答算一轮）。
+    history_turns: int = Field(default=6, ge=0, le=20)
+
+    @field_validator("tools")
+    @classmethod
+    def _unique_tools(cls, value: list[AgentToolRef]) -> list[AgentToolRef]:
+        seen: set[str] = set()
+        result = []
+        for item in value:
+            if item.tool_id not in seen:
+                seen.add(item.tool_id)
+                result.append(item)
+        return result
 
 
 class AppDraft(_Base):
@@ -144,6 +187,7 @@ class AppDraft(_Base):
     fields: list[FormField] = Field(default_factory=list, max_length=10)
     experience: ExperienceSection = Field(default_factory=ExperienceSection)
     security: SecuritySection = Field(default_factory=SecuritySection)
+    agent: AgentSection = Field(default_factory=AgentSection)
 
     @field_validator("knowledge_base_ids")
     @classmethod
@@ -164,6 +208,18 @@ def default_draft() -> dict:
         {
             "prompt": "你是企业知识库助手。只根据给定资料回答，使用简体中文。如果资料不足以回答，直接说资料中没有找到依据，不要编造。",
             "experience": {"opening": "你好，有什么可以帮你？"},
+        }
+    )
+
+
+def default_agent_draft() -> dict:
+    """一个全新空白 Agent 的默认配置：不依赖知识库，没有工具，允许自由回答。"""
+    return validate_draft(
+        {
+            "prompt": "你是企业智能助手。需要查询信息或办理事务时，调用合适的工具；缺少必要信息时先向用户询问。使用简体中文，回答简洁。",
+            "retrieval": {"noHitPolicy": "free"},
+            "security": {"requireCitation": False},
+            "experience": {"opening": "你好，我是智能助手，有什么可以帮你？"},
         }
     )
 

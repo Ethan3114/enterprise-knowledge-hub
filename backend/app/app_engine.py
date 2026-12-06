@@ -22,7 +22,10 @@ from datetime import datetime
 from langchain_core.messages import HumanMessage, SystemMessage
 
 from . import clients
-from . import access
+from . import access, guardrails
+from .agent_store import set_message_flags
+from .handoff import record_handoff
+from .uploads import load_attachments
 from .app_schema import validate_draft
 from .app_store import get_app, get_app_row
 from .app_versions import live_config, live_version_number
@@ -130,6 +133,12 @@ class TurnPlan:
     # 提问人和这次用的是哪个线上版本（0 表示草稿），检索过滤和日志都要用。
     user: User | None = None
     app_version: int = 0
+    # 对话里上传的文件文字（只给模型看，不进检索）和文件名（写进用户消息里）。
+    attachments: str = ""
+    attachment_names: list[str] = field(default_factory=list)
+    # 落库的对话才有：转人工记录要关联到它们。
+    conversation_id: str | None = None
+    message_id: str | None = None
 
 
 @dataclass
@@ -140,6 +149,8 @@ class TurnOutput:
     citations: list[dict] = field(default_factory=list)
     pieces: list[str] = field(default_factory=list)
     usage: dict = field(default_factory=dict)
+    # 日志里「结果」的特殊情况：handoff（转人工）、nohit（Agent 搜过知识库但没命中）。空表示按默认规则算。
+    outcome_hint: str = ""
 
     @property
     def answer(self) -> str:
@@ -162,7 +173,7 @@ def prepare_turn(
     effective_kb = list(knowledge_base_ids or draft["knowledgeBaseIds"])
     _check_requested_knowledge_bases(effective_kb, draft, user)
     # 没有知识库只在「允许自由回答」时可以（比如会议纪要整理）。
-    if not effective_kb and draft["retrieval"]["noHitPolicy"] == "refuse":
+    if not effective_kb and draft["retrieval"]["noHitPolicy"] == "refuse" and app.get("type") != "agent":
         raise AppError("请选择至少一个知识库")
     provider, model = _bundle(model_config_id or draft["model"]["modelConfigId"], "llm", "对话")
     return TurnPlan(app, draft, fields, request_text, effective_kb, provider, model, user, app_version)
@@ -204,6 +215,8 @@ def _human_text(plan: TurnPlan, previous: tuple[str, str], context: str) -> str:
     if previous_user:
         text += f"上一轮问题：{previous_user}\n上一轮回答：{previous_assistant or '无'}\n\n"
     text += f"{label}：\n{plan.request_text}"
+    if plan.attachments:
+        text += f"\n\n用户上传的文件（仅供本次对话参考）：\n{plan.attachments}"
     if context:
         text += f"\n\n资料：\n{context}"
     return text
@@ -216,9 +229,10 @@ def run_turn(plan: TurnPlan, previous: tuple[str, str], output: TurnOutput) -> I
     yield {"type": "route", "mode": "manual", "knowledgeBaseIds": plan.knowledge_base_ids, "appId": plan.app["id"]}
 
     topic = _forbidden_topic(draft, plan.request_text)
-    if topic:
+    word = guardrails.find_word(draft["security"]["sensitiveWords"], plan.request_text)
+    if topic or word:
         yield steps.start("safety", "安全检查")
-        yield steps.finish("safety", f"命中禁止话题「{topic}」")
+        yield steps.finish("safety", f"命中禁止话题「{topic}」" if topic else "提问里包含敏感词，已拒绝")
         yield {"type": "citations", "items": []}
         yield from _speak(FORBIDDEN_ANSWER, output)
         return
@@ -256,6 +270,14 @@ def run_turn(plan: TurnPlan, previous: tuple[str, str], output: TurnOutput) -> I
     if not hits and plan.knowledge_base_ids and draft["retrieval"]["noHitPolicy"] == "refuse":
         yield from _speak(NO_HIT_ANSWER, output)
         return
+    if not hits and plan.knowledge_base_ids and draft["retrieval"]["noHitPolicy"] == "handoff":
+        yield steps.start("handoff", "转人工")
+        handoff_id = record_handoff(plan, "知识库没有找到相关资料", f"用户问题：{plan.request_text}")
+        yield steps.finish("handoff", "知识库没有找到相关资料，已转人工")
+        yield {"type": "handoff", "reason": "知识库没有找到相关资料", "handoffId": handoff_id}
+        output.outcome_hint = "handoff"
+        yield from _speak(draft["experience"]["handoffMessage"], output)
+        return
 
     context = grounded_context(hits) if hits else ""
     messages = [
@@ -263,14 +285,24 @@ def run_turn(plan: TurnPlan, previous: tuple[str, str], output: TurnOutput) -> I
         HumanMessage(content=_human_text(plan, previous, context)),
     ]
     model_settings = draft["model"]
-    for text in clients.stream_answer(
+    stream = clients.stream_answer(
         plan.provider,
         plan.model,
         messages,
         output.usage,
         temperature=model_settings["temperature"],
         max_tokens=model_settings["maxTokens"],
-    ):
+    )
+    words = draft["security"]["sensitiveWords"]
+    if words:
+        # 配置了敏感词：先攒完整段回答，把敏感词换成 * 再显示。
+        masked, count = guardrails.mask(words, "".join(stream))
+        if count:
+            yield steps.start("output_check", "输出检查")
+            yield steps.finish("output_check", f"回答里有 {count} 处敏感词，已用 * 替换")
+        yield from _speak(masked, output)
+        return
+    for text in stream:
         output.pieces.append(text)
         yield {"type": "token", "text": text}
 
@@ -307,7 +339,8 @@ def _log(plan: TurnPlan, prefix: str, conversation_id: str | None, status: str,
             "user_id": user.id if user else None,
             "channel": channel,
             "turns": turns,
-            "outcome": outcome_of(status, bool(plan.knowledge_base_ids), len(citations)),
+            "outcome": output.outcome_hint if output and output.outcome_hint and status == "success"
+            else outcome_of(status, bool(plan.knowledge_base_ids), len(citations)),
             "question": plan.request_text,
             "message_id": message_id,
             "trace": build_trace(
@@ -331,12 +364,21 @@ def _iter_stateless(
     log_prefix: str,
     channel: str,
     app_version: int,
+    history: list[dict] | None = None,
 ) -> Iterator[dict]:
     plan = prepare_turn(
         app, draft, question=question, fields=fields,
         knowledge_base_ids=knowledge_base_ids, model_config_id=model_config_id,
         user=user, app_version=app_version,
     )
+    if app["type"] == "agent":
+        # Agent 需要对话来承载「等待确认」，所以正式使用只能走对话；调试走无状态的演示模式。
+        if channel != "debug":
+            raise AppError("Agent 应用请在对话里使用")
+        from .agent_engine import iter_agent_debug
+
+        yield from iter_agent_debug(plan, history or [])
+        return
     started = time.perf_counter()
     output = TurnOutput()
     try:
@@ -414,6 +456,7 @@ def iter_app_debug(
         app, effective, question=question, fields=fields,
         knowledge_base_ids=knowledge_base_ids, model_config_id=model_config_id,
         previous=previous_exchange(messages), user=user, log_prefix="【调试】", channel="debug", app_version=0,
+        history=messages,
     )
 
 
@@ -425,6 +468,7 @@ def iter_app_conversation_turn(
     knowledge_base_ids: list[str] | None,
     model_config_id: str | None,
     user: User,
+    upload_ids: list[str] | None = None,
 ) -> Iterator[dict]:
     """应用对话里的一轮：消息、引用、过程步骤都存进数据库，刷新页面后还在。"""
     conversation = get_conversation(conversation_id)
@@ -437,16 +481,26 @@ def iter_app_conversation_turn(
         knowledge_base_ids=knowledge_base_ids, model_config_id=model_config_id,
         user=user, app_version=version,
     )
+    plan.attachments, plan.attachment_names = load_attachments(upload_ids or [], user, config)
+    if app["type"] == "agent":
+        from .agent_engine import iter_agent_conversation_turn
+
+        yield from iter_agent_conversation_turn(plan, conversation, user.id)
+        return
     started = time.perf_counter()
     previous_rows = previous_messages(conversation_id)
     previous = previous_exchange(previous_rows)
     turns = sum(1 for item in previous_rows if item["role"] == "user") + 1
-    user_message_id = insert_message(conversation_id, "user", plan.request_text)
+    stored_question = plan.request_text
+    if plan.attachment_names:
+        stored_question += f"\n\n📎 附件：{'、'.join(plan.attachment_names)}"
+    user_message_id = insert_message(conversation_id, "user", stored_question)
     title = conversation["title"]
     if title == "新对话":
         title = plan.request_text.splitlines()[0][:24] if plan.request_text else title
     touch_conversation(conversation_id, title, plan.knowledge_base_ids, plan.model["id"])
     assistant_id = insert_message(conversation_id, "assistant", "", "building")
+    plan.conversation_id, plan.message_id = conversation_id, assistant_id
     output = TurnOutput()
     try:
         yield from run_turn(plan, previous, output)
@@ -463,6 +517,8 @@ def iter_app_conversation_turn(
             status="success",
             steps=output.steps.steps,
         )
+        if output.outcome_hint == "handoff":
+            set_message_flags(assistant_id, handoff=True)
         _log(plan, "", conversation_id, "success", None, duration_ms, output,
              channel="workbench", message_id=assistant_id, turns=turns)
         yield {

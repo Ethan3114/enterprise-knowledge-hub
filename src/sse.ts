@@ -1,8 +1,8 @@
-import type { ProcessStep, RetrievalHit } from './domain';
+import type { PendingConfirm, ProcessStep, RetrievalHit } from './domain';
 
 /** 后端流式接口（SSE）发来的一个事件。不同 type 带不同字段。 */
 export interface StreamEvent {
-  type: 'route' | 'citations' | 'token' | 'step' | 'done' | 'error';
+  type: 'route' | 'citations' | 'token' | 'step' | 'done' | 'error' | 'confirm_required' | 'handoff' | 'paused' | 'resumed';
   /** token：新增的一小段文字 */
   text?: string;
   /** citations：引用的资料 */
@@ -15,8 +15,32 @@ export interface StreamEvent {
   status?: ProcessStep['status'];
   detail?: string;
   durationMs?: number | null;
-  /** done：落库后的消息编号 */
+  /** done / paused / resumed：落库后的消息编号 */
   messageId?: string;
+  /** step（Agent）：步骤类型、工具参数、返回摘要 */
+  kind?: ProcessStep['kind'];
+  args?: Record<string, unknown>;
+  output?: string;
+  /** confirm_required / paused：待确认的运行编号；confirm_required 还带工具名、说明、参数、调用编号 */
+  runId?: string;
+  callId?: string;
+  toolName?: string;
+  description?: string;
+  /** handoff：转人工的原因 */
+  reason?: string;
+  handoffId?: string | null;
+  /** resumed：用户选了确认（true）还是取消（false） */
+  approved?: boolean;
+}
+
+export function pendingFromEvent(event: StreamEvent): PendingConfirm {
+  return {
+    runId: event.runId ?? '',
+    callId: event.callId ?? '',
+    toolName: event.toolName ?? '',
+    description: event.description ?? '',
+    args: event.args ?? {},
+  };
 }
 
 /** 逐段读取流式响应，每解析出一个事件就交给 onEvent。 */
@@ -50,6 +74,9 @@ export function mergeStep(steps: ProcessStep[], event: StreamEvent): ProcessStep
     status: event.status ?? 'running',
     detail: event.detail ?? '',
     durationMs: event.durationMs ?? null,
+    ...(event.kind ? { kind: event.kind } : {}),
+    ...(event.args ? { args: event.args } : {}),
+    ...(event.output ? { output: event.output } : {}),
   };
   const index = steps.findIndex((item) => item.id === step.id);
   if (index === -1) {

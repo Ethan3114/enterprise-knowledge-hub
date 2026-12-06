@@ -5,6 +5,7 @@ import AppShell from './components/AppShell';
 import type { Role } from './domain';
 import { homePathFor, pageRoles } from './routing';
 import { useAppState } from './state/AppState';
+import ForcePasswordPage from './pages/ForcePasswordPage';
 import LoginPage from './pages/LoginPage';
 import NoAccessPage from './pages/NoAccessPage';
 import NotFoundPage from './pages/NotFoundPage';
@@ -18,6 +19,7 @@ const KnowledgeBaseDetailPage = lazy(() => import('./pages/KnowledgeBaseDetailPa
 const KnowledgeBasesPage = lazy(() => import('./pages/KnowledgeBasesPage'));
 const LogsPage = lazy(() => import('./pages/LogsPage'));
 const ModelSettingsPage = lazy(() => import('./pages/ModelSettingsPage'));
+const ToolsPage = lazy(() => import('./pages/ToolsPage'));
 const SettingsPage = lazy(() => import('./pages/SettingsPage'));
 const WorkbenchPage = lazy(() => import('./pages/WorkbenchPage'));
 
@@ -31,6 +33,9 @@ function RequireLogin() {
         <Spin size="large" />
       </div>
     );
+  }
+  if (data.user?.mustChangePassword) {
+    return <ForcePasswordPage />;
   }
   return data.user ? <Outlet /> : <Navigate to="/login" replace state={justLoggedOut ? null : { from: location.pathname }} />;
 }
@@ -69,6 +74,14 @@ export default function App() {
             element={
               <RoleGuard roles={pageRoles.appEditor}>
                 <AppEditorPage />
+              </RoleGuard>
+            }
+          />
+          <Route
+            path="tools"
+            element={
+              <RoleGuard roles={pageRoles.tools}>
+                <ToolsPage />
               </RoleGuard>
             }
           />
