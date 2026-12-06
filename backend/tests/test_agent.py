@@ -581,3 +581,41 @@ def test_secrets_never_reach_model_messages_or_logs(client, monkeypatch):
         everything += json.dumps([dict(row) for row in connection.execute("SELECT * FROM query_logs")], ensure_ascii=False, default=str)
         everything += json.dumps([dict(row) for row in connection.execute("SELECT * FROM audit_logs")], ensure_ascii=False)
     assert "TOPSECRET" not in everything
+
+
+# ---------- 真实的流式拼接（用假的底层模型，验证 stream_agent 能把碎片拼成完整的工具调用） ----------
+
+
+def test_stream_agent_assembles_streamed_tool_call_fragments(monkeypatch):
+    from langchain_core.messages import AIMessageChunk
+
+    chunks = [
+        AIMessageChunk(content="我查一下"),
+        AIMessageChunk(content="", tool_call_chunks=[{"name": "order_query", "args": '{"order_', "id": "call_a", "index": 0}]),
+        AIMessageChunk(content="", tool_call_chunks=[{"name": None, "args": 'no": "SO1"}', "id": None, "index": 0}]),
+        AIMessageChunk(content="", tool_call_chunks=[{"name": "handoff", "args": '{"reason": "x', "id": "call_b", "index": 1}]),
+        AIMessageChunk(content="", tool_call_chunks=[{"name": "order_query", "args": "不是 json {", "id": "call_c", "index": 2}]),
+        AIMessageChunk(content="", usage_metadata={"input_tokens": 7, "output_tokens": 3, "total_tokens": 10}),
+    ]
+
+    class FakeLlm:
+        bound = None
+
+        def bind_tools(self, tools):
+            FakeLlm.bound = tools
+            return self
+
+        def stream(self, messages):
+            return iter(chunks)
+
+    monkeypatch.setattr(clients, "chat_model", lambda *args, **kwargs: FakeLlm())
+    usage: dict = {}
+    spec = [{"type": "function", "function": {"name": "order_query", "description": "d", "parameters": {"type": "object", "properties": {}}}}]
+    events = list(clients.stream_agent({}, {}, [], spec, usage))
+    assert events[0] == ("text", "我查一下")
+    calls = events[-1][1]
+    assert calls[0] == {"id": "call_a", "name": "order_query", "args": {"order_no": "SO1"}}
+    # 写到一半被截断的 JSON 会被自动补全；完全不是 JSON 的，标成「参数不合法」交给引擎反馈给模型
+    assert calls[1] == {"id": "call_b", "name": "handoff", "args": {"reason": "x"}}
+    assert calls[2]["name"] == "order_query" and "不是合法的 JSON" in calls[2]["error"]
+    assert usage["input_tokens"] == 7 and FakeLlm.bound == spec
