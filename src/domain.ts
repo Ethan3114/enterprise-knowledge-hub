@@ -354,6 +354,8 @@ export interface ChatMessage {
   id: string;
   role: 'user' | 'assistant';
   content: string;
+  /** Chat Flow 的 AI 节点正在写的草稿：只在运行中显示，不落库；有了正式回答就不再显示 */
+  preview?: string;
   citations: RetrievalHit[];
   promptTokens: number;
   completionTokens: number;

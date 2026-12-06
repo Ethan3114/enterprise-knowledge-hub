@@ -198,6 +198,7 @@ def read_share(token: str, request: Request) -> dict:
         "fields": config["fields"],
         "opening": experience["opening"],
         "suggestions": experience["suggestions"],
+        "outputFormat": experience["outputFormat"],
         "remainingUses": remaining,
         "expiresAt": link["expires_at"],
     }

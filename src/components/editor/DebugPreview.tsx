@@ -86,6 +86,7 @@ export default function DebugPreview({ appId, draft, isAgent = false }: DebugPre
         onSend={(question, fields) => void send(question, fields)}
         // 调试预览里 Agent 不会真的执行需确认的工具，所以没有「确认」环节
         blockedReason={blockedReason}
+        outputFormat={draft.experience.outputFormat}
       />
     </Card>
   );

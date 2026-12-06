@@ -4,7 +4,7 @@ import { App, Button, Card, Empty, Select, Tag, Typography } from 'antd';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { ApiError, api, apiStream } from '../api';
 import { appStatusLabels, type AppDetail } from '../appDomain';
-import { applyStreamEvent, describeRequest, startLocalExchange } from '../appStream';
+import { applyStreamEvent, carryPreview, describeRequest, startLocalExchange } from '../appStream';
 import AppChat from '../components/AppChat';
 import type { ResumeBody } from '../components/PendingCard';
 import AppIcon from '../components/AppIcon';
@@ -82,7 +82,7 @@ export default function AppRunPage() {
   const openConversation = async (conversationId: string) => {
     const detail = await api<Conversation>(`/conversations/${conversationId}`);
     setActiveId(detail.id);
-    setMessages(detail.messages ?? []);
+    setMessages((current) => carryPreview(current, detail.messages ?? []));
     if (detail.knowledgeBaseIds.length) {
       setKnowledgeBaseIds(detail.knowledgeBaseIds);
     }
@@ -283,6 +283,7 @@ export default function AppRunPage() {
             onUpload={app.draft.experience.allowUpload ? uploadChatFile : undefined}
             onMessageChange={replaceMessage}
             blockedReason={blockedReason}
+            outputFormat={app.draft.experience.outputFormat}
           />
         </Card>
       </div>

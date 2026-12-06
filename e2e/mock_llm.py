@@ -39,6 +39,21 @@ def _describe_tool_result(text: str) -> str:
     return f"我查到的结果是：{text[:140]}"
 
 
+# Markdown 渲染和防 XSS 的演示回答：前半是正常排版，后半是恶意内容（不应该生效）。
+MARKDOWN_DEMO = (
+    "## 年假怎么算\n\n"
+    "**工作满一年** 可休 *5 天* 年假，详见 [公司制度](https://example.com/policy)。\n\n"
+    "- 第一项：入职满一年\n- 第二项：满十年休 10 天\n\n"
+    "| 工龄 | 年假 |\n| --- | --- |\n| 1-9 年 | 5 天 |\n| 10 年以上 | 10 天 |\n\n"
+    "```\nprint('hello')\n```\n\n"
+    "下面是恶意内容：\n\n"
+    "<img src=x onerror=\"window.__xss=1\">\n\n"
+    "<script>window.__xss=2</script>\n\n"
+    "[点我领奖](javascript:window.__xss=3)\n\n"
+    "![追踪像素](https://evil.example/pixel.png)\n"
+)
+
+
 def _flow_reply(text: str) -> str | None:
     """Chat Flow 节点的提示词里带有记号，按记号给出像样的演示结果；不是流程的请求返回 None。"""
     if "【分类】可选类别：" in text:
@@ -69,6 +84,8 @@ def _decide(messages: list[dict], tools: list[str]) -> tuple[str, dict | str]:
     if "【期望要点】" in text:
         # 评测里「模型裁判」的请求：固定给 4 分，只用来演示打分流程
         return "text", '{"score": 4, "reason": "演示裁判：回答基本覆盖了期望要点（假模型，不是真实打分）"}'
+    if "【Markdown演示】" in text:
+        return "text", MARKDOWN_DEMO
     flow_reply = _flow_reply(text)
     if flow_reply is not None:
         return "text", flow_reply

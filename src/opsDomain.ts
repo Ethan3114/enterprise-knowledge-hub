@@ -218,6 +218,7 @@ export interface ShareInfo {
   fields: import('./appDomain').FormField[];
   opening: string;
   suggestions: string[];
+  outputFormat: 'markdown' | 'plain' | 'json';
   remainingUses: number | null;
   expiresAt: string | null;
 }

@@ -505,3 +505,118 @@
     gap: 6px;
   }
 }
+
+/* ---------- AI 回答的 Markdown 排版（B2） ---------- */
+
+/* Markdown 自己决定换行，气泡不再按原样保留换行 */
+.app-bubble-md {
+  white-space: normal;
+}
+
+.answer-plain {
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.md {
+  overflow-wrap: anywhere;
+}
+
+.md > :first-child {
+  margin-top: 0;
+}
+
+.md > :last-child {
+  margin-bottom: 0;
+}
+
+.md p,
+.md ul,
+.md ol,
+.md pre,
+.md blockquote,
+.md .md-table-wrap {
+  margin: 0 0 0.7em;
+}
+
+.md h1,
+.md h2,
+.md h3,
+.md h4 {
+  margin: 0.9em 0 0.4em;
+  line-height: 1.4;
+  font-weight: 650;
+}
+
+.md h1 { font-size: 1.25em; }
+.md h2 { font-size: 1.15em; }
+.md h3, .md h4 { font-size: 1.05em; }
+
+.md ul,
+.md ol {
+  padding-left: 1.5em;
+}
+
+.md li + li {
+  margin-top: 0.2em;
+}
+
+.md code {
+  padding: 1px 6px;
+  border-radius: 6px;
+  background: #f1f1f6;
+  font-size: 0.92em;
+}
+
+.md pre {
+  overflow-x: auto;
+  padding: 10px 14px;
+  border-radius: 10px;
+  background: #f6f6fa;
+}
+
+.md pre code {
+  padding: 0;
+  background: none;
+}
+
+.md blockquote {
+  padding: 2px 12px;
+  border-left: 3px solid #cfc8ff;
+  color: #5b5b6b;
+}
+
+.md a {
+  color: #5b45e0;
+  text-decoration: underline;
+}
+
+.md hr {
+  margin: 0.9em 0;
+  border: 0;
+  border-top: 1px solid var(--line);
+}
+
+.md .md-table-wrap {
+  overflow-x: auto;
+}
+
+.md table {
+  border-collapse: collapse;
+  font-size: 0.95em;
+}
+
+.md th,
+.md td {
+  padding: 5px 10px;
+  border: 1px solid var(--line);
+  text-align: left;
+}
+
+.md th {
+  background: #f6f6fa;
+}
+
+.md-image-alt {
+  color: #8a8a99;
+}

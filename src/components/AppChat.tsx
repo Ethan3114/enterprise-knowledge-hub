@@ -4,6 +4,7 @@ import { App, Button, Collapse, Drawer, Input, Space, Tag, Typography } from 'an
 import type { FormField } from '../appDomain';
 import type { ChatMessage, RetrievalHit } from '../domain';
 import type { UploadedFile } from '../uploads';
+import AnswerText from './AnswerText';
 import ChunkTags from './ChunkTags';
 import FeedbackButtons from './FeedbackButtons';
 import FieldInput from './FieldInput';
@@ -27,6 +28,8 @@ interface AppChatProps {
   onMessageChange?: (message: ChatMessage) => void;
   /** 不能发送时给用户看的原因，例如「请先选择对话模型」 */
   blockedReason?: string;
+  /** 应用配置的输出格式；markdown（默认）会把回答渲染成排版，plain / json 原样显示 */
+  outputFormat?: 'markdown' | 'plain' | 'json';
 }
 
 /**
@@ -44,6 +47,7 @@ export default function AppChat({
   onUpload,
   onMessageChange,
   blockedReason,
+  outputFormat = 'markdown',
 }: AppChatProps) {
   const { message: messageApi } = App.useApp();
   const [attachments, setAttachments] = useState<UploadedFile[]>([]);
@@ -167,9 +171,17 @@ export default function AppChat({
               <span className="app-avatar"><RobotOutlined /></span>
               <div className="app-assistant-column">
                 <StepBar steps={message.steps} />
-                {message.content || (streaming && isLast) || !message.pending ? (
-                  <div className="app-bubble app-bubble-assistant">
-                    {message.content || (streaming && isLast ? '正在组织回答' : '')}
+                {message.content || message.preview || (streaming && isLast) || !message.pending ? (
+                  <div className={`app-bubble app-bubble-assistant${outputFormat === 'markdown' ? ' app-bubble-md' : ''}`}>
+                    {message.content || message.preview ? (
+                      <AnswerText
+                        text={message.content || message.preview || ''}
+                        live={streaming && isLast && message.status === 'building'}
+                        format={outputFormat}
+                      />
+                    ) : (
+                      streaming && isLast ? '正在组织回答' : ''
+                    )}
                   </div>
                 ) : null}
                 {message.pending && message.status === 'waiting' ? (
