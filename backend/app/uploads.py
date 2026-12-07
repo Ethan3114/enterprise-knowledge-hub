@@ -66,11 +66,14 @@ def load_attachments(upload_ids: list[str], user, config: dict) -> tuple[str, li
     if len(rows) != len(unique):
         raise AppError("有文件已经过期或不存在，请重新上传")
     parts: list[str] = []
+    names: list[str] = []
     budget = MAX_CHARS_PER_MESSAGE
     for row in rows:
+        if budget <= 0:
+            break
         text = row["text"][:budget]
         budget -= len(text)
         parts.append(f"【{row['name']}】\n{text}")
-        if budget <= 0:
-            break
-    return "\n\n".join(parts), [row["name"] for row in rows]
+        names.append(row["name"])
+    # 文件名只列「正文真的带进去了」的：循环节点按文件名去正文里找每一份，名字多了会找不到而整体退化成一项。
+    return "\n\n".join(parts), names

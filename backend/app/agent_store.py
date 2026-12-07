@@ -48,6 +48,16 @@ def update_run(run_id: str, status: str, state: dict | None = None) -> None:
             )
 
 
+def claim_waiting_run(run_id: str) -> bool:
+    """抢占一次续答：只有还在「等待」的运行才能被占用，一条 SQL 里判断并改成「运行中」。
+    同一张确认卡片被点了好几次（双击、两个标签页、脚本重放）时，只有第一个请求能继续，其余得到 False，工具不会重复执行。"""
+    with transaction() as connection:
+        return connection.execute(
+            "UPDATE agent_runs SET status = 'running', updated_at = ? WHERE id = ? AND status = 'waiting'",
+            (now(), run_id),
+        ).rowcount > 0
+
+
 def waiting_runs(conversation_id: str) -> list[dict]:
     with transaction() as connection:
         rows = connection.execute(

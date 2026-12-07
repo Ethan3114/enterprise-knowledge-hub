@@ -259,7 +259,9 @@ class AgentRun:
             calls = yield from self._model_round(with_tools=not final)
             if not calls or final:
                 break
-            state["queue"] = calls
+            # 复制一份：处理工具调用时会从队列里 pop，不能连带清空消息里记着的 toolCalls
+            # （否则下一轮发给模型的历史里「工具结果」前面没有对应的「工具调用」，真实接口会直接报 400）。
+            state["queue"] = list(calls)
         self.status = "done"
 
     # ---------- 一次模型调用 ----------
@@ -582,6 +584,9 @@ def resume_agent_run(run_id: str, approve: bool, user) -> Iterator[dict]:
         conversation_id=stored["conversation_id"], message_id=stored["message_id"],
     )
     state["decision"] = "approve" if approve else "deny"
+    # 先抢占再往下走：同一张确认卡片被重复提交时，只有一个请求会真正执行工具。
+    if not agent_store.claim_waiting_run(run_id):
+        raise AppError("这次操作已经处理过了", 409)
     agent_store.set_message_status(stored["message_id"], "building")
     agent_store.set_message_flags(stored["message_id"], pending=None)
     run = AgentRun(plan, state, run_id, debug=False)
