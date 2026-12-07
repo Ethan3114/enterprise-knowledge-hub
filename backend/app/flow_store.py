@@ -39,6 +39,16 @@ def set_status(run_id: str, status: str) -> None:
         connection.execute("UPDATE flow_runs SET status = ?, updated_at = ? WHERE id = ?", (status, now(), run_id))
 
 
+def claim_waiting_run(run_id: str) -> bool:
+    """抢占一次续答：只有还在「等待」的运行才能被占用，判断和改状态在同一条 SQL 里完成。
+    同一次答复被重复提交（双击、两个标签页）时，只有第一个请求能继续，另一个得到 False，节点（尤其是会写数据的工具）不会重复执行。"""
+    with transaction() as connection:
+        return connection.execute(
+            "UPDATE flow_runs SET status = 'running', updated_at = ? WHERE id = ? AND status = 'waiting'",
+            (now(), run_id),
+        ).rowcount > 0
+
+
 def get_run(run_id: str) -> dict | None:
     with transaction() as connection:
         row = connection.execute("SELECT * FROM flow_runs WHERE id = ?", (run_id,)).fetchone()

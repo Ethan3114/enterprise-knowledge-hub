@@ -198,10 +198,12 @@ def resume_flow_run(run_id: str, payload: dict, user, app: dict | None = None) -
         user, state["version"], attachments=state["attachments"], attachment_names=state["attachmentNames"],
         conversation_id=stored["conversation_id"], message_id=stored["message_id"], log_channel=state["channel"],
     )
+    # 先抢占再往下走：同一次答复被重复提交（双击、两个标签页）时，只有一个请求会真正继续跑，工具不会重复执行。
+    if not flow_store.claim_waiting_run(run_id):
+        raise AppError("这次运行已经处理过了", 409)
     if stored["message_id"]:
         agent_store.set_message_status(stored["message_id"], "building")
         agent_store.set_message_flags(stored["message_id"], pending=None)
-    flow_store.set_status(run_id, "running")
     debug = state["mode"] == "debug"
     run = FlowRun(plan, state, run_id, debug=debug)
     yield _route(plan, run_id)
