@@ -21,6 +21,7 @@ from .store_kb import bump_hit_counts
 from .store import (
     finish_message,
     get_conversation,
+    get_default_llm,
     get_knowledge_base_row,
     get_model_bundle,
     insert_log,
@@ -187,7 +188,8 @@ def iter_chat(conversation_id: str, question: str, knowledge_base_ids: list[str]
     title = conversation["title"]
     if title == "新对话":
         title = question.strip()[:24]
-    touch_conversation(conversation_id, title, knowledge_base_ids, model_config_id)
+    # 页面没选模型时，记下来的是实际用的默认对话模型。
+    touch_conversation(conversation_id, title, knowledge_base_ids, model["id"])
     assistant_id = insert_message(conversation_id, "assistant", "", "building")
     names = _knowledge_base_names(knowledge_base_ids)
     produced: list[str] = []
@@ -325,6 +327,11 @@ def _merge_settings(active: list, overrides: dict | None = None) -> dict:
 
 
 def _bundle(model_config_id: str | None, capability: str, label: str):
+    # 对话模型可以不指定：用全站唯一的默认。检索、看图仍必须单独选。
+    if not model_config_id and capability == "llm":
+        fallback = get_default_llm()
+        if fallback is not None:
+            model_config_id = fallback[1]["id"]
     if not model_config_id:
         raise AppError(f"请先选择{label}模型")
     bundle = get_model_bundle(model_config_id)

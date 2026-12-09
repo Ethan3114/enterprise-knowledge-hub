@@ -43,6 +43,7 @@ export default function ChatPage() {
   const [streaming, setStreaming] = useState(false);
   const [citations, setCitations] = useState<RetrievalHit[]>([]);
   const llmModels = data.models.filter((model) => model.capability === 'llm');
+  const defaultLlmId = llmModels.find((model) => model.isDefault)?.id;
   const readyKnowledgeBases = data.knowledgeBases.filter((knowledgeBase) =>
     knowledgeBase.documents.some((document) => document.status === 'ready'),
   );
@@ -66,6 +67,13 @@ export default function ChatPage() {
   useEffect(() => {
     void loadConversations().catch(() => setConversations([]));
   }, []);
+
+  // 这一次还没选模型时，用全站默认对话模型。已经选过的（包括历史对话里记下的）不动。
+  useEffect(() => {
+    if (!modelId && defaultLlmId) {
+      setModelId(defaultLlmId);
+    }
+  }, [modelId, defaultLlmId]);
 
   const createConversation = async () => {
     const created = await api<Conversation>('/conversations', { method: 'POST' });
@@ -222,7 +230,7 @@ export default function ChatPage() {
               aria-label="选择对话模型"
               options={llmModels.map((model) => ({
                 value: model.id,
-                label: model.displayName,
+                label: model.isDefault ? `${model.displayName}（默认对话）` : model.displayName,
               }))}
               className="chat-config-select"
             />

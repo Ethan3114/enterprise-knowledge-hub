@@ -4,8 +4,6 @@ import {
   CloudOutlined,
   DeleteOutlined,
   EditOutlined,
-  StarFilled,
-  StarOutlined,
   EyeOutlined,
   PlusOutlined,
   RobotOutlined,
@@ -381,7 +379,10 @@ function ModelsPanel() {
         <Space>
           <span className="provider-icon"><RobotOutlined /></span>
           <div>
-            <Typography.Text strong>{name}</Typography.Text>
+            <Space size={6} wrap>
+              <Typography.Text strong>{name}</Typography.Text>
+              {record.capability === 'llm' && record.isDefault ? <Tag color="gold">默认对话</Tag> : null}
+            </Space>
             <br />
             <Typography.Text type="secondary" className="small-text">{record.modelId}</Typography.Text>
           </div>
@@ -411,36 +412,59 @@ function ModelsPanel() {
       minWidth: 200,
       render: (_, record) => (
         <Space size={[4, 4]} wrap>
-          {record.isDefault ? <Tag color="gold" icon={<StarFilled />}>默认</Tag> : null}
           {record.contextWindow ? <Tag>上下文 {record.contextWindow.toLocaleString('zh-CN')}</Tag> : null}
           {record.dims ? <Tag>{record.dims} 维</Tag> : null}
           {record.supportsTools ? <Tag color="geekblue">工具调用</Tag> : null}
           {record.tags.map((tag) => <Tag key={tag} color="cyan">{tag}</Tag>)}
-          {!record.isDefault && !record.contextWindow && !record.dims && !record.supportsTools && !record.tags.length ? '—' : null}
+          {!record.contextWindow && !record.dims && !record.supportsTools && !record.tags.length ? '—' : null}
         </Space>
       ),
     },
     {
       title: '连接',
-      width: 90,
+      width: 188,
       render: (_, record) => (
-        <Button
-          size="small"
-          onClick={async () => {
-            try {
-              messageApi.success(await testModel(record.id));
-            } catch (error) {
-              messageApi.error(error instanceof ApiError ? error.message : '模型测试失败');
-            }
-          }}
-        >
-          测试
-        </Button>
+        <Space size={4}>
+          <Button
+            size="small"
+            onClick={async () => {
+              try {
+                messageApi.success(await testModel(record.id));
+              } catch (error) {
+                messageApi.error(error instanceof ApiError ? error.message : '模型测试失败');
+              }
+            }}
+          >
+            测试
+          </Button>
+          {/* 只有对话模型（capability 为 llm）能设默认。向量、重排用来检索，没有这个按钮。 */}
+          {data.role === 'admin' && record.capability === 'llm' ? (
+            <Tooltip title={record.isDefault ? '当前已是全站默认对话模型' : '没单独指定模型时，全站用这个'}>
+              <span>
+                <Button
+                  size="small"
+                  disabled={record.isDefault}
+                  aria-label={record.isDefault ? `${record.displayName}已是默认对话` : `将${record.displayName}设为默认`}
+                  onClick={async () => {
+                    try {
+                      await setDefaultModel(record.id);
+                      messageApi.success(`已将“${record.displayName}”设为默认对话模型`);
+                    } catch (error) {
+                      messageApi.error(error instanceof ApiError ? error.message : '设置失败');
+                    }
+                  }}
+                >
+                  设为默认
+                </Button>
+              </span>
+            </Tooltip>
+          ) : null}
+        </Space>
       ),
     },
     {
       title: '操作',
-      width: 170,
+      width: 110,
       fixed: 'right',
       render: (_, record) => (
         <Space size={0}>
@@ -460,24 +484,6 @@ function ModelsPanel() {
             }}
           />
         </Tooltip>
-        {record.capability === 'llm' ? (
-          <Tooltip title={record.isDefault ? '当前默认对话模型' : '设为默认对话模型'}>
-            <Button
-              type="text"
-              icon={record.isDefault ? <StarFilled style={{ color: '#ff9f0a' }} /> : <StarOutlined />}
-              aria-label={`设${record.displayName}为默认`}
-              disabled={record.isDefault}
-              onClick={async () => {
-                try {
-                  await setDefaultModel(record.id);
-                  messageApi.success(`已将“${record.displayName}”设为默认对话模型`);
-                } catch (error) {
-                  messageApi.error(error instanceof ApiError ? error.message : '设置失败');
-                }
-              }}
-            />
-          </Tooltip>
-        ) : null}
         <Popconfirm
           title={`删除“${record.displayName}”`}
           okText="确认删除"
@@ -571,7 +577,7 @@ function ModelsPanel() {
         columns={columns}
         dataSource={data.models}
         pagination={false}
-        scroll={{ x: 900 }}
+        scroll={{ x: 980 }}
         locale={{ emptyText: <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="尚未配置模型" /> }}
       />
 

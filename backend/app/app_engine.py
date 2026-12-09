@@ -170,7 +170,7 @@ def prepare_turn(
     user: User | None = None,
     app_version: int = 0,
 ) -> TurnPlan:
-    """开始回答前的检查。请求里没给知识库或模型时，用应用配置里的。"""
+    """开始回答前的检查。请求里没给知识库或模型时，用应用配置里的；应用也没指定对话模型时，用全站默认。"""
     request_text = build_request_text(draft, fields, question)
     effective_kb = list(knowledge_base_ids or draft["knowledgeBaseIds"])
     _check_requested_knowledge_bases(effective_kb, draft, user)

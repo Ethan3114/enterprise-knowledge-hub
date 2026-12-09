@@ -25,13 +25,16 @@ export function ModelSection({ draft, onChange, models }: SectionProps & { model
   const llm = models.filter((model) => model.capability === 'llm');
   return (
     <Card title="模型" className="editor-card">
-      <Row label="对话模型" hint="不选的话，使用者自己选">
+      <Row label="对话模型" hint="不选的话，用全站默认对话模型；使用时也可以再改">
         <Select
           allowClear
           value={draft.model.modelConfigId ?? undefined}
-          placeholder="请选择 LLM"
+          placeholder="用默认对话模型"
           aria-label="对话模型"
-          options={llm.map((model) => ({ value: model.id, label: model.displayName }))}
+          options={llm.map((model) => ({
+            value: model.id,
+            label: model.isDefault ? `${model.displayName}（默认对话）` : model.displayName,
+          }))}
           onChange={(value) => onChange({ ...draft, model: { ...draft.model, modelConfigId: value ?? null } })}
         />
       </Row>

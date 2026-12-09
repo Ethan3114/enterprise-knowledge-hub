@@ -38,6 +38,7 @@ export default function AppRunPage() {
   // 开发者和管理员能看到并调整知识库、模型；业务使用者只用应用，配置由应用自己决定。
   const canEdit = canEditApps(data.role);
   const llmModels = data.models.filter((model) => model.capability === 'llm');
+  const defaultLlmId = llmModels.find((model) => model.isDefault)?.id;
   const readyKnowledgeBases = data.knowledgeBases.filter((knowledgeBase) =>
     knowledgeBase.documents.some((document) => document.status === 'ready'),
   );
@@ -78,6 +79,13 @@ export default function AppRunPage() {
       active = false;
     };
   }, [appId, loadConversations]);
+
+  // 应用自己没指定模型、这次也还没选时，用全站默认对话模型。
+  useEffect(() => {
+    if (!modelId && defaultLlmId) {
+      setModelId(defaultLlmId);
+    }
+  }, [modelId, defaultLlmId]);
 
   useEffect(() => {
     if (app && wantedConversation) {
@@ -293,7 +301,10 @@ export default function AppRunPage() {
               prefix={<RobotOutlined />}
               placeholder="选择 LLM"
               aria-label="选择应用模型"
-              options={llmModels.map((model) => ({ value: model.id, label: model.displayName }))}
+              options={llmModels.map((model) => ({
+                value: model.id,
+                label: model.isDefault ? `${model.displayName}（默认对话）` : model.displayName,
+              }))}
               className="chat-config-select"
             />
           </div>

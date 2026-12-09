@@ -7,6 +7,7 @@ import { applyStreamEvent, describeRequest, startLocalExchange } from '../../app
 import type { ChatMessage } from '../../domain';
 import { readEvents } from '../../sse';
 import AppChat from '../AppChat';
+import { useAppState } from '../../state/AppState';
 
 interface DebugPreviewProps {
   appId: string;
@@ -19,14 +20,16 @@ interface DebugPreviewProps {
 /** 编排页右侧的「调试预览」：用当前配置试跑，不会保存对话，也不会影响正式使用的记录。 */
 export default function DebugPreview({ appId, draft, isAgent = false }: DebugPreviewProps) {
   const { message: messageApi } = App.useApp();
+  const { data } = useAppState();
+  const hasDefaultChat = data.models.some((model) => model.capability === 'llm' && model.isDefault);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [streaming, setStreaming] = useState(false);
   // 清空预览时换一个 key，让表单内容也一起重置。
   const [round, setRound] = useState(0);
   const labels = useMemo(() => Object.fromEntries(draft.fields.map((field) => [field.key, field.label])), [draft.fields]);
 
-  const blockedReason = !draft.model.modelConfigId
-    ? '请先在左侧「模型」里选择对话模型。'
+  const blockedReason = !draft.model.modelConfigId && !hasDefaultChat
+    ? '请先在左侧「模型」里选择对话模型，或到模型页把一个对话模型设为默认。'
     : !isAgent && !draft.knowledgeBaseIds.length && draft.retrieval.noHitPolicy === 'refuse'
       ? '请先在左侧「知识库与检索」里绑定知识库。'
       : undefined;

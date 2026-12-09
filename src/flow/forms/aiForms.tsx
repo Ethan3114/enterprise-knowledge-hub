@@ -14,7 +14,10 @@ function ModelPicker({ ctx }: { ctx: FormCtx }) {
         placeholder="请选择模型"
         aria-label="对话模型"
         className="full-width"
-        options={llm.map((model) => ({ value: model.id, label: model.displayName }))}
+        options={llm.map((model) => ({
+          value: model.id,
+          label: model.isDefault ? `${model.displayName}（默认对话）` : model.displayName,
+        }))}
         onChange={(modelConfigId) => ctx.setConfig({ modelConfigId })}
       />
     </FieldRow>

@@ -407,6 +407,63 @@ def test_model_metadata_patch_and_default(client):
     assert bad.status_code == 400
 
 
+def test_default_chat_model_is_unique_and_admin_only(client):
+    """全站只留一个默认对话模型，并且只有管理员能改。换一个之后，原来那一行的标记消失。"""
+    provider = client.post(
+        "/api/providers", headers=ADMIN,
+        json={"kind": "custom", "name": "默认测试", "baseUrl": "http://127.0.0.1:9/v1", "apiKey": "k"},
+    ).json()
+
+    def add(name: str, model_id: str, **extra):
+        response = client.post(
+            "/api/models", headers=ADMIN,
+            json={"providerId": provider["id"], "displayName": name, "modelId": model_id, "capability": "llm", **extra},
+        )
+        assert response.status_code == 200, response.text
+        return response.json()
+
+    first = add("先加入", "first")
+    second = add("后加入", "second")
+    vision = add("能看图的对话", "vl", supportsVision=True)
+    assert client.post(f"/api/models/{first['id']}/default", headers={"X-Role": "developer"}).status_code == 403
+    assert client.post(f"/api/models/{first['id']}/default", headers=ADMIN).json()["isDefault"] is True
+    switched = client.post(f"/api/models/{second['id']}/default", headers=ADMIN)
+    assert switched.status_code == 200 and switched.json()["isDefault"] is True
+    # 支持看图的对话模型仍然可以当默认；设上之后，全站只剩它一个标记。
+    assert client.post(f"/api/models/{vision['id']}/default", headers=ADMIN).json()["isDefault"] is True
+    listed = {item["id"]: item for item in client.get("/api/models", headers=ADMIN).json()}
+    assert listed[vision["id"]]["isDefault"] is True
+    assert listed[first["id"]]["isDefault"] is False
+    assert listed[second["id"]]["isDefault"] is False
+    assert sum(1 for item in listed.values() if item["isDefault"]) == 1
+
+
+def test_unspecified_chat_model_uses_the_default(client):
+    """没单独指定对话模型时用默认的那个；检索模型不会被这个默认顶上。"""
+    from app.dialogue import _bundle
+    from app.errors import AppError
+
+    provider = client.post(
+        "/api/providers", headers=ADMIN,
+        json={"kind": "custom", "name": "回落测试", "baseUrl": "http://127.0.0.1:9/v1", "apiKey": "k"},
+    ).json()
+    first = client.post(
+        "/api/models", headers=ADMIN,
+        json={"providerId": provider["id"], "displayName": "普通", "modelId": "plain", "capability": "llm"},
+    ).json()
+    second = client.post(
+        "/api/models", headers=ADMIN,
+        json={"providerId": provider["id"], "displayName": "默认", "modelId": "chosen", "capability": "llm"},
+    ).json()
+    with pytest.raises(AppError, match="请先选择对话模型"):
+        _bundle("", "llm", "对话")
+    assert client.post(f"/api/models/{second['id']}/default", headers=ADMIN).status_code == 200
+    assert _bundle(None, "llm", "对话")[1]["id"] == second["id"]
+    assert _bundle(first["id"], "llm", "对话")[1]["id"] == first["id"]
+    with pytest.raises(AppError, match="请先选择向量模型"):
+        _bundle(None, "embedding", "向量")
+
+
 def test_embedding_default_is_rejected(client):
     provider = client.post(
         "/api/providers", headers=ADMIN, json={"kind": "custom", "name": "x", "baseUrl": "http://127.0.0.1:9", "apiKey": "k"}

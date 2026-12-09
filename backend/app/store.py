@@ -616,6 +616,17 @@ def get_llm_bundle():
     return get_model_bundle(row["id"])
 
 
+def get_default_llm():
+    """全站标记过的那一个默认对话模型。没人设过时返回 None，不用「最早添加的那个」顶上。"""
+    with transaction() as connection:
+        row = connection.execute(
+            "SELECT id FROM models WHERE capability = 'llm' AND is_default = 1 LIMIT 1"
+        ).fetchone()
+    if row is None:
+        return None
+    return get_model_bundle(row["id"])
+
+
 def replace_document_chunks(
     document_id: str,
     knowledge_base_id: str,
