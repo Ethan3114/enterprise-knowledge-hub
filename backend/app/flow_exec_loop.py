@@ -19,6 +19,9 @@ from .flow_nodes import LOOP_BODY_HANDLE, LOOP_DONE_HANDLE, LOOP_MAX_ITEMS
 RESULT_SEPARATOR = "\n\n---\n\n"
 # 循环、并行里单个节点最多跑多少步（整条流程的总步数上限，防止循环体写错变成死循环）。
 MAX_FLOW_STEPS = 400
+# 汇合把各支结果代进模板之后，交给下一段之前的总长度。模板格子本身最长 8000，代进去可以更长，这里卡住。
+JOIN_OUTPUT_MAX = 12000
+JOIN_CLIP_NOTE = "\n…（汇总过长，已截断）"
 
 
 def _file_items(text: str, names: list[str]) -> list[dict]:
@@ -114,7 +117,17 @@ def run_parallel(ctx: ExecContext, node: dict) -> Iterator[dict]:
     yield
 
 
+def cap_join_text(text: str) -> tuple[str, bool]:
+    """五支拼完再往下走之前收口：太长就截断，避免下一段把整段送进模型。"""
+    if len(text) <= JOIN_OUTPUT_MAX:
+        return text, False
+    room = max(0, JOIN_OUTPUT_MAX - len(JOIN_CLIP_NOTE))
+    return text[:room] + JOIN_CLIP_NOTE, True
+
+
 def run_join(ctx: ExecContext, node: dict) -> Iterator[dict]:
-    text = ctx.pool.render(node["config"]["template"]).strip()
-    return NodeResult({"汇总": text}, detail=f"汇总 {len(text)} 字", output=clip(text))
+    rendered = ctx.pool.render(node["config"]["template"]).strip()
+    text, clipped = cap_join_text(rendered)
+    detail = f"汇总 {len(text)} 字" + ("（过长已截断）" if clipped else "")
+    return NodeResult({"汇总": text}, detail=detail, output=clip(text))
     yield

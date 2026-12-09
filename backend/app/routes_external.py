@@ -89,6 +89,20 @@ def create_link(app_id: str, payload: LinkIn, user: User = Depends(require_role(
     return link
 
 
+class LinkPatch(CamelModel):
+    write_tools: str = "off"
+
+
+@router.patch("/apps/{app_id}/share-links/{link_id}")
+def patch_link(app_id: str, link_id: str, payload: LinkPatch, user: User = Depends(require_role(*EDITORS))) -> dict:
+    """改这条免登录链接：能不能改数据。默认仍是不允许。"""
+    row = _editable_row(app_id, user)
+    policy = _checked_policy(payload.write_tools)
+    link = external_store.set_link_policy(app_id, link_id, policy)
+    audit.record(user, "修改分享链接", "app", app_id, row["name"], f"匿名写操作：{policy}")
+    return link
+
+
 @router.delete("/apps/{app_id}/share-links/{link_id}")
 def revoke_link(app_id: str, link_id: str, user: User = Depends(require_role(*EDITORS))) -> dict:
     row = _editable_row(app_id, user)
@@ -110,7 +124,8 @@ class KeyIn(CamelModel):
 
 class KeyPatchIn(CamelModel):
     daily_token_quota: int | None = None
-    rate_limit_per_min: int = external_store.DEFAULT_RATE_PER_MIN
+    rate_limit_per_min: int | None = None
+    write_tools: str | None = None
 
 
 @router.get("/apps/{app_id}/api-keys")
@@ -137,8 +152,15 @@ def patch_key(app_id: str, key_id: str, payload: KeyPatchIn, user: User = Depend
     key = external_store.get_api_key(app_id, key_id)
     if key is None or key["revoked_at"]:
         raise AppError("密钥不存在或已吊销", 404)
-    external_store.update_api_key(key_id, payload.daily_token_quota, payload.rate_limit_per_min)
-    audit.record(user, "修改 API 密钥限额", "app", app_id, row["name"], f"{key['name']}（{key['key_prefix']}····{key['key_hint']}）")
+    fields = payload.model_fields_set
+    quota = payload.daily_token_quota if "daily_token_quota" in fields else key["daily_token_quota"]
+    rate = payload.rate_limit_per_min if "rate_limit_per_min" in fields and payload.rate_limit_per_min is not None else key["rate_limit_per_min"]
+    policy = _checked_policy(payload.write_tools) if "write_tools" in fields else None
+    external_store.update_api_key(key_id, quota, rate, write_tools=policy)
+    note = f"{key['name']}（{key['key_prefix']}····{key['key_hint']}）"
+    if policy:
+        note += f"，匿名写操作：{policy}"
+    audit.record(user, "修改 API 密钥限额", "app", app_id, row["name"], note)
     return next(item for item in external_store.list_api_keys(app_id) if item["id"] == key_id)
 
 

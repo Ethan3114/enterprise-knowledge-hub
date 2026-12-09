@@ -121,6 +121,15 @@ def test_agent_apps_can_get_keys_and_links_with_write_policy(client, team):
     link = client.post(f"/api/apps/{agent_id}/share-links", headers=team["admin"], json={"writeTools": "confirm"})
     assert link.status_code == 200 and link.json()["writeTools"] == "confirm"
     assert client.post(f"/api/apps/{agent_id}/share-links", headers=team["admin"], json={"writeTools": "on"}).status_code == 400
+    changed = client.patch(
+        f"/api/apps/{agent_id}/share-links/{link.json()['id']}", headers=team["admin"], json={"writeTools": "off"}
+    )
+    assert changed.status_code == 200 and changed.json()["writeTools"] == "off"
+    key_changed = client.patch(
+        f"/api/apps/{agent_id}/api-keys/{key.json()['key']['id']}", headers=team["admin"], json={"writeTools": "confirm"}
+    )
+    assert key_changed.status_code == 200 and key_changed.json()["writeTools"] == "confirm"
+    assert key_changed.json()["rateLimitPerMin"] == key.json()["key"]["rateLimitPerMin"]
 
 
 # ---------- OpenAI 兼容接口 ----------

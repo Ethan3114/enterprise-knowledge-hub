@@ -293,6 +293,9 @@ async function hubLoadAll() {
   window.__hubHits = [];
   window.__hubRetrieveHistory = [];
   window.__hubShare = {};
+  window.__hubShareId = {};
+  window.__hubShareInfo = {};
+  window.__hubWriteTools = window.__hubWriteTools || {};
   window.__hubKeys = {};
   Object.keys(UC).forEach((key) => { delete UC[key]; });
   const [appsRes, boardRes, kbRes, toolsRes, modelsRes, providersRes, usersRes, auditRes] = await Promise.all([
@@ -352,9 +355,13 @@ async function hubLoadAll() {
   const providers = {};
   if (providersRes.ok) providersRes.data.forEach((item) => { providers[item.id] = item; });
   hubFill(Kr, modelsRes.ok ? modelsRes.data.map((item) => hubToModel(item, providers)) : []);
+  const deptRes = await hubTry("/departments");
+  window.__hubDepts = deptRes.ok ? (deptRes.data || []) : [];
   hubFill(vE, usersRes.ok ? usersRes.data.map((item) => ({
+    id: item.id,
     name: item.name || "—",
     dept: item.deptName || "未分配",
+    deptId: item.deptId || "",
     role: HUB_ROLE[item.role] || "—",
     last: item.lastActiveAt ? hubShort(item.lastActiveAt) : "还没有",
   })) : []);
@@ -786,6 +793,7 @@ function hubKeyRow(item) {
     masked: item.masked || "—",
     quota,
     used: item.lastUsedAt ? hubShort(item.lastUsedAt) : "还没有",
+    writeTools: item.writeTools === "confirm" ? "confirm" : "off",
   };
 }
 
@@ -795,7 +803,15 @@ async function hubLoadChannels(appId) {
     hubTry("/apps/" + encodeURIComponent(appId) + "/api-keys"),
   ]);
   const active = links.ok && (links.data.items || []).find((item) => item.status === "active" && item.token);
+  window.__hubShare = window.__hubShare || {};
+  window.__hubShareId = window.__hubShareId || {};
+  window.__hubShareInfo = window.__hubShareInfo || {};
+  window.__hubWriteTools = window.__hubWriteTools || {};
   window.__hubShare[appId] = active ? (location.origin + "/s/" + active.token) : "";
+  window.__hubShareId[appId] = active ? active.id : "";
+  window.__hubShareInfo[appId] = active || null;
+  if (active) window.__hubWriteTools[appId] = active.writeTools === "confirm" ? "confirm" : "off";
+  else if (!window.__hubWriteTools[appId]) window.__hubWriteTools[appId] = "off";
   window.__hubKeys[appId] = keys.ok ? (keys.data.items || []).map(hubKeyRow) : [];
 }
 
@@ -805,7 +821,8 @@ window.__hubCopyShare = async (app, toast) => {
     if (!url) {
       const created = await hubApi("POST", "/apps/" + encodeURIComponent(app.id) + "/share-links", {
         name: "分享",
-        writeTools: "off",
+        expiresInDays: 7,
+        writeTools: (window.__hubWriteTools && window.__hubWriteTools[app.id]) || "off",
       });
       url = location.origin + "/s/" + created.token;
       window.__hubShare[app.id] = url;
@@ -817,10 +834,11 @@ window.__hubCopyShare = async (app, toast) => {
     } else {
       toast("链接已放在输入框里");
     }
+    await hubLoadChannels(app.id);
   } catch (err) {
     toast(err.message || "没有生成链接");
   }
-  if (window.__hubShare[app.id] && window.__hubRender) window.__hubRender();
+  if (window.__hubRender) window.__hubRender();
 };
 
 let hubKeyOnce = null;
@@ -848,17 +866,33 @@ function hubReloadMembers() {
   return hubTry("/users").then((res) => {
     if (!res.ok) return;
     hubFill(vE, res.data.map((item) => ({
+      id: item.id,
       name: item.name || "—",
       dept: item.deptName || "未分配",
+      deptId: item.deptId || "",
       role: HUB_ROLE[item.role] || "—",
       last: item.lastActiveAt ? hubShort(item.lastActiveAt) : "还没有",
     })));
   });
 }
 
-window.__hubInvite = (toast) => {
+function hubEsc(text) {
+  return String(text == null ? "" : text)
+    .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+}
+
+window.__hubInvite = async (toast) => {
   const old = document.querySelector(".hub-mask");
   if (old) old.remove();
+  let depts = window.__hubDepts || [];
+  const loaded = await hubTry("/departments");
+  if (loaded.ok) {
+    depts = loaded.data || [];
+    window.__hubDepts = depts;
+  }
+  const deptOptions = '<option value="">未分配</option>' + depts.map((item) => (
+    '<option value="' + hubEsc(item.id) + '">' + hubEsc(item.name) + "</option>"
+  )).join("");
   const mask = document.createElement("div");
   mask.className = "hub-mask";
   mask.innerHTML = '<form class="card login-card">'
@@ -866,6 +900,7 @@ window.__hubInvite = (toast) => {
     + '<div class="faint">姓名</div><input class="input" aria-label="姓名" name="name" style="width:100%;margin:6px 0 12px">'
     + '<div class="faint">账号</div><input class="input" aria-label="登录账号" name="account" autocomplete="off" style="width:100%;margin:6px 0 12px">'
     + '<div class="faint">初始密码</div><input class="input" aria-label="初始密码" name="password" type="password" autocomplete="new-password" style="width:100%;margin:6px 0 12px">'
+    + '<div class="faint">部门</div><select class="select" aria-label="部门" name="dept" style="width:100%;margin:6px 0 12px">' + deptOptions + "</select>"
     + '<div class="faint">角色</div><select class="select" aria-label="角色" name="role" style="width:100%;margin:6px 0 12px">'
     + '<option value="user">业务使用者</option><option value="developer">应用开发者</option>'
     + '<option value="manager">知识库管理员</option><option value="admin">平台管理员</option></select>'
@@ -884,11 +919,13 @@ window.__hubInvite = (toast) => {
     const password = String(data.get("password") || "");
     error.textContent = "";
     try {
+      const deptId = String(data.get("dept") || "").trim();
       await hubApi("POST", "/users", {
         account: String(data.get("account") || "").trim(),
         name: String(data.get("name") || "").trim(),
         password,
         role: String(data.get("role") || "user"),
+        deptId: deptId || null,
         handoffStaff: !!form.handoff.checked,
         mustChangePassword: !!form.must.checked,
       });
@@ -1234,6 +1271,11 @@ function hubLogsView({ app }) {
 }
 
 async function hubBoot() {
+  const guestMatch = (window.location.pathname || "").match(/^\/s\/([^/]+)\/?$/);
+  if (guestMatch && window.hubGuestPage) {
+    hubRenderNode(n.jsx(window.hubGuestPage, { token: decodeURIComponent(guestMatch[1]) }));
+    return;
+  }
   hubExtendTypes();
   hubRenderNode(n.jsx("div", { className: "login-wrap", children: "正在进入…" }));
   try {

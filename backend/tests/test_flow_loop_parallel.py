@@ -42,6 +42,38 @@ def team(client):
 # ---------- 小工具 ----------
 
 
+def test_join_caps_combined_branch_text():
+    """五支拼完交给下一段之前有总长度上限，太长就截断，不能原样往下传。"""
+    from types import SimpleNamespace
+
+    from app.flow_exec_loop import JOIN_OUTPUT_MAX, run_join
+    from app.flow_vars import VariablePool
+
+    flow = {
+        "nodes": [
+            {"id": "a", "title": "甲审查"},
+            {"id": "b", "title": "乙审查"},
+            {"id": "join", "title": "汇合"},
+        ],
+        "settings": {"variables": []},
+    }
+    pool = VariablePool(flow)
+    chunk = "审" * 8000
+    pool.set("a", {"回答": chunk})
+    pool.set("b", {"回答": chunk})
+    node = {"title": "汇合", "config": {"template": "{{甲审查.回答}}\n{{乙审查.回答}}"}}
+    try:
+        next(run_join(SimpleNamespace(pool=pool), node))
+        result = None
+    except StopIteration as stop:
+        result = stop.value
+    text = result.outputs["汇总"]
+    assert len(chunk) * 2 > JOIN_OUTPUT_MAX
+    assert len(text) <= JOIN_OUTPUT_MAX
+    assert "已截断" in text
+    assert text != chunk + "\n" + chunk
+
+
 def errors_of(flow: dict) -> list[str]:
     return [item["message"] for item in validate_flow(normalize_flow(flow)) if item["level"] == "error"]
 
