@@ -14,14 +14,14 @@ export default function ChannelsPanel({ app }: { app: AppDetail }) {
           showIcon
           type="info"
           className="page-alert"
-          title="这个应用可能停下来等访客填写、选择或确认。访客会拿到一张只能续答自己那次运行的「续答凭证」，30 分钟没动静就失效。会修改数据的工具在匿名访问时默认关闭。"
+          title="这个应用可能停下来等访客填写、选择或确认。填到一半关掉，用同一个链接回来可以接着填；等太久没填，这一步会取消。访客改数据默认不允许。"
         />
       ) : null}
       {!online ? (
         <Alert showIcon type="warning" className="page-alert" title="应用现在是下线状态。可以先建好链接和密钥，发布上线后它们才会生效。" />
       ) : null}
-      <ShareLinksCard appId={app.id} usable canWrite={pausable} />
-      <ApiKeysCard appId={app.id} usable canWrite={pausable} />
+      <ShareLinksCard appId={app.id} usable />
+      <ApiKeysCard appId={app.id} usable pausable={pausable} />
     </div>
   );
 }

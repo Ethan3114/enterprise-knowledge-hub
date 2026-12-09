@@ -105,6 +105,10 @@ test('访客打开分享链接：Chat Flow 停下来填表、选择，再出报�
   // 必填没填：提交按钮是灰的
   await expect(page.getByRole('button', { name: /提\s?交/ })).toBeDisabled();
   await form.getByLabel('报告主题').fill('储能行业竞争格局');
+  // 填到一半关掉，用同一个链接回来，格子里的字还在，可以接着交。
+  await page.reload();
+  await expect(page.getByRole('group', { name: '需要你填写' })).toBeVisible();
+  await expect(page.getByLabel('报告主题')).toHaveValue('储能行业竞争格局');
   await page.getByRole('button', { name: /提\s?交/ }).click();
 
   await expect(page.getByRole('group', { name: '需要你选择' })).toBeVisible();
@@ -123,18 +127,19 @@ test('Agent 分享链接：默认不让匿名访客改数据；选「需访客�
   await loginAsAdmin(page);
   await page.goto(`/apps/${appId}/edit`);
   await page.getByRole('tab', { name: '发布渠道' }).click();
-  await expect(page.getByText(/续答凭证/)).toBeVisible();
+  await expect(page.getByText('如果流程停下来等填写，把答案交回去再继续')).toBeVisible();
+  await expect(page.getByRole('button', { name: '复制代码' })).toBeVisible();
   await page.getByRole('button', { name: /创建分享链接/ }).click();
   const dialog = page.getByRole('dialog', { name: /创建分享链接/ });
   await dialog.getByLabel('备注（只有你自己看得到）').fill('需确认的链接');
-  await expect(dialog.getByText('关闭（推荐）')).toBeVisible();
-  await dialog.getByLabel('匿名写操作').click();
-  await page.locator('.ant-select-dropdown:visible').getByText(/需访客确认/).click();
+  await expect(dialog.getByRole('radio', { name: '不允许访客改数据' })).toBeChecked();
+  await dialog.getByRole('radio', { name: '每次都要访客自己点确认' }).check();
   await page.screenshot({ path: 'test-results/b1-channel-policy.png' });
   await dialog.getByRole('button', { name: /创建并复制/ }).click();
   await page.getByRole('button', { name: '好', exact: true }).click({ timeout: 3000 }).catch(() => undefined);
-  await expect(page.getByRole('cell', { name: '需确认的链接', exact: true })).toBeVisible();
-  await expect(page.getByRole('cell', { name: '需访客确认' }).first()).toBeVisible();
+  const linkCard = page.locator('.guest-link').filter({ hasText: '需确认的链接' });
+  await expect(linkCard.getByRole('radio', { name: '每次都要访客自己点确认' })).toBeChecked();
+  await expect(linkCard.getByRole('button', { name: '打开', exact: true })).toBeVisible();
   const links = await (await request.get(`/api/apps/${appId}/share-links`)).json();
   const confirmToken = links.items[0].token as string;
   const offToken = await newLink(request, appId);

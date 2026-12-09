@@ -8,7 +8,7 @@ import AnswerText from './AnswerText';
 import ChunkTags from './ChunkTags';
 import FeedbackButtons from './FeedbackButtons';
 import FieldInput from './FieldInput';
-import PendingCard, { type ResumeBody } from './PendingCard';
+import PendingCard, { type GuestDraft, type ResumeBody } from './PendingCard';
 import StepBar from './StepBar';
 
 interface AppChatProps {
@@ -22,6 +22,9 @@ interface AppChatProps {
   onSend: (question: string, fields: Record<string, string>, uploadIds: string[]) => void;
   /** 对话在等用户时（工具确认 / 填表 / 选择），用户答复后调用 */
   onResume?: (message: ChatMessage, body: ResumeBody) => void;
+  /** 访客页用来记住填到一半的表单。登录后的对话有服务器记录，不用传。 */
+  guestDraft?: GuestDraft;
+  onGuestDraft?: (draft: GuestDraft) => void;
   /** 传了它，输入框旁边就会出现「附件」按钮 */
   onUpload?: (file: File) => Promise<UploadedFile>;
   /** 传了它就会显示 👍👎；调试预览里的消息没有存库，所以不传 */
@@ -44,6 +47,8 @@ export default function AppChat({
   streaming,
   onSend,
   onResume,
+  guestDraft,
+  onGuestDraft,
   onUpload,
   onMessageChange,
   blockedReason,
@@ -199,7 +204,13 @@ export default function AppChat({
                   </div>
                 ) : null}
                 {message.pending && message.status === 'waiting' ? (
-                  <PendingCard pending={message.pending} disabled={streaming} onResume={(body) => onResume?.(message, body)} />
+                  <PendingCard
+                    pending={message.pending}
+                    disabled={streaming}
+                    draft={guestDraft}
+                    onDraftChange={onGuestDraft}
+                    onResume={(body) => onResume?.(message, body)}
+                  />
                 ) : null}
                 {message.handoff ? (
                   <div className="handoff-tag">

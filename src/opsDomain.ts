@@ -165,11 +165,14 @@ export interface RecentIssue {
 export type WriteToolsPolicy = 'off' | 'confirm';
 
 export const writeToolsOptions: { value: WriteToolsPolicy; label: string }[] = [
-  { value: 'off', label: '关闭（推荐）' },
-  { value: 'confirm', label: '需访客确认' },
+  { value: 'off', label: '不允许访客改数据' },
+  { value: 'confirm', label: '每次都要访客自己点确认' },
 ];
 
-export const writeToolsLabels: Record<WriteToolsPolicy, string> = { off: '关闭', confirm: '需访客确认' };
+export const writeToolsLabels: Record<WriteToolsPolicy, string> = {
+  off: '不允许访客改数据',
+  confirm: '每次都要访客自己点确认',
+};
 
 export interface ShareLink {
   id: string;

@@ -1,19 +1,22 @@
 import { useCallback, useEffect, useState } from 'react';
 import { CopyOutlined, KeyOutlined, PlusOutlined } from '@ant-design/icons';
-import { Alert, App, Button, Card, Form, Input, InputNumber, Modal, Popconfirm, Select, Table, Tag, Typography } from 'antd';
+import { Alert, App, Button, Card, Form, Input, InputNumber, Modal, Popconfirm, Table, Tag, Typography } from 'antd';
 import { ApiError, api } from '../../api';
 import { shortTime } from '../../appDomain';
-import { curlExample, writeToolsLabels, writeToolsOptions, type ApiKey, type WriteToolsPolicy } from '../../opsDomain';
+import { curlExample, writeToolsLabels, type ApiKey, type WriteToolsPolicy } from '../../opsDomain';
+import GuestWriteChoice from './GuestWriteChoice';
 import { copyText } from './ShareLinksCard';
 
 /** 对外 API 密钥：别的程序拿着它，用和 ChatGPT 一样的格式来调用这个应用。密钥只在创建时显示一次。 */
-export default function ApiKeysCard({ appId, usable, canWrite }: { appId: string; usable: boolean; canWrite: boolean }) {
+export default function ApiKeysCard({ appId, usable, pausable }: { appId: string; usable: boolean; pausable: boolean }) {
   const { message: messageApi, modal } = App.useApp();
   const [items, setItems] = useState<ApiKey[]>([]);
   const [open, setOpen] = useState(false);
   const [saving, setSaving] = useState(false);
   const [secret, setSecret] = useState<string | null>(null);
+  const [editing, setEditing] = useState<ApiKey | null>(null);
   const [form] = Form.useForm<{ name: string; dailyTokenQuota: number | null; rateLimitPerMin: number; writeTools: WriteToolsPolicy }>();
+  const [editForm] = Form.useForm<{ dailyTokenQuota: number | null; rateLimitPerMin: number; writeTools: WriteToolsPolicy }>();
 
   const load = useCallback(async () => {
     setItems((await api<{ items: ApiKey[] }>(`/apps/${appId}/api-keys`)).items);
@@ -22,6 +25,17 @@ export default function ApiKeysCard({ appId, usable, canWrite }: { appId: string
   useEffect(() => {
     void load().catch(() => messageApi.error('读取 API 密钥失败'));
   }, [load, messageApi]);
+
+  useEffect(() => {
+    if (!editing) {
+      return;
+    }
+    editForm.setFieldsValue({
+      dailyTokenQuota: editing.dailyTokenQuota,
+      rateLimitPerMin: editing.rateLimitPerMin,
+      writeTools: editing.writeTools || 'off',
+    });
+  }, [editing, editForm]);
 
   const create = async () => {
     const values = await form.validateFields().catch(() => null);
@@ -39,6 +53,34 @@ export default function ApiKeysCard({ appId, usable, canWrite }: { appId: string
       await load();
     } catch (error) {
       messageApi.error(error instanceof ApiError ? error.message : '创建失败');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const saveEdit = async () => {
+    if (!editing) {
+      return;
+    }
+    const values = await editForm.validateFields().catch(() => null);
+    if (!values) {
+      return;
+    }
+    setSaving(true);
+    try {
+      await api(`/apps/${appId}/api-keys/${editing.id}`, {
+        method: 'PATCH',
+        body: JSON.stringify({
+          dailyTokenQuota: values.dailyTokenQuota ?? null,
+          rateLimitPerMin: values.rateLimitPerMin,
+          writeTools: values.writeTools ?? 'off',
+        }),
+      });
+      setEditing(null);
+      await load();
+      messageApi.success('密钥设置已保存');
+    } catch (error) {
+      messageApi.error(error instanceof ApiError ? error.message : '保存失败');
     } finally {
       setSaving(false);
     }
@@ -84,15 +126,30 @@ export default function ApiKeysCard({ appId, usable, canWrite }: { appId: string
             width: 150,
             render: (_, row) => (row.dailyTokenQuota ? `${row.usedToday} / ${row.dailyTokenQuota}` : `${row.usedToday}（不限额）`),
           },
-          ...(canWrite ? [{ title: '匿名写操作', width: 110, render: (_: unknown, row: ApiKey) => writeToolsLabels[row.writeTools] }] : []),
+          { title: '访客改数据', width: 200, render: (_, row) => writeToolsLabels[row.writeTools] || '不允许访客改数据' },
           { title: '最近使用', width: 120, render: (_, row) => (row.lastUsedAt ? shortTime(row.lastUsedAt) : <Tag>没用过</Tag>) },
           {
             title: '操作',
-            width: 90,
+            width: 140,
             render: (_, row) => (
-              <Popconfirm title="撤销后用这个密钥的程序会立刻失效，确定吗？" okText="撤销" cancelText="取消" onConfirm={() => void revoke(row)}>
-                <Button type="link" danger>撤销</Button>
-              </Popconfirm>
+              <>
+                <Button
+                  type="link"
+                  onClick={() => {
+                    editForm.setFieldsValue({
+                      dailyTokenQuota: row.dailyTokenQuota,
+                      rateLimitPerMin: row.rateLimitPerMin,
+                      writeTools: row.writeTools || 'off',
+                    });
+                    setEditing(row);
+                  }}
+                >
+                  编辑
+                </Button>
+                <Popconfirm title="撤销后用这个密钥的程序会立刻失效，确定吗？" okText="撤销" cancelText="取消" onConfirm={() => void revoke(row)}>
+                  <Button type="link" danger>撤销</Button>
+                </Popconfirm>
+              </>
             ),
           },
         ]}
@@ -100,7 +157,18 @@ export default function ApiKeysCard({ appId, usable, canWrite }: { appId: string
       <Typography.Paragraph type="secondary" className="small-text" style={{ marginTop: 12 }}>
         调用地址：<Typography.Text code>{window.location.origin}/v1/chat/completions</Typography.Text>
       </Typography.Paragraph>
+      <div className="guest-code-head">
+        <Typography.Text type="secondary">调用示例</Typography.Text>
+        <Button aria-label="复制代码" size="small" icon={<CopyOutlined />} onClick={() => void copyText(curlExample('你的密钥'), modal, '调用示例').then((ok) => ok && messageApi.success('已复制'))}>
+          复制代码
+        </Button>
+      </div>
       <pre className="channel-curl" aria-label="调用示例">{curlExample('你的密钥')}</pre>
+      {pausable ? (
+        <Typography.Paragraph className="guest-resume-note">
+          如果流程停下来等填写，把答案交回去再继续。上面的示例是一次问完就结束。返回里如果有 requires_action，用同一把密钥请求里面的 resume_url，带上 resume_token，以及填写的 answer、点选的 choice，或确认用的 approve。给人用的续答在免登录链接打开的访客页里完成。
+        </Typography.Paragraph>
+      ) : null}
 
       <Modal
         open={open}
@@ -124,11 +192,34 @@ export default function ApiKeysCard({ appId, usable, canWrite }: { appId: string
           <Form.Item name="dailyTokenQuota" label="每天最多消耗多少 Token（不填就是不限）">
             <InputNumber aria-label="每日额度" min={1000} style={{ width: '100%' }} placeholder="不限" />
           </Form.Item>
-          {canWrite ? (
-            <Form.Item name="writeTools" label="调用方没有登录，会修改数据的工具（如创建工单）怎么处理" extra="「关闭」：匿名调用时模型用不到这些工具；「需访客确认」：接口会返回 requires_action，由调用方向真人确认后再继续。">
-              <Select aria-label="匿名写操作" options={writeToolsOptions} />
-            </Form.Item>
-          ) : null}
+          <Form.Item name="writeTools">
+            <GuestWriteChoice />
+          </Form.Item>
+        </Form>
+      </Modal>
+
+      <Modal
+        open={editing !== null}
+        title="编辑 API 密钥"
+        okText="保存"
+        cancelText="取消"
+        confirmLoading={saving}
+        onOk={() => void saveEdit()}
+        onCancel={() => setEditing(null)}
+        mask={{ closable: false }}
+        destroyOnHidden
+        forceRender
+      >
+        <Form name="apiKeyEdit" form={editForm} layout="vertical" initialValues={{ rateLimitPerMin: 30, writeTools: 'off' }} preserve={false}>
+          <Form.Item name="rateLimitPerMin" label="每分钟最多调用几次">
+            <InputNumber aria-label="每分钟上限" min={1} max={600} style={{ width: '100%' }} />
+          </Form.Item>
+          <Form.Item name="dailyTokenQuota" label="每天最多消耗多少 Token（不填就是不限）">
+            <InputNumber aria-label="每日额度" min={1000} style={{ width: '100%' }} placeholder="不限" />
+          </Form.Item>
+          <Form.Item name="writeTools">
+            <GuestWriteChoice />
+          </Form.Item>
         </Form>
       </Modal>
 

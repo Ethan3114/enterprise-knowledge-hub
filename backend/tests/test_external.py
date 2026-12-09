@@ -123,6 +123,57 @@ def test_agent_apps_can_get_keys_and_links_with_write_policy(client, team):
     assert client.post(f"/api/apps/{agent_id}/share-links", headers=team["admin"], json={"writeTools": "on"}).status_code == 400
 
 
+def test_guest_write_policy_defaults_off_and_can_be_edited(client, team, app_id):
+    """访客改数据默认不允许。链接和密钥都可以改成「每次确认」，不传则保持原样。"""
+    link = new_link(client, team["dev"], app_id, name="试用")
+    assert link["writeTools"] == "off"
+    denied = client.patch(
+        f"/api/apps/{app_id}/share-links/{link['id']}", headers=team["other_dev"], json={"writeTools": "confirm"}
+    )
+    assert denied.status_code == 403
+    changed = client.patch(
+        f"/api/apps/{app_id}/share-links/{link['id']}",
+        headers=team["dev"],
+        json={"writeTools": "confirm", "expiresInDays": 3, "maxUses": 4},
+    )
+    assert changed.status_code == 200, changed.text
+    body = changed.json()
+    assert body["writeTools"] == "confirm" and body["maxUses"] == 4 and body["expiresAt"] and body["token"] == link["token"]
+    cleared = client.patch(
+        f"/api/apps/{app_id}/share-links/{link['id']}",
+        headers=team["dev"],
+        json={"writeTools": "off", "clearExpiry": True, "clearMaxUses": True},
+    )
+    assert cleared.status_code == 200
+    assert cleared.json()["writeTools"] == "off" and cleared.json()["expiresAt"] is None and cleared.json()["maxUses"] is None
+    assert client.patch(
+        f"/api/apps/{app_id}/share-links/{link['id']}", headers=team["dev"], json={"writeTools": "on"}
+    ).status_code == 400
+    assert client.delete(f"/api/apps/{app_id}/share-links/{link['id']}", headers=team["dev"]).status_code == 200
+    assert client.patch(
+        f"/api/apps/{app_id}/share-links/{link['id']}", headers=team["dev"], json={"writeTools": "off"}
+    ).status_code == 404
+
+    created = new_key(client, team["dev"], app_id)
+    assert created["key"]["writeTools"] == "off"
+    patched = client.patch(
+        f"/api/apps/{app_id}/api-keys/{created['key']['id']}",
+        headers=team["dev"],
+        json={"dailyTokenQuota": 500, "rateLimitPerMin": 5, "writeTools": "confirm"},
+    )
+    assert patched.status_code == 200
+    assert patched.json()["writeTools"] == "confirm" and patched.json()["dailyTokenQuota"] == 500
+    kept = client.patch(
+        f"/api/apps/{app_id}/api-keys/{created['key']['id']}",
+        headers=team["dev"],
+        json={"dailyTokenQuota": 800, "rateLimitPerMin": 6},
+    )
+    assert kept.json()["writeTools"] == "confirm" and kept.json()["dailyTokenQuota"] == 800 and kept.json()["rateLimitPerMin"] == 6
+    assert client.patch(
+        f"/api/apps/{app_id}/api-keys/{created['key']['id']}", headers=team["dev"], json={"writeTools": "allow"}
+    ).status_code == 400
+
+
 # ---------- OpenAI 兼容接口 ----------
 
 

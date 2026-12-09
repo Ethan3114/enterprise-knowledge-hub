@@ -123,7 +123,13 @@ test('发布渠道：分享链接免登录可用，API 密钥只显示一次，�
   await linkDialog.getByRole('button', { name: /创建并复制/ }).click();
   // 无头浏览器不允许写剪贴板时，会弹出一个能手动复制的框；有剪贴板权限时没有这个框
   await page.getByRole('button', { name: '好', exact: true }).click({ timeout: 3000 }).catch(() => undefined);
-  await expect(page.getByRole('cell', { name: '合作方试用', exact: true })).toBeVisible();
+  await expect(page.getByText('合作方试用', { exact: true })).toBeVisible();
+  const popupPromise = page.waitForEvent('popup');
+  await page.getByRole('button', { name: '打开', exact: true }).click();
+  const popup = await popupPromise;
+  await expect(popup.getByRole('heading', { name: '年假助手' })).toBeVisible();
+  await expect(popup.getByRole('link', { name: '工作台' })).toHaveCount(0);
+  await popup.close();
   const links = await (await request.get(`/api/apps/${appId}/share-links`)).json();
   const token = links.items[0].token as string;
 
@@ -153,6 +159,10 @@ test('发布渠道：分享链接免登录可用，API 密钥只显示一次，�
   expect(secret).toMatch(/^zs-app-/);
   await page.getByRole('button', { name: '我已保存好' }).click();
   await expect(page.getByRole('dialog', { name: '请立刻复制你的密钥' })).toHaveCount(0);
+  await page.getByRole('button', { name: '编辑' }).click();
+  const editKey = page.getByRole('dialog', { name: '编辑 API 密钥' });
+  await expect(editKey.getByRole('radio', { name: '不允许访客改数据' })).toBeChecked();
+  await editKey.getByRole('button', { name: /取\s?消/ }).click();
   expect(await page.content()).not.toContain(secret);
   await expect(page.getByRole('cell', { name: '官网客服机器人', exact: true })).toBeVisible();
   const listed = JSON.stringify(await (await request.get(`/api/apps/${appId}/api-keys`)).json());

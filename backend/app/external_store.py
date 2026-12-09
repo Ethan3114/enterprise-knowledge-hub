@@ -98,15 +98,22 @@ def get_api_key(app_id: str, key_id: str):
         return connection.execute("SELECT * FROM api_keys WHERE id = ? AND app_id = ?", (key_id, app_id)).fetchone()
 
 
-def update_api_key(key_id: str, quota: int | None, rate: int) -> None:
+def update_api_key(key_id: str, quota: int | None, rate: int, *, write_tools: str | None = None) -> None:
+    """改额度、每分钟上限；write_tools 不传就保持原来的访客改数据策略。"""
     if quota is not None and quota < 1:
         raise AppError("每天 token 额度需要大于 0（不限制请留空）")
     if not 1 <= rate <= MAX_RATE_PER_MIN:
         raise AppError(f"每分钟调用上限需要在 1 到 {MAX_RATE_PER_MIN} 之间")
     with transaction() as connection:
-        connection.execute(
-            "UPDATE api_keys SET daily_token_quota = ?, rate_limit_per_min = ? WHERE id = ?", (quota, rate, key_id)
-        )
+        if write_tools is None:
+            connection.execute(
+                "UPDATE api_keys SET daily_token_quota = ?, rate_limit_per_min = ? WHERE id = ?", (quota, rate, key_id)
+            )
+        else:
+            connection.execute(
+                "UPDATE api_keys SET daily_token_quota = ?, rate_limit_per_min = ?, write_tools = ? WHERE id = ?",
+                (quota, rate, write_tools, key_id),
+            )
 
 
 def revoke_api_key(app_id: str, key_id: str) -> bool:
@@ -219,6 +226,53 @@ def list_links(app_id: str) -> list[dict]:
             "SELECT * FROM share_links WHERE app_id = ? ORDER BY created_at DESC, rowid DESC", (app_id,)
         ).fetchall()
     return [link_out(row, with_token=link_status(row) == "active") for row in rows]
+
+
+def update_link(
+    app_id: str,
+    link_id: str,
+    *,
+    expires_in_days: int | None = None,
+    clear_expiry: bool = False,
+    max_uses: int | None = None,
+    clear_max_uses: bool = False,
+    write_tools: str | None = None,
+) -> dict | None:
+    """改一条还没撤销的链接。没提到的字段保持原样；清空有效期或次数要显式说。"""
+    if clear_expiry and expires_in_days is not None:
+        raise AppError("有效期不能同时清空和重设")
+    if clear_max_uses and max_uses is not None:
+        raise AppError("使用次数不能同时清空和重设")
+    if expires_in_days is not None and not 1 <= expires_in_days <= 365:
+        raise AppError("有效期需要在 1 到 365 天之间（永久有效请留空）")
+    if max_uses is not None and max_uses < 1:
+        raise AppError("使用次数上限需要大于 0（不限制请留空）")
+    expires_at = (
+        (datetime.now().astimezone() + timedelta(days=expires_in_days)).isoformat(timespec="seconds")
+        if expires_in_days else None
+    )
+    with transaction() as connection:
+        row = connection.execute("SELECT * FROM share_links WHERE id = ? AND app_id = ?", (link_id, app_id)).fetchone()
+        if row is None or row["revoked_at"]:
+            return None
+        assignments: list[str] = []
+        params: list[object] = []
+        if clear_expiry or expires_in_days is not None:
+            assignments.append("expires_at = ?")
+            params.append(None if clear_expiry else expires_at)
+        if clear_max_uses or max_uses is not None:
+            assignments.append("max_uses = ?")
+            params.append(None if clear_max_uses else max_uses)
+        if write_tools is not None:
+            assignments.append("write_tools = ?")
+            params.append(write_tools)
+        if assignments:
+            connection.execute(
+                f"UPDATE share_links SET {', '.join(assignments)} WHERE id = ?",
+                (*params, link_id),
+            )
+        row = connection.execute("SELECT * FROM share_links WHERE id = ?", (link_id,)).fetchone()
+    return link_out(row, with_token=link_status(row) == "active")
 
 
 def revoke_link(app_id: str, link_id: str) -> bool:

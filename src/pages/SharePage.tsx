@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { StopOutlined } from '@ant-design/icons';
 import { App, Result, Spin, Typography } from 'antd';
 import { useParams } from 'react-router-dom';
@@ -6,21 +6,58 @@ import { ApiError, api, apiStream } from '../api';
 import { applyStreamEvent, describeRequest, startLocalExchange } from '../appStream';
 import AppChat from '../components/AppChat';
 import AppIcon from '../components/AppIcon';
+import type { GuestDraft } from '../components/PendingCard';
 import type { ChatMessage } from '../domain';
 import type { ShareInfo } from '../opsDomain';
 import type { ResumeBody } from '../components/PendingCard';
+import {
+  cancelWaiting,
+  expireShareResume,
+  GUEST_STEP_EXPIRED,
+  loadShareResume,
+  saveShareResume,
+  type ShareCredential,
+} from '../shareResume';
 import { readEvents, type StreamEvent } from '../sse';
 
-/** 分享链接打开的页面：不用登录，只有一个应用的对话框。看不到提示词和任何后台功能。 */
-export default function SharePage() {
-  const { token = '' } = useParams();
+/**
+ * 分享链接打开的页面：不用登录，只有一个应用的对话框，没有左侧的工作台和设置。
+ * 填到一半关掉再打开同一个链接，可以接着填；等太久没填，页面请访客重新问。
+ * 续答凭证只在第一次暂停时从服务器拿到明文，所以记在这台浏览器里。
+ */
+function ShareChat({ token }: { token: string }) {
   const { message: messageApi } = App.useApp();
+  const restored = expireShareResume(loadShareResume(token));
   const [info, setInfo] = useState<ShareInfo | null>(null);
   const [failure, setFailure] = useState<{ status: number; message: string } | null>(null);
-  const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const [messages, setMessages] = useState<ChatMessage[]>(restored.messages);
+  const [credential, setCredential] = useState<ShareCredential | null>(restored.credential);
+  const [expiresAt, setExpiresAt] = useState<string | null>(restored.expiresAt);
+  const [draft, setDraft] = useState<GuestDraft>(restored.draft);
   const [streaming, setStreaming] = useState(false);
-  // 续答凭证：流程 / Agent 停下来等访客时，后端发一张只能续答这次运行的凭证。只放在内存里，刷新页面就没了。
-  const credential = useRef<{ runId: string; token: string } | null>(null);
+
+  useEffect(() => {
+    saveShareResume(token, { messages, credential, expiresAt, draft });
+  }, [token, messages, credential, expiresAt, draft]);
+
+  useEffect(() => {
+    if (!credential || !expiresAt) {
+      return undefined;
+    }
+    const delay = Date.parse(expiresAt) - Date.now();
+    const apply = () => {
+      setCredential(null);
+      setExpiresAt(null);
+      setDraft({});
+      setMessages((current) => cancelWaiting(current, GUEST_STEP_EXPIRED));
+    };
+    if (!Number.isFinite(delay) || delay <= 0) {
+      apply();
+      return undefined;
+    }
+    const timer = window.setTimeout(apply, delay + 300);
+    return () => window.clearTimeout(timer);
+  }, [credential, expiresAt]);
 
   useEffect(() => {
     void api<ShareInfo>(`/share/${encodeURIComponent(token)}`)
@@ -54,11 +91,11 @@ export default function SharePage() {
     if (streaming) {
       return;
     }
-    // 只把已经答完的文字对话带给后端当上下文
     const history = messages
       .filter((item) => item.status === 'success' && item.content)
       .map((item) => ({ role: item.role, content: item.content }));
     setStreaming(true);
+    setDraft({});
     setMessages((current) => startLocalExchange(current, describeRequest(question, fields, fieldLabels)));
     try {
       const body = await apiStream(`/share/${encodeURIComponent(token)}/ask`, { question, fields, history });
@@ -72,12 +109,19 @@ export default function SharePage() {
     }
   };
 
-  /** 处理一个流式事件：更新消息，并记下续答凭证。 */
+  /** 处理一个流式事件：更新消息，并记下续答凭证和它的过期时间。 */
   const handleEvent = (event: StreamEvent) => {
     if (event.type === 'paused' && event.runId && event.resumeToken) {
-      credential.current = { runId: event.runId, token: event.resumeToken };
+      setCredential({ runId: event.runId, token: event.resumeToken });
+      setExpiresAt(event.expiresAt ?? null);
+      setDraft({});
     }
     setMessages((current) => applyStreamEvent(current, event));
+    if (event.type === 'done' || event.type === 'error') {
+      setCredential(null);
+      setExpiresAt(null);
+      setDraft({});
+    }
     if (event.type === 'error') {
       messageApi.error(event.message || '回答失败');
     }
@@ -85,23 +129,33 @@ export default function SharePage() {
 
   /** 访客答复了表单 / 选择 / 确认卡片：带上凭证，让这次运行从暂停处继续。 */
   const resume = async (message: ChatMessage, answer: ResumeBody) => {
-    const held = credential.current;
-    if (!message.pending || !held || held.runId !== message.pending.runId || streaming) {
+    if (!message.pending || !credential || credential.runId !== message.pending.runId || streaming) {
+      return;
+    }
+    if (expiresAt && Date.parse(expiresAt) <= Date.now()) {
+      setCredential(null);
+      setExpiresAt(null);
+      setDraft({});
+      setMessages((current) => cancelWaiting(current, GUEST_STEP_EXPIRED));
       return;
     }
     setStreaming(true);
     try {
-      const body = await apiStream(`/share/${encodeURIComponent(token)}/resume`, { runId: held.runId, resumeToken: held.token, ...answer });
+      const body = await apiStream(`/share/${encodeURIComponent(token)}/resume`, {
+        runId: credential.runId,
+        resumeToken: credential.token,
+        ...answer,
+      });
       await readEvents(body, handleEvent);
     } catch (error) {
       const text = error instanceof ApiError ? error.message : '操作失败';
       messageApi.error(text);
-      // 凭证无效、过期或这次运行已经结束：卡片不能再用了，换成一句说明，访客可以重新提问。
       if (error instanceof ApiError && [403, 409, 410].includes(error.status)) {
-        credential.current = null;
-        setMessages((current) =>
-          current.map((item) => (item.id === message.id ? { ...item, status: 'failed', pending: null, content: item.content || `${text}。请重新提问。` } : item)),
-        );
+        const notice = error.status === 410 ? GUEST_STEP_EXPIRED : `${text}。请重新提问。`;
+        setCredential(null);
+        setExpiresAt(null);
+        setDraft({});
+        setMessages((current) => cancelWaiting(current, notice));
       }
     } finally {
       setStreaming(false);
@@ -128,6 +182,12 @@ export default function SharePage() {
           streaming={streaming}
           onSend={(question, fields) => void send(question, fields)}
           onResume={(message, answer) => void resume(message, answer)}
+          guestDraft={draft}
+          onGuestDraft={(next) => {
+            setDraft(next);
+            // 填字的当下就记下，关掉页面也不用等下一次渲染。
+            saveShareResume(token, { messages, credential, expiresAt, draft: next });
+          }}
           blockedReason={usedUp ? '这个链接的使用次数已用完' : undefined}
           outputFormat={info.outputFormat}
         />
@@ -138,4 +198,9 @@ export default function SharePage() {
       </footer>
     </main>
   );
+}
+
+export default function SharePage() {
+  const { token = '' } = useParams();
+  return <ShareChat key={token} token={token} />;
 }

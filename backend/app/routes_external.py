@@ -1,7 +1,7 @@
 """对外访问（M5）的 HTTP 接口：分享链接、API 密钥、OpenAI 兼容的对话接口。
 
 管理（需要登录，权限和「修改这个应用」一致）：
-  GET/POST /api/apps/{id}/share-links、DELETE /api/apps/{id}/share-links/{link_id}
+  GET/POST /api/apps/{id}/share-links、PATCH/DELETE /api/apps/{id}/share-links/{link_id}
   GET/POST /api/apps/{id}/api-keys、PATCH/DELETE /api/apps/{id}/api-keys/{key_id}
 免登录（凭链接码）：
   GET /api/share/{token}          链接对应的应用信息（名字、开场白、表单、推荐问题）
@@ -69,7 +69,7 @@ class LinkIn(CamelModel):
 
 def _checked_policy(value: str) -> str:
     if value not in ("off", "confirm"):
-        raise AppError("匿名写操作策略只能是 off（关闭）或 confirm（需访客确认）")
+        raise AppError("访客改数据只能是「不允许」或「每次都要访客自己点确认」")
     return normalize_policy(value)
 
 
@@ -86,6 +86,33 @@ def create_link(app_id: str, payload: LinkIn, user: User = Depends(require_role(
     link = external_store.create_link(app_id, payload.name, payload.expires_in_days, payload.max_uses, user, write_tools=policy)
     audit.record(user, "创建分享链接", "app", app_id, row["name"],
                  f"备注：{link['name'] or '无'}，有效期 {payload.expires_in_days or '永久'} 天，匿名写操作：{policy}")
+    return link
+
+
+class LinkPatchIn(CamelModel):
+    # 不传的字段保持原样。清空有效期或次数要显式打开对应的开关，避免和「没填」混在一起。
+    expires_in_days: int | None = None
+    clear_expiry: bool = False
+    max_uses: int | None = None
+    clear_max_uses: bool = False
+    write_tools: str | None = None
+
+
+@router.patch("/apps/{app_id}/share-links/{link_id}")
+def patch_link(app_id: str, link_id: str, payload: LinkPatchIn, user: User = Depends(require_role(*EDITORS))) -> dict:
+    """改有效期、次数，以及访客能不能改数据。链接码不变，已经发出去的网址还能用。"""
+    row = _editable_row(app_id, user)
+    policy = _checked_policy(payload.write_tools) if payload.write_tools is not None else None
+    link = external_store.update_link(
+        app_id, link_id, expires_in_days=payload.expires_in_days, clear_expiry=payload.clear_expiry,
+        max_uses=payload.max_uses, clear_max_uses=payload.clear_max_uses, write_tools=policy,
+    )
+    if link is None:
+        raise AppError("链接不存在或已经撤销", 404)
+    audit.record(
+        user, "修改分享链接", "app", app_id, row["name"],
+        f"备注：{link['name'] or '无'}，访客改数据：{link['writeTools']}",
+    )
     return link
 
 
@@ -111,6 +138,8 @@ class KeyIn(CamelModel):
 class KeyPatchIn(CamelModel):
     daily_token_quota: int | None = None
     rate_limit_per_min: int = external_store.DEFAULT_RATE_PER_MIN
+    # 不传就保持原来的策略。默认仍然是不允许访客改数据。
+    write_tools: str | None = None
 
 
 @router.get("/apps/{app_id}/api-keys")
@@ -137,8 +166,12 @@ def patch_key(app_id: str, key_id: str, payload: KeyPatchIn, user: User = Depend
     key = external_store.get_api_key(app_id, key_id)
     if key is None or key["revoked_at"]:
         raise AppError("密钥不存在或已吊销", 404)
-    external_store.update_api_key(key_id, payload.daily_token_quota, payload.rate_limit_per_min)
-    audit.record(user, "修改 API 密钥限额", "app", app_id, row["name"], f"{key['name']}（{key['key_prefix']}····{key['key_hint']}）")
+    policy = _checked_policy(payload.write_tools) if payload.write_tools is not None else None
+    external_store.update_api_key(key_id, payload.daily_token_quota, payload.rate_limit_per_min, write_tools=policy)
+    detail = f"{key['name']}（{key['key_prefix']}····{key['key_hint']}）"
+    if policy is not None:
+        detail += f"，访客改数据：{policy}"
+    audit.record(user, "修改 API 密钥限额", "app", app_id, row["name"], detail)
     return next(item for item in external_store.list_api_keys(app_id) if item["id"] == key_id)
 
 
