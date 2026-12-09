@@ -295,13 +295,25 @@ function HubBell() {
     load();
   };
   const count = unread > 99 ? "99+" : String(unread);
+  /* 图上铃铛是左下角头像正上方的小圆钮，不是侧栏里多出来的一项菜单。 */
   return n.jsxs("div", { className: "hub-bell-wrap", children: [
     n.jsxs("button", {
       type: "button",
-      className: "nav-item hub-bell",
-      "aria-label": unread ? ("通知，" + unread + " 条未读") : "通知",
+      className: "hub-bell",
+      title: "铃铛",
+      "aria-label": unread ? ("铃铛，" + unread + " 条未读") : "铃铛",
       onClick: () => { setOpen((value) => !value); load(); },
-      children: [n.jsx("span", { "aria-hidden": "true", children: "铃" }), unread ? n.jsx("span", { className: "hub-bell-count", children: count }) : null],
+      children: [
+        n.jsxs("svg", {
+          viewBox: "0 0 24 24", width: 18, height: 18, fill: "none", stroke: "currentColor",
+          strokeWidth: 2, strokeLinecap: "round", strokeLinejoin: "round", "aria-hidden": "true",
+          children: [
+            n.jsx("path", { d: "M10.268 21a2 2 0 0 0 3.464 0" }),
+            n.jsx("path", { d: "M3.262 15.326A1 1 0 0 0 4 17h16a1 1 0 0 0 .74-1.673C19.41 13.956 18 12.499 18 8A6 6 0 0 0 6 8c0 4.499-1.411 5.956-2.738 7.326" }),
+          ],
+        }),
+        unread ? n.jsx("span", { className: "hub-bell-count", children: count }) : null,
+      ],
     }),
     open ? n.jsxs("div", { className: "hub-bell-pop", role: "dialog", "aria-label": "通知", children: [
       n.jsxs("div", { className: "row", children: [
