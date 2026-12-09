@@ -89,9 +89,13 @@ test('报告流程：画布整体调试，停下来问人，刷新不丢，重�
   await expect(page.getByTestId('debug-answer')).toContainText('演示正文');
   await expect(page.getByTestId('flow-node-run-failed')).toHaveCount(0);
 
-  // 记录页签里能看到这次调试
-  await page.getByRole('tab', { name: '记录' }).click();
+  // 运行记录里能看到这次调试；点开能看每一步。回到调试运行后，这一次的结果还在。
+  await page.getByRole('button', { name: '运行记录' }).click();
   await expect(page.getByTestId('run-records')).toContainText('帮我写一份储能行业报告');
+  await page.getByRole('button', { name: /帮我写一份储能行业报告/ }).click();
+  await expect(page.getByTestId('run-review')).toContainText('生成大纲');
+  await page.getByRole('button', { name: '调试运行' }).click();
+  await expect(page.getByTestId('debug-answer')).toContainText('演示正文');
 });
 
 test('单节点调试：只跑「撰写全文」，用假数据', async ({ page, request }) => {
@@ -99,11 +103,12 @@ test('单节点调试：只跑「撰写全文」，用假数据', async ({ page,
   await loginAsAdmin(page);
   await page.goto(`/apps/${appId}/edit`);
   await page.getByTestId('flow-node-llm').filter({ hasText: '撰写全文' }).click();
-  await page.getByRole('button', { name: '调试此节点' }).click();
+  await page.getByRole('button', { name: '只测这一步' }).click();
   await page.getByLabel('生成大纲.回答').fill('我的大纲');
   await page.getByLabel('检索行业研究库.引用内容').fill('我的资料');
   await page.getByTestId('node-debug-run').click();
   await expect(page.getByTestId('node-debug-result')).toContainText('运行成功');
+  await expect(page.getByTestId('node-debug-result')).toContainText('输出');
   await expect(page.getByTestId('node-debug-result')).toContainText('演示正文');
 });
 

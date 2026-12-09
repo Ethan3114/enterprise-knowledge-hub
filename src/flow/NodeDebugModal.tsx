@@ -1,6 +1,6 @@
 /**
- * 单节点调试：只跑选中的这一个节点。
- * 这个节点引用了别的节点的结果（上游没有真的跑），所以先让用户给每个引用填一份「假数据」，再运行并看它的输出。
+ * 「只测这一步」：只跑选中的这一个节点，看输入和输出。
+ * 这个节点引用了别的节点的结果（上游没有真的跑），所以先让用户给每个引用填一份输入，再运行。
  */
 
 import { useEffect, useState } from 'react';
@@ -66,16 +66,18 @@ export default function NodeDebugModal({ appId, flow, node, onClose }: Props) {
   };
 
   return (
-    <Modal open={Boolean(node)} title={node ? `调试节点：${node.title}` : ''} onCancel={onClose} footer={null} width={520} destroyOnHidden>
+    <Modal open={Boolean(node)} title={node ? `只测这一步：${node.title}` : ''} onCancel={onClose} footer={null} width={520} destroyOnHidden>
       {error ? <Alert type="error" showIcon title={error} /> : null}
       {needs === null && !error ? <Spin /> : null}
       {needs ? (
         <>
           <Typography.Paragraph type="secondary" className="small-text">
-            只运行这一个节点，不会跑整条流程。{needs.length ? '它引用了上游节点的结果，请填一份假数据：' : '它没有引用上游节点，可以直接运行。'}
+            只跑这一个节点，看它的输入和输出，不会跑整张图。
+            {needs.length ? '它引用了上游的结果，请先填一份输入：' : '这一步没有要填的输入，可以直接运行。'}
           </Typography.Paragraph>
+          <Typography.Text strong>输入</Typography.Text>
           <div className="node-debug-needs">
-            {needs.map((item) => (
+            {needs.length ? needs.map((item) => (
               <div key={item.key}>
                 <Typography.Text strong className="small-text">{item.title} 的「{item.field}」</Typography.Text>
                 <Input.TextArea
@@ -85,9 +87,9 @@ export default function NodeDebugModal({ appId, flow, node, onClose }: Props) {
                   autoSize={{ minRows: 1, maxRows: 5 }}
                 />
               </div>
-            ))}
+            )) : <Typography.Text type="secondary" className="small-text">没有引用上游节点。</Typography.Text>}
           </div>
-          <Button type="primary" loading={running} onClick={() => void run()} data-testid="node-debug-run">运行这个节点</Button>
+          <Button type="primary" loading={running} onClick={() => void run()} data-testid="node-debug-run">运行这一步</Button>
         </>
       ) : null}
       {result ? (
@@ -98,17 +100,22 @@ export default function NodeDebugModal({ appId, flow, node, onClose }: Props) {
             {result.handle && result.handle !== 'out' ? <Tag color="blue">走出口：{result.handle}</Tag> : null}
           </div>
           {result.error ? <Alert type="error" showIcon title={result.error} /> : null}
-          {result.ok && Object.keys(result.outputs).length ? (
-            <dl className="node-debug-outputs">
-              {Object.entries(result.outputs).map(([key, value]) => (
-                <div key={key}>
-                  <dt>{key}</dt>
-                  <dd>{String(value)}</dd>
-                </div>
-              ))}
-            </dl>
+          {result.ok ? (
+            <>
+              <Typography.Text strong>输出</Typography.Text>
+              {Object.keys(result.outputs).length ? (
+                <dl className="node-debug-outputs">
+                  {Object.entries(result.outputs).map(([key, value]) => (
+                    <div key={key}>
+                      <dt>{key}</dt>
+                      <dd>{String(value)}</dd>
+                    </div>
+                  ))}
+                </dl>
+              ) : <Typography.Paragraph type="secondary">{result.output || result.detail || '这一步没有产出文字'}</Typography.Paragraph>}
+              {result.reply ? <Typography.Text>回复内容：{result.reply}</Typography.Text> : null}
+            </>
           ) : null}
-          {result.ok && result.reply ? <Typography.Text>回复内容：{result.reply}</Typography.Text> : null}
         </div>
       ) : null}
     </Modal>

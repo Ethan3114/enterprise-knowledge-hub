@@ -75,18 +75,12 @@ export default function NodeConfigPanel({ node, flow, issues, models, knowledgeB
     setConfig: (patch, rename) => onPatch({ config: { ...node.config, ...patch }, rename }),
   };
   return (
-    <aside className="flow-side" aria-label="节点设置" data-testid="node-panel">
+    <aside className="flow-side node-panel" aria-label="节点设置" data-testid="node-panel">
       <div className="flow-side-head">
         <span className="flow-node-icon" style={{ background: meta.color }}>{meta.icon}</span>
         <strong>{meta.label}</strong>
-        <span className="flow-side-actions">
-          {notSingle.has(node.type) ? null : (
-            <Button size="small" type="text" icon={<BugOutlined />} aria-label="调试此节点" onClick={onDebug}>调试</Button>
-          )}
-          <Button size="small" type="text" icon={<CopyOutlined />} aria-label="复制节点" disabled={meta.singleton} onClick={onDuplicate} />
-          <Button size="small" type="text" danger icon={<DeleteOutlined />} aria-label="删除节点" disabled={node.type === 'start'} onClick={onDelete} />
-        </span>
       </div>
+      <div className="node-panel-body">
       <Typography.Paragraph type="secondary" className="small-text">{meta.description}</Typography.Paragraph>
       {mine.length ? (
         <Alert
@@ -127,6 +121,16 @@ export default function NodeConfigPanel({ node, flow, issues, models, knowledgeB
           />
         </FieldRow>
       ) : null}
+      </div>
+      <div className="node-panel-foot">
+        <Button size="small" icon={<CopyOutlined />} aria-label="复制" disabled={meta.singleton} onClick={onDuplicate}>复制</Button>
+        {notSingle.has(node.type) ? null : (
+          <Button size="small" icon={<BugOutlined />} onClick={onDebug} data-testid="node-step-test">只测这一步</Button>
+        )}
+        <Button size="small" danger icon={<DeleteOutlined />} aria-label="删除节点" className="node-panel-delete" disabled={node.type === 'start'} onClick={onDelete}>
+          删除节点
+        </Button>
+      </div>
     </aside>
   );
 }

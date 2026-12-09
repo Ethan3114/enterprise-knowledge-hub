@@ -105,12 +105,12 @@ export const nodeCatalog: NodeMeta[] = [
   },
   {
     type: 'parallel', label: '并行', category: 'logic', icon: <ForkOutlined />, color: '#a2845e',
-    description: '同时跑几个分支（每个分支是一个出口），都跑完后在「汇合」节点碰头。分支里只能放检索、AI 对话、提取这类节点。',
+    description: '几件不同的事同时做，例如一边查采购条款、一边查销售条款。先拖这个节点，把每个分支画完，再拖一个「汇合」接上。',
     defaultConfig: () => ({ branches: [{ id: `p${uid()}`, label: '分支一' }, { id: `p${uid()}`, label: '分支二' }] }),
   },
   {
     type: 'join', label: '汇合', category: 'logic', icon: <MergeOutlined />, color: '#a2845e',
-    description: '等并行的每个分支都跑完，把各分支的结果拼成一段「汇总」。',
+    description: '等这几件事都做完，把结果拼在一起，再往下走。',
     defaultConfig: () => ({ template: '' }),
   },
   {

@@ -35,11 +35,14 @@ export interface RunView {
   pending: PendingConfirm | null;
   error: string;
   handoff: boolean;
-  /** 这份视图是不是调试时跑的（记录里查看别人对话的运行时只读，不能继续） */
+  /** 这份视图是不是调试时跑的（运行记录里查看对话、评测时只读，不能在这里继续） */
   mode: string;
+  question: string;
 }
 
-export const EMPTY_RUN: RunView = { runId: null, status: 'idle', steps: [], answer: '', pending: null, error: '', handoff: false, mode: 'debug' };
+export const EMPTY_RUN: RunView = {
+  runId: null, status: 'idle', steps: [], answer: '', pending: null, error: '', handoff: false, mode: 'debug', question: '',
+};
 
 /** 一条运行记录（列表里的一行） */
 export interface RunSummary {
@@ -63,6 +66,7 @@ interface RunDetail {
   steps: ProcessStep[];
   pending: (Record<string, unknown> & { runId: string }) | null;
   handoff: boolean;
+  question: string;
 }
 
 /** 事件合并进运行视图 */
@@ -125,6 +129,7 @@ function viewFromDetail(detail: RunDetail): RunView {
     error: detail.status === 'cancelled' ? '这次运行已被取消' : detail.error,
     handoff: detail.handoff,
     mode: detail.mode,
+    question: detail.question ?? '',
   };
 }
 
@@ -135,9 +140,10 @@ export interface StartInput {
   uploadIds: string[];
 }
 
-/** 运行调试的状态和动作：开始、答复、恢复刷新前停住的运行、查看历史运行。 */
+/** 运行调试的状态和动作：开始、答复、恢复刷新前停住的运行。历史运行单独放在 review，不覆盖正在进行的这一次。 */
 export function useFlowRun(appId: string) {
   const [view, setView] = useState<RunView>(EMPTY_RUN);
+  const [review, setReview] = useState<RunView | null>(null);
   const busy = useRef(false);
 
   const drive = useCallback(async (path: string, body: unknown) => {
@@ -151,7 +157,7 @@ export function useFlowRun(appId: string) {
     } finally {
       busy.current = false;
       // 流结束时还停在「运行中」，说明连接中途断了：以服务器上的记录为准
-      setView((current) => (current.status === 'running' ? { ...current, status: current.runId ? 'failed' : 'idle', error: current.error || '连接中断了，请到「记录」里查看这次运行' } : current));
+      setView((current) => (current.status === 'running' ? { ...current, status: current.runId ? 'failed' : 'idle', error: current.error || '连接中断了，请到「运行记录」里查看这次运行' } : current));
     }
   }, []);
 
@@ -174,23 +180,43 @@ export function useFlowRun(appId: string) {
     [view.runId, drive],
   );
 
-  const openRun = useCallback(async (runId: string) => {
+  const loadRun = useCallback(async (runId: string) => {
     const detail = await api<RunDetail>(`/flow-runs/${runId}`);
-    setView(viewFromDetail(detail));
+    return viewFromDetail(detail);
   }, []);
 
-  /** 刷新页面后：如果上次调试停在「等你填写」，把现场找回来。 */
+  /** 打开一条历史运行，只放到「运行记录」里看，不替换「调试运行」里正在进行的这一次。 */
+  const openRun = useCallback(async (runId: string) => {
+    setReview(await loadRun(runId));
+  }, [loadRun]);
+
+  /**
+   * 把正在看的那条历史运行放进「调试运行」，用来接着填。
+   * 当前这次还在跑、或停着等另一条答复时不替换，避免把现场冲掉。
+   */
+  const adoptReview = useCallback(() => {
+    if (!review || review.mode !== 'debug' || review.status !== 'waiting') {
+      return false;
+    }
+    if (view.status === 'running' || (view.status === 'waiting' && view.runId !== review.runId)) {
+      return false;
+    }
+    setView(review);
+    return true;
+  }, [review, view.runId, view.status]);
+
+  /** 刷新页面后：如果上次调试停在「等你填写」，把现场找回来（放进调试运行，不是运行记录）。 */
   const restore = useCallback(async () => {
     const list = await api<RunSummary[]>(`/apps/${appId}/flow-runs?mode=debug&limit=1`);
     const latest = list[0];
     if (latest && latest.status === 'waiting') {
-      await openRun(latest.id);
+      setView(await loadRun(latest.id));
       return true;
     }
     return false;
-  }, [appId, openRun]);
+  }, [appId, loadRun]);
 
   const reset = useCallback(() => setView(EMPTY_RUN), []);
 
-  return { view, start, resume, openRun, restore, reset };
+  return { view, review, start, resume, openRun, adoptReview, restore, reset };
 }

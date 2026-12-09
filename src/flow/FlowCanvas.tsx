@@ -70,7 +70,12 @@ function Editor({ appId, draft, onChange, models, knowledgeBases, tools }: Props
   const [debugNodeId, setDebugNodeId] = useState<string | null>(null);
   const runner = useFlowRun(appId);
   const [recordsKey, setRecordsKey] = useState(0);
-  const runStates = useMemo(() => nodeRunStates(runner.view), [runner.view]);
+  // 回看一条已经结束的记录时，画布跟着那一次上色；这次还在跑或等填写时，画布仍跟着这次。
+  const [reviewing, setReviewing] = useState(false);
+  const canvasView = reviewing && runner.review && runner.view.status !== 'running' && runner.view.status !== 'waiting'
+    ? runner.review
+    : runner.view;
+  const runStates = useMemo(() => nodeRunStates(canvasView), [canvasView]);
   // 撤销/重做栈放在 ref 里（避免在状态更新函数里做副作用），再用两个数字驱动按钮是否可点。
   const pastRef = useRef<FlowGraph[]>([]);
   const futureRef = useRef<FlowGraph[]>([]);
@@ -447,15 +452,18 @@ function Editor({ appId, draft, onChange, models, knowledgeBases, tools }: Props
             appId={appId}
             draft={draft}
             view={runner.view}
+            review={runner.review}
             errorCount={errorTotal}
             refreshKey={recordsKey}
             onStart={(question, fields, uploadIds) => {
               void runner.start({ flow: flowRef.current, question, fields, uploadIds }).then(() => setRecordsKey((value) => value + 1));
             }}
             onResume={(body) => void runner.resume(body).then(() => setRecordsKey((value) => value + 1))}
-            onOpenRun={(runId) => void runner.openRun(runId).catch(() => messageApi.error('读取这次运行失败'))}
+            onOpenRun={(runId) => runner.openRun(runId)}
+            onReviewing={setReviewing}
+            onAdoptReview={runner.adoptReview}
             onReset={runner.reset}
-            onClose={() => setDebugOpen(false)}
+            onClose={() => { setDebugOpen(false); setReviewing(false); }}
             onFocusNode={focusNode}
           />
         ) : selectedNode ? (

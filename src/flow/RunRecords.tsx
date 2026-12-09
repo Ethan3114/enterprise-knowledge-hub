@@ -1,4 +1,4 @@
-/** 「记录」页签：这个应用最近的运行（对话、调试、评测都在），点一条在画布上回看每个节点的情况。 */
+/** 「运行记录」：这个应用最近的运行（对话、调试、评测都在）。点一条回看那一次的每一步，不替换正在进行的调试。 */
 
 import { useCallback, useEffect, useState } from 'react';
 import { ReloadOutlined } from '@ant-design/icons';

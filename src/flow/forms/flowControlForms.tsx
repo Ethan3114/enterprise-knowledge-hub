@@ -65,7 +65,7 @@ export function ParallelForm({ ctx }: { ctx: FormCtx }) {
   return (
     <>
       <Typography.Paragraph type="secondary" className="small-text">
-        每个分支是节点右边的一个出口，几个分支同时开跑；每个分支最后都要接到同一个「汇合」节点。分支里只能放检索、AI 对话、提取这类节点，不能停下来等人。
+        几件不同的事同时做，例如一边查采购条款、一边查销售条款。每个分支是右边的一个出口，最后都要接到同一个「汇合」。分支里只能放检索、AI 对话、提取这类节点，不能停下来等人。
       </Typography.Paragraph>
       <FieldRow label="分支">
         <div className="flow-fields">
@@ -93,7 +93,7 @@ export function ParallelForm({ ctx }: { ctx: FormCtx }) {
 export function JoinForm({ ctx }: { ctx: FormCtx }) {
   return (
     <>
-      <Alert showIcon type="info" className="flow-gap" title="汇合会等并行的每个分支都跑完，再把它们的结果拼起来。" />
+      <Alert showIcon type="info" className="flow-gap" title="等这几件事都做完，把结果拼在一起，再往下走。" />
       <FieldRow label="汇总内容" hint="用「插入变量」把各分支的结果拼成一段">
         <VariableInput
           value={ctx.node.config.template}

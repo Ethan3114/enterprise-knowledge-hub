@@ -86,16 +86,19 @@ test('编排页：循环节点的画布、设置面板，整体调试时循环�
   await loginAsAdmin(page);
   await page.goto(`/apps/${appId}/edit`);
   await expect(page.getByTestId('flow-editor')).toBeVisible();
-  // 节点库里能找到三个新节点
+  // 节点库「逻辑」里，循环旁边是并行和汇合
   for (const type of ['loop', 'parallel', 'join']) {
     await expect(page.getByTestId(`library-${type}`)).toBeVisible();
   }
+  await expect(page.getByTestId('library-parallel')).toContainText('几件不同的事同时做');
+  await expect(page.getByTestId('library-join')).toContainText('做完后把结果拼在一起');
   // 循环体连回循环的那条线用虚线 + 「下一项」标注
   await expect(page.locator('.flow-edge-loopback')).toHaveCount(1);
   await page.getByTestId('flow-node-loop').click();
   const panel = page.getByTestId('node-panel');
   await expect(panel.getByLabel('拆分方式')).toBeVisible();
   await expect(panel.getByLabel('最多处理几项')).toHaveValue('10');
+  await expect(panel.getByText('并行数')).toHaveCount(0);
   await page.getByRole('button', { name: '适应画面' }).click();
   await page.waitForTimeout(500);
   await page.locator('.flow-canvas').screenshot({ path: 'test-results/b5-loop-canvas.png' });

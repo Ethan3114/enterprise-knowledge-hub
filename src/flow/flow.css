@@ -31,7 +31,10 @@
 }
 .flow-library-item:hover { background: #ebebf0; border-color: rgba(0, 122, 255, 0.35); }
 .flow-library-item-disabled { opacity: 0.45; cursor: not-allowed; }
+.flow-library-item-card { align-items: flex-start; }
 .flow-library-icon { width: 24px; height: 24px; font-size: 13px; border-radius: 7px; }
+.flow-library-copy { display: flex; flex-direction: column; min-width: 0; line-height: 1.3; }
+.flow-library-blurb { font-size: 11px; color: #8e8e93; }
 
 .flow-center { display: flex; flex-direction: column; gap: 8px; min-width: 0; min-height: 0; }
 .flow-toolbar {
@@ -85,8 +88,14 @@
 .flow-handle.react-flow__handle-left { left: -6px; }
 .flow-handle.react-flow__handle-right { right: -6px; }
 
-.flow-side-head { display: flex; align-items: center; gap: 8px; }
-.flow-side-actions { margin-left: auto; display: inline-flex; }
+.flow-side-head { display: flex; align-items: center; gap: 8px; flex: none; }
+.flow-side.node-panel { overflow: hidden; }
+.node-panel-body { overflow-y: auto; flex: 1; min-height: 0; }
+.node-panel-foot {
+  display: flex; align-items: center; gap: 8px; flex: none; flex-wrap: wrap;
+  border-top: 1px solid rgba(60, 60, 67, 0.12); padding-top: 10px;
+}
+.node-panel-delete { margin-left: auto; }
 .flow-side-tip { margin-top: auto; }
 .flow-gap { margin-bottom: 10px; }
 .flow-ok { color: #1f8a3c; background: rgba(52, 199, 89, 0.1); border-radius: 10px; padding: 10px 12px; }
@@ -138,8 +147,18 @@
 .flow-node-runtime { margin-left: auto; color: #8e8e93; flex: none; }
 .flow-node-runcount { color: #00857f; background: rgba(0, 168, 160, 0.12); border-radius: 999px; padding: 0 6px; flex: none; font-size: 11px; }
 
-.debug-panel { gap: 4px; }
-.debug-panel-head { display: flex; align-items: center; justify-content: space-between; }
+.flow-side.debug-panel { overflow: hidden; gap: 8px; }
+.debug-panel-head { display: flex; align-items: center; gap: 8px; flex: none; }
+.debug-panel-body { overflow-y: auto; flex: 1; min-height: 0; }
+.debug-switch { display: inline-flex; gap: 2px; background: #f5f5f7; border-radius: 999px; padding: 2px; }
+.debug-switch-btn {
+  border: 0; background: transparent; border-radius: 999px; padding: 3px 10px;
+  font-size: 13px; color: #3a3a3c; cursor: pointer; font-weight: 600;
+}
+.debug-switch-on { background: #fff; color: #007aff; box-shadow: 0 1px 2px rgba(0, 0, 0, 0.06); }
+.debug-panel-close { margin-left: auto; }
+.run-review-back { padding-left: 0; align-self: flex-start; }
+.run-review-question { font-size: 13px; color: #1d1d1f; }
 .debug-inputs { display: flex; flex-direction: column; gap: 8px; }
 .debug-files { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
 .debug-actions { display: flex; gap: 8px; }

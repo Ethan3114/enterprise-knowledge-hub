@@ -46,11 +46,16 @@ export default function NodeLibrary({ hasStart, onAdd }: Props) {
             <div className="flow-library-group">{group.label}</div>
             {group.items.map((item) => {
               const disabled = item.singleton && hasStart;
+              const blurb = item.type === 'parallel' ? '几件不同的事同时做' : item.type === 'join' ? '做完后把结果拼在一起' : '';
               return (
                 <Tooltip key={item.type} placement="right" title={disabled ? '流程里已经有「开始」了' : item.description}>
                   <button
                     type="button"
-                    className={disabled ? 'flow-library-item flow-library-item-disabled' : 'flow-library-item'}
+                    className={[
+                      'flow-library-item',
+                      disabled ? 'flow-library-item-disabled' : '',
+                      blurb ? 'flow-library-item-card' : '',
+                    ].filter(Boolean).join(' ')}
                     draggable={!disabled}
                     disabled={disabled}
                     data-testid={`library-${item.type}`}
@@ -61,7 +66,10 @@ export default function NodeLibrary({ hasStart, onAdd }: Props) {
                     onClick={() => onAdd(item.type)}
                   >
                     <span className="flow-node-icon flow-library-icon" style={{ background: item.color }}>{item.icon}</span>
-                    <span>{item.label}</span>
+                    <span className="flow-library-copy">
+                      <span>{item.label}</span>
+                      {blurb ? <span className="flow-library-blurb">{blurb}</span> : null}
+                    </span>
                   </button>
                 </Tooltip>
               );
