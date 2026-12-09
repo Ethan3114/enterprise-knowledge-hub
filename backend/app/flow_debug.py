@@ -20,6 +20,21 @@ NOT_SINGLE = {
     "start": "「开始」", "end": "「结束」", "form": "「表单确认」", "choice": "「用户选择」",
     "loop": "「循环」", "parallel": "「并行」", "join": "「汇合」",
 }
+# 手填的假数据会原样进这个节点（对话节点会整段送给模型）。单条和合计都设上限，超了直接拒绝。
+DEBUG_INPUT_MAX = 4000
+DEBUG_INPUT_TOTAL = 12000
+
+
+def _check_debug_inputs(inputs: dict[str, str]) -> None:
+    """假数据超长就拒绝，不写入变量池，也就不会送给模型。"""
+    total = 0
+    for key, value in inputs.items():
+        text = "" if value is None else str(value)
+        if len(text) > DEBUG_INPUT_MAX:
+            raise AppError(f"假数据「{key}」有 {len(text)} 个字，超过 {DEBUG_INPUT_MAX} 个字，已拒绝，不会送给模型")
+        total += len(text)
+    if total > DEBUG_INPUT_TOTAL:
+        raise AppError(f"假数据合计 {total} 个字，超过 {DEBUG_INPUT_TOTAL} 个字，已拒绝，不会送给模型")
 
 
 def needed_variables(node: dict) -> list[dict]:
@@ -51,6 +66,7 @@ def debug_node(app: dict, raw_flow: dict | None, node_id: str, inputs: dict[str,
     needs = needed_variables(node)
     if needs_only:
         return {"nodeId": node_id, "title": node["title"], "needs": needs}
+    _check_debug_inputs(inputs)
     plan = TurnPlan(app, config, {}, "", [], {}, {"id": "", "display_name": "（单节点调试）"}, user, 0, log_channel="debug")
     state = new_state(flow, plan, [], "node")
     ctx = ExecContext(plan, state, VariablePool(flow, user.name, state["pool"]), debug=True)

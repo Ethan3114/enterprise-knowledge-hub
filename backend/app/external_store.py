@@ -98,15 +98,21 @@ def get_api_key(app_id: str, key_id: str):
         return connection.execute("SELECT * FROM api_keys WHERE id = ? AND app_id = ?", (key_id, app_id)).fetchone()
 
 
-def update_api_key(key_id: str, quota: int | None, rate: int) -> None:
+def update_api_key(key_id: str, quota: int | None, rate: int, *, write_tools: str | None = None) -> None:
     if quota is not None and quota < 1:
         raise AppError("每天 token 额度需要大于 0（不限制请留空）")
     if not 1 <= rate <= MAX_RATE_PER_MIN:
         raise AppError(f"每分钟调用上限需要在 1 到 {MAX_RATE_PER_MIN} 之间")
     with transaction() as connection:
-        connection.execute(
-            "UPDATE api_keys SET daily_token_quota = ?, rate_limit_per_min = ? WHERE id = ?", (quota, rate, key_id)
-        )
+        if write_tools is None:
+            connection.execute(
+                "UPDATE api_keys SET daily_token_quota = ?, rate_limit_per_min = ? WHERE id = ?", (quota, rate, key_id)
+            )
+        else:
+            connection.execute(
+                "UPDATE api_keys SET daily_token_quota = ?, rate_limit_per_min = ?, write_tools = ? WHERE id = ?",
+                (quota, rate, write_tools, key_id),
+            )
 
 
 def revoke_api_key(app_id: str, key_id: str) -> bool:
@@ -219,6 +225,19 @@ def list_links(app_id: str) -> list[dict]:
             "SELECT * FROM share_links WHERE app_id = ? ORDER BY created_at DESC, rowid DESC", (app_id,)
         ).fetchall()
     return [link_out(row, with_token=link_status(row) == "active") for row in rows]
+
+
+def set_link_policy(app_id: str, link_id: str, write_tools: str) -> dict:
+    """改一条还有效的分享链接：访客能不能改数据。不改链接码。"""
+    with transaction() as connection:
+        row = connection.execute(
+            "SELECT * FROM share_links WHERE id = ? AND app_id = ? AND revoked_at IS NULL", (link_id, app_id)
+        ).fetchone()
+        if row is None:
+            raise AppError("链接不存在或已经撤销", 404)
+        connection.execute("UPDATE share_links SET write_tools = ? WHERE id = ?", (write_tools, link_id))
+        row = connection.execute("SELECT * FROM share_links WHERE id = ?", (link_id,)).fetchone()
+    return link_out(row, with_token=True)
 
 
 def revoke_link(app_id: str, link_id: str) -> bool:

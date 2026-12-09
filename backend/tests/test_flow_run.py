@@ -500,6 +500,14 @@ def test_debug_single_node(client, team, monkeypatch):
     assert failed["ok"] is False and "模型临时故障" in failed["error"]
     refused = client.post(f"/api/apps/{app_id}/flow/debug-node", headers=team["dev"], json={"flow": flow, "nodeId": "form"})
     assert refused.status_code == 400 and "不能单独调试" in refused.json()["detail"]
+
+    # 手填的假数据超长直接拒绝，不能整段进模型
+    calls_before = len(model.calls)
+    huge = "字" * 4001
+    rejected = client.post(f"/api/apps/{app_id}/flow/debug-node", headers=team["dev"], json={
+        "flow": flow, "nodeId": "write", "inputs": {"生成大纲.回答": huge, "检索行业研究库.引用内容": "短"}})
+    assert rejected.status_code == 400 and "不会送给模型" in rejected.json()["detail"]
+    assert len(model.calls) == calls_before
     assert client.post(f"/api/apps/{app_id}/flow/debug-node", headers=team["user"], json={"flow": flow, "nodeId": "write"}).status_code == 403
 
 
