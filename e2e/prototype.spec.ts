@@ -220,9 +220,17 @@ test('四种角色看到的入口和能进的页面各不相同', async ({ page 
   await expect(denied).toBeVisible();
   await page.goto('/apps/article/edit');
   await expect(denied).toBeVisible();
-  await page.goto('/chat');
-  await expect(page.getByRole('heading', { name: '在线对话', exact: true })).toBeVisible();
-  await expect(page.getByRole('button', { name: '发送问题', exact: true })).toBeDisabled();
+  await page.goto('/workbench');
+  await page.getByRole('button', { name: '直接问', exact: true }).click();
+  await expect(page).toHaveURL(/\/chat$/);
+  await expect(page.getByRole('heading', { name: '直接问', exact: true })).toBeVisible();
+  await expect(page.getByLabel('选知识库')).toBeVisible();
+  await expect(page.getByLabel('选模型')).toBeVisible();
+  await expect(page.getByRole('button', { name: '新对话', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: '历史记录', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: '发送', exact: true })).toBeDisabled();
+  await nav.getByRole('link', { name: '工作台', exact: true }).click();
+  await expect(page).toHaveURL(/\/workbench$/);
 
   expectCleanBrowserSignals(signals);
 });

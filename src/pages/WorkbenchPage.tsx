@@ -164,14 +164,18 @@ export default function WorkbenchPage() {
               ...(board?.scenes ?? []).filter((item) => item.count > 0).map((item) => ({ value: item.key, label: `${item.label} ${item.count}` })),
             ]}
           />
-          <Input
-            allowClear
-            prefix={<SearchOutlined />}
-            placeholder="搜索应用"
-            aria-label="搜索应用"
-            value={keyword}
-            onChange={(event) => setKeyword(event.target.value)}
-          />
+          <div className="wb-search">
+            <Input
+              allowClear
+              prefix={<SearchOutlined />}
+              placeholder="搜索应用"
+              aria-label="搜索应用"
+              value={keyword}
+              onChange={(event) => setKeyword(event.target.value)}
+            />
+            {/* 不挂应用的提问：仍用左侧菜单里的对话页，问的话不进某个应用的对话日志。 */}
+            <Button onClick={() => navigate('/chat')}>直接问</Button>
+          </div>
         </div>
         {visible.length ? (
           <div className="wb-grid">{visible.map(appCard)}</div>

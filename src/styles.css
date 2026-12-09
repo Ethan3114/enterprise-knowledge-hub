@@ -822,6 +822,32 @@ textarea:focus-visible {
   width: 100%;
 }
 
+/* 不绑定应用的「直接问」：页顶选知识库、选模型，旁边是新对话和历史记录。 */
+.free-chat-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: center;
+  margin-bottom: 14px;
+}
+
+.free-chat-select {
+  flex: 1 1 200px;
+  min-width: 180px;
+  max-width: 420px;
+}
+
+.free-chat-main {
+  overflow: hidden;
+  border-color: var(--line);
+  box-shadow: var(--shadow-soft);
+}
+
+.free-chat-main .app-chat {
+  height: calc(100vh - 280px);
+  min-height: 420px;
+}
+
 .chat-message-area {
   display: flex;
   flex: 1;
@@ -1080,6 +1106,11 @@ textarea:focus-visible {
 
   .chat-layout {
     grid-template-columns: 1fr;
+  }
+
+  .free-chat-main .app-chat {
+    height: 70vh;
+    min-height: 360px;
   }
 
   .chat-sessions-card {
