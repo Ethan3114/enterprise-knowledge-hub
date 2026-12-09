@@ -39,21 +39,87 @@ test('工具库：建 HTTP 工具并测试，内网地址被拦截，密钥只�
   await expect(page.getByLabel('工具 订单查询')).toBeVisible();
   await expect(page.getByLabel('工具 创建售后工单')).toBeVisible();
 
-  // 密钥：保存后页面和接口都看不到它的值
-  await page.getByRole('tab', { name: /密钥库/ }).click();
-  await page.getByRole('button', { name: /新增密钥/ }).click();
+  // 密钥库：从标题旁的按钮进去。保存、更换之后，页面和接口都看不到原文
+  const rotated = 'rotated-secret-value-67890';
+  await page.getByRole('button', { name: /密钥库/ }).click();
+  const vault = page.getByRole('dialog', { name: '密钥库' });
+  await expect(vault.getByRole('columnheader', { name: '名称' })).toBeVisible();
+  await expect(vault.getByRole('columnheader', { name: '用途' })).toBeVisible();
+  await expect(vault.getByRole('columnheader', { name: '更新时间' })).toBeVisible();
+  await expect(vault.getByRole('columnheader', { name: '备注' })).toHaveCount(0);
+  await vault.getByRole('button', { name: /新增密钥/ }).click();
   const secretDialog = page.getByRole('dialog', { name: '新增密钥' });
   await secretDialog.getByLabel('名称').fill('天气接口令牌');
   await secretDialog.getByLabel('密钥的值').fill(SECRET_VALUE);
   await secretDialog.getByRole('button', { name: /保\s?存/ }).click();
-  await expect(page.getByRole('cell', { name: '天气接口令牌', exact: true })).toBeVisible();
+  await expect(secretDialog).toBeHidden();
+  await expect(vault.getByRole('cell', { name: '天气接口令牌', exact: true })).toBeVisible();
   expect(await page.content()).not.toContain(SECRET_VALUE);
   expect(JSON.stringify(await (await page.request.get('/api/secrets')).json())).not.toContain(SECRET_VALUE);
 
+  await vault.getByRole('button', { name: '更换密钥 天气接口令牌' }).click();
+  const editDialog = page.getByRole('dialog', { name: '更换密钥' });
+  await editDialog.getByLabel('新的钥匙（不换就留空）').fill(rotated);
+  await editDialog.getByRole('button', { name: /保\s?存/ }).click();
+  await expect(editDialog).toBeHidden();
+  await expect(page.getByText('已保存').last()).toBeVisible();
+  expect(await page.content()).not.toContain(rotated);
+  expect(await page.content()).not.toContain(SECRET_VALUE);
+
+  // 有工具正在用这把钥匙时，删除前要再问一次，并说明那些工具会失效
+  const listed = (await (await page.request.get('/api/secrets')).json()) as Array<{ id: string; name: string }>;
+  const secretId = listed.find((item) => item.name === '天气接口令牌')?.id;
+  const using = await page.request.post('/api/tools', {
+    data: {
+      name: '依赖钥匙',
+      description: '用来确认删除前提示',
+      method: 'GET',
+      url: 'https://example.com/demo',
+      headers: [],
+      body: '',
+      auth: { type: 'bearer', headerName: 'Authorization', secretId },
+      parameters: [],
+      timeoutSec: 10,
+      retries: 0,
+      sideEffect: false,
+    },
+  });
+  expect(using.ok()).toBeTruthy();
+  const usingId = (await using.json()).id as string;
+  await vault.getByRole('button', { name: '关闭' }).click();
+  await page.getByRole('button', { name: /密钥库/ }).click();
+  await page.getByRole('button', { name: '删除密钥 天气接口令牌' }).click();
+  const blocked = page.getByRole('dialog', { name: /删除密钥/ });
+  await expect(blocked).toContainText('依赖钥匙');
+  await expect(blocked).toContainText('会跟着失效');
+  await blocked.getByRole('button', { name: /确认删除/ }).click();
+  await expect(page.getByText(/请先改掉/)).toBeVisible();
+  await expect(page.getByRole('cell', { name: '天气接口令牌', exact: true })).toBeVisible();
+  expect(await page.content()).not.toContain(rotated);
+
+  expect((await page.request.delete(`/api/tools/${usingId}`)).ok()).toBeTruthy();
+  await page.getByRole('dialog', { name: '密钥库' }).getByRole('button', { name: '关闭' }).click();
+  await page.getByRole('button', { name: /密钥库/ }).click();
+  await page.getByRole('button', { name: '删除密钥 天气接口令牌' }).click();
+  const confirmDelete = page.getByRole('dialog', { name: /删除密钥/ });
+  await expect(confirmDelete).toContainText('删除后无法恢复');
+  await confirmDelete.getByRole('button', { name: /确认删除/ }).click();
+  await expect(page.getByText('已删除')).toBeVisible();
+  await expect(page.getByRole('cell', { name: '天气接口令牌', exact: true })).toHaveCount(0);
+  await page.getByRole('dialog', { name: '密钥库' }).getByRole('button', { name: '关闭' }).click();
+
   // 新建 HTTP 工具，指向假模型进程里模拟的天气接口，并在弹窗里直接测试
-  await page.getByRole('tab', { name: /工具库/ }).click();
   await page.getByRole('button', { name: /新建 HTTP 工具/ }).click();
   const dialog = page.getByRole('dialog', { name: '新建 HTTP 工具' });
+  await dialog.getByText('鉴权、请求头和高级设置').click();
+  await dialog.getByLabel('鉴权方式').click();
+  await page.locator('.ant-select-dropdown:visible .ant-select-item-option-content', { hasText: 'Bearer Token（从密钥库读取）' }).click();
+  await dialog.getByRole('button', { name: '管理密钥' }).click();
+  await expect(page.getByRole('dialog', { name: '密钥库' })).toBeVisible();
+  await page.getByRole('dialog', { name: '密钥库' }).getByRole('button', { name: '关闭' }).click();
+  await dialog.getByLabel('鉴权方式').click();
+  await page.locator('.ant-select-dropdown:visible .ant-select-item-option-content', { hasText: '无需鉴权' }).click();
+  await expect(dialog.getByLabel('工具名称')).toBeVisible();
   await dialog.getByLabel('工具名称').fill('查天气');
   await dialog.getByLabel('工具说明').fill('根据城市名查询当天天气');
   await dialog.getByLabel('请求网址').fill('http://127.0.0.1:9181/demo/weather/{{city}}');

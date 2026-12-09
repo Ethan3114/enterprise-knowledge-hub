@@ -496,6 +496,23 @@
   gap: 0 16px;
 }
 
+.auth-field {
+  display: flex;
+  gap: 4px;
+  align-items: center;
+}
+
+.auth-field .ant-select {
+  flex: 1;
+  min-width: 0;
+}
+
+.manage-secrets-link {
+  flex: none;
+  height: auto;
+  padding-inline: 4px;
+}
+
 .tool-form-url {
   display: grid;
   grid-template-columns: 110px 1fr;

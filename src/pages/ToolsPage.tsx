@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
-import { ImportOutlined, PlusOutlined } from '@ant-design/icons';
-import { Alert, App, Button, Empty, Tabs } from 'antd';
+import { ImportOutlined, KeyOutlined, PlusOutlined } from '@ant-design/icons';
+import { Alert, App, Button, Empty, Modal, Space } from 'antd';
 import { ApiError, api } from '../api';
 import HttpToolModal from '../components/tools/HttpToolModal';
 import OpenApiImportModal from '../components/tools/OpenApiImportModal';
@@ -11,7 +11,7 @@ import ToolTestModal from '../components/tools/ToolTestModal';
 import type { OpenApiDraft, Secret, Tool } from '../toolsDomain';
 import { useAppState } from '../state/AppState';
 
-/** 工具页：工具库（内置工具 + 自己配的 HTTP 工具）和密钥库。Agent 能调用的每个能力都从这里来。 */
+/** 工具页：工具库（内置工具 + 自己配的 HTTP 工具）。密钥库从标题右侧进去，和新建工具时的「管理密钥」是同一处。 */
 export default function ToolsPage() {
   const { data } = useAppState();
   const { message: messageApi, modal } = App.useApp();
@@ -22,6 +22,7 @@ export default function ToolsPage() {
   const [editing, setEditing] = useState<{ tool: Tool | null; draft: OpenApiDraft | null } | null>(null);
   const [importing, setImporting] = useState(false);
   const [testing, setTesting] = useState<Tool | null>(null);
+  const [vaultOpen, setVaultOpen] = useState(false);
 
   const isAdmin = data.role === 'admin';
   const userId = data.user?.id;
@@ -45,6 +46,12 @@ export default function ToolsPage() {
   useEffect(() => {
     void load();
   }, [load]);
+
+  /** 标题上的「密钥库」和新建工具里的「管理密钥」打开同一张表，打开时重新读一遍。 */
+  const openVault = () => {
+    setVaultOpen(true);
+    void load();
+  };
 
   /** 改和删：创建人和管理员；内置工具的启停：只有管理员 */
   const canEdit = (tool: Tool) => isAdmin || tool.ownerId === userId;
@@ -108,42 +115,27 @@ export default function ToolsPage() {
       title="工具"
       description="工具是 AI 能「动手」做的事：查订单、建工单、调用你们自己的接口。Agent 应用从这里挑工具用。"
       actions={
-        <>
+        <Space wrap>
           <Button icon={<ImportOutlined />} onClick={() => setImporting(true)}>从 OpenAPI 导入</Button>
+          <Button icon={<KeyOutlined />} onClick={openVault}>密钥库</Button>
           <Button type="primary" icon={<PlusOutlined />} onClick={() => setEditing({ tool: null, draft: null })}>
             新建 HTTP 工具
           </Button>
-        </>
+        </Space>
       }
     >
       {failed ? <Alert showIcon type="error" title="暂时没有读到工具列表" className="page-alert" /> : null}
-      <Tabs
-        items={[
-          {
-            key: 'tools',
-            label: `工具库 ${tools.length}`,
-            children: (
-              <>
-                <h3 className="tool-section-title">我的 HTTP 工具</h3>
-                {grid(custom, '还没有自己配置的工具，点右上角「新建 HTTP 工具」试试')}
-                <h3 className="tool-section-title">内置工具</h3>
-                {grid(builtin, '没有内置工具')}
-              </>
-            ),
-          },
-          {
-            key: 'secrets',
-            label: `密钥库 ${secrets.length}`,
-            children: <SecretsPanel secrets={secrets} canManage={isAdmin} onChanged={() => void load()} />,
-          },
-        ]}
-      />
+      <h3 className="tool-section-title">我的 HTTP 工具</h3>
+      {grid(custom, '还没有自己配置的工具，点右上角「新建 HTTP 工具」试试')}
+      <h3 className="tool-section-title">内置工具</h3>
+      {grid(builtin, '没有内置工具')}
       {editing ? (
         <HttpToolModal
           tool={editing.tool}
           draft={editing.draft}
           secrets={secrets}
           allowHosts={allowHosts}
+          onManageSecrets={openVault}
           onClose={() => setEditing(null)}
           onSaved={() => {
             setEditing(null);
@@ -161,6 +153,16 @@ export default function ToolsPage() {
         />
       ) : null}
       {testing ? <ToolTestModal tool={testing} onClose={() => setTesting(null)} /> : null}
+      <Modal
+        open={vaultOpen}
+        title="密钥库"
+        footer={null}
+        width={880}
+        onCancel={() => setVaultOpen(false)}
+        destroyOnHidden
+      >
+        <SecretsPanel secrets={secrets} canManage={isAdmin} onChanged={() => void load()} />
+      </Modal>
     </PageFrame>
   );
 }

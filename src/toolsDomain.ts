@@ -21,7 +21,7 @@ export type AuthType = 'none' | 'bearer' | 'header';
 
 export const authTypeLabels: Record<AuthType, string> = {
   none: '无需鉴权',
-  bearer: 'Bearer 令牌',
+  bearer: 'Bearer Token（从密钥库读取）',
   header: '自定义请求头',
 };
 

@@ -48,6 +48,8 @@ interface HttpToolModalProps {
   draft?: OpenApiDraft | null;
   secrets: Secret[];
   allowHosts: string[];
+  /** 打开密钥库。和工具页标题上的「密钥库」是同一处。 */
+  onManageSecrets: () => void;
   onClose: () => void;
   onSaved: () => void;
 }
@@ -123,7 +125,7 @@ function buildPayload(values: FormValues): HttpToolPayload {
 }
 
 /** 新建 / 编辑 HTTP 工具：告诉平台「调哪个网址、要哪些参数」，AI 就能按需调用它。 */
-export default function HttpToolModal({ tool, draft, secrets, allowHosts, onClose, onSaved }: HttpToolModalProps) {
+export default function HttpToolModal({ tool, draft, secrets, allowHosts, onManageSecrets, onClose, onSaved }: HttpToolModalProps) {
   const { message: messageApi } = App.useApp();
   const [form] = Form.useForm<FormValues>();
   const [busy, setBusy] = useState(false);
@@ -273,17 +275,24 @@ export default function HttpToolModal({ tool, draft, secrets, allowHosts, onClos
               children: (
                 <>
                   <div className="tool-form-row">
-                    <Form.Item name="authType" label="鉴权方式">
-                      <Select
-                        aria-label="鉴权方式"
-                        options={(Object.keys(authTypeLabels) as Array<keyof typeof authTypeLabels>).map((key) => ({ value: key, label: authTypeLabels[key] }))}
-                      />
+                    <Form.Item label="鉴权方式">
+                      <div className="auth-field">
+                        <Form.Item name="authType" noStyle>
+                          <Select
+                            aria-label="鉴权方式"
+                            options={(Object.keys(authTypeLabels) as Array<keyof typeof authTypeLabels>).map((key) => ({ value: key, label: authTypeLabels[key] }))}
+                          />
+                        </Form.Item>
+                        <Button type="link" htmlType="button" className="manage-secrets-link" onClick={onManageSecrets}>
+                          管理密钥
+                        </Button>
+                      </div>
                     </Form.Item>
                     {authType !== 'none' ? (
                       <Form.Item
                         name="secretId"
                         label="使用的密钥"
-                        extra={secrets.length ? '密钥的值加密保存，不会显示出来' : '还没有密钥：请管理员先到「工具 → 密钥库」添加'}
+                        extra={secrets.some((item) => item.purpose === 'tool') ? '钥匙加密保存，页面上看不到原文' : '还没有工具钥匙，点「管理密钥」新增'}
                         rules={[{ required: true, message: '请选择密钥' }]}
                       >
                         <Select

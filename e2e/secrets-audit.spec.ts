@@ -36,11 +36,12 @@ test('服务商的 API Key 自动进密钥库：页面和接口都看不到值�
 
   await loginAsAdmin(page);
   await page.goto('/tools');
-  await page.getByRole('tab', { name: /密钥库/ }).click();
-  const row = page.getByRole('row', { name: /模型服务商·演示服务商B4/ });
+  await page.getByRole('button', { name: /密钥库/ }).click();
+  const vault = page.getByRole('dialog', { name: '密钥库' });
+  const row = vault.getByRole('row', { name: /模型服务商·演示服务商B4/ });
   await expect(row).toBeVisible();
   await expect(row.getByText('模型服务商', { exact: true })).toBeVisible();
-  await expect(row.locator('.ant-tag', { hasText: '「演示服务商B4」' })).toBeVisible();
+  await expect(vault.getByRole('columnheader', { name: '备注' })).toHaveCount(0);
   // 值不会出现在页面，也不会出现在接口里；服务商的密钥不能单独删除
   expect(await page.content()).not.toContain(PROVIDER_KEY);
   expect(JSON.stringify(await (await page.request.get('/api/secrets')).json())).not.toContain(PROVIDER_KEY);
@@ -49,10 +50,11 @@ test('服务商的 API Key 自动进密钥库：页面和接口都看不到值�
   await page.screenshot({ path: 'test-results/b4-vault-provider.png' });
 
   // 轮换：在密钥库里换新值，服务商立刻用新值（接口里看不到值，这里只确认保存成功）
-  await row.getByRole('button', { name: /修改密钥/ }).click();
-  const dialog = page.getByRole('dialog', { name: '修改密钥' });
-  await dialog.getByLabel('新的值（不改就留空）').fill(ROTATED_KEY);
+  await row.getByRole('button', { name: /更换密钥/ }).click();
+  const dialog = page.getByRole('dialog', { name: '更换密钥' });
+  await dialog.getByLabel('新的钥匙（不换就留空）').fill(ROTATED_KEY);
   await dialog.getByRole('button', { name: /保\s?存/ }).click();
+  await expect(dialog).toBeHidden();
   await expect(page.getByText('已保存')).toBeVisible();
   expect(await page.content()).not.toContain(ROTATED_KEY);
 

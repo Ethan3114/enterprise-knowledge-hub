@@ -217,7 +217,7 @@ function ProvidersPanel() {
         showIcon
         type="warning"
         title="密钥只保存在本机服务中"
-        description="浏览器不会记住密钥。保存后密钥会自动放进「工具 → 密钥库」统一加密管理；想换新密钥，管理员到密钥库里修改即可。请只在这台用于验证的电脑上填写。"
+        description="浏览器不会记住密钥。保存后密钥会自动放进「工具 → 密钥库」统一加密管理；想换新密钥，管理员到密钥库里更换即可。请只在这台用于验证的电脑上填写。"
       />
       <div className="section-actions">
         <div>
