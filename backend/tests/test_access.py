@@ -211,9 +211,9 @@ def test_user_sees_kb_by_level_and_chat_requires_read(client, org, monkeypatch):
     world = make_world(client, monkeypatch, kb_perm="app")
     user = org["service_user"]["headers"]
     listed = client.get("/api/knowledge-bases", headers=user).json()
-    assert [item["id"] for item in listed] == [world.kb_id]
+    world_row = next(item for item in listed if item["id"] == world.kb_id)
     # 「仅通过应用使用」：能在列表里看到名字，但看不到文件，也不能直接对话或看详情
-    assert listed[0]["myPerm"] == "app" and listed[0]["documents"] == []
+    assert world_row["myPerm"] == "app" and world_row["documents"] == []
     assert client.get(f"/api/knowledge-bases/{world.kb_id}", headers=user).status_code == 403
     conversation = client.post("/api/conversations", headers=user).json()
     events = read_events(
@@ -228,7 +228,10 @@ def test_user_sees_kb_by_level_and_chat_requires_read(client, org, monkeypatch):
 
     set_kb_members(world.kb_id, [("dept", org["service"]["id"], "read")])
     assert client.get(f"/api/knowledge-bases/{world.kb_id}", headers=user).status_code == 200
-    assert client.get("/api/knowledge-bases", headers=org["legal_user"]["headers"]).json() == []
+    legal = client.get("/api/knowledge-bases", headers=org["legal_user"]["headers"]).json()
+    # 工地资料柜对全员是「仅通过应用使用」，法务同事能看到名字。年假这本已经收成客服部门，他看不到。
+    assert world.kb_id not in {item["id"] for item in legal}
+    assert "施工规范（国家与行业）" in {item["name"] for item in legal}
     events = read_events(
         client.post(
             f"/api/conversations/{conversation['id']}/messages",

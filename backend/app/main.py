@@ -8,6 +8,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
 from .app_store import seed_builtin_apps
+from .site_seed import seed_site_bundle
 from .errors import AppError
 from . import migrate_secrets
 from .migrate_enterprise import adopt_legacy_conversations
@@ -21,6 +22,7 @@ from .routes_handoff import router as handoff_router
 from .routes_eval import router as eval_router
 from .routes_external import router as external_router, v1 as v1_router
 from .routes_insights import router as insights_router
+from .routes_site import router as site_router
 from .routes_kb import router as kb_router
 from .routes_tools import router as tools_router
 from .demo_data import seed_demo_data
@@ -47,6 +49,8 @@ async def lifespan(_app: FastAPI):
     adopt_legacy_conversations()
     # 内置应用（写文章、写周报）已经存在就不动，不存在就建好。
     seed_builtin_apps()
+    # 工地资料柜和三个窗口：查规范、施工日志、报销单。
+    seed_site_bundle()
     # M4：内置工具和演示用的订单/工单数据（已存在就不动）。
     seed_system_tools()
     seed_demo_data()
@@ -83,6 +87,7 @@ def create_app() -> FastAPI:
     app.include_router(insights_router)
     app.include_router(flow_router)
     app.include_router(handoff_router)
+    app.include_router(site_router)
     return app
 
 

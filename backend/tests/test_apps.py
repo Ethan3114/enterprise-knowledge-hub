@@ -107,7 +107,9 @@ def put_draft(client: TestClient, app_id: str, **changes) -> dict:
 
 def test_builtin_apps_are_seeded_with_old_fields(client: TestClient):
     listed = client.get("/api/apps", headers=USER).json()
-    assert [item["id"] for item in listed] == ["article", "weekly-report"]
+    assert [item["id"] for item in listed] == [
+        "article", "weekly-report", "code-lookup", "site-log", "expense-check",
+    ]
     assert all(item["status"] == "published" and item["builtin"] for item in listed)
     article = client.get("/api/apps/article", headers=ADMIN).json()
     keys = [item["key"] for item in article["draft"]["fields"]]
@@ -151,12 +153,13 @@ def test_create_app_validates_input(client: TestClient):
 
 def test_draft_apps_are_hidden_from_users_until_published(client: TestClient):
     created = make_app(client, "内部草稿")
-    assert [item["id"] for item in client.get("/api/apps", headers=USER).json()] == ["article", "weekly-report"]
+    published = ["article", "weekly-report", "code-lookup", "site-log", "expense-check"]
+    assert [item["id"] for item in client.get("/api/apps", headers=USER).json()] == published
     assert client.get(f"/api/apps/{created['id']}", headers=USER).status_code == 403
-    assert len(client.get("/api/apps", headers=ADMIN).json()) == 3
+    assert len(client.get("/api/apps", headers=ADMIN).json()) == 6
     patched = client.patch(f"/api/apps/{created['id']}", headers=ADMIN, json={"status": "published"})
     assert patched.json()["status"] == "published"
-    assert len(client.get("/api/apps", headers=USER).json()) == 3
+    assert len(client.get("/api/apps", headers=USER).json()) == 6
 
 
 def test_list_filters_by_scene_type_and_keyword(client: TestClient):
@@ -165,7 +168,7 @@ def test_list_filters_by_scene_type_and_keyword(client: TestClient):
     assert [item["name"] for item in by_scene] == ["客服小助手"]
     assert [item["id"] for item in client.get("/api/apps?q=周报", headers=ADMIN).json()] == ["weekly-report"]
     assert client.get("/api/apps?type=agent", headers=ADMIN).json() == []  # 还没有人建 Agent
-    assert len(client.get("/api/apps?type=simple", headers=ADMIN).json()) == 3
+    assert len(client.get("/api/apps?type=simple", headers=ADMIN).json()) == 6
 
 
 def test_templates_and_create_from_template(client: TestClient):
@@ -517,7 +520,9 @@ def test_workspace_reset_needs_admin_and_confirmation(client: TestClient):
     assert client.get(f"/api/apps/{created['id']}", headers=ADMIN).status_code == 200
     assert client.delete("/api/workspace?confirm=true", headers=ADMIN).status_code == 200
     apps = client.get("/api/apps", headers=ADMIN).json()
-    assert [item["id"] for item in apps] == ["article", "weekly-report"]
+    assert [item["id"] for item in apps] == [
+        "article", "weekly-report", "code-lookup", "site-log", "expense-check",
+    ]
     assert apps[0]["name"] == "写文章"
 
 

@@ -497,6 +497,12 @@ def iter_app_conversation_turn(
     if conversation is None or not conversation.get("appId"):
         raise AppError("对话不存在", 404)
     app = _load_app(conversation["appId"], user)
+    from .site_run import is_site_app, iter_site_conversation_turn
+
+    if is_site_app(app["id"]):
+        # 查规范、施工日志、报销单按资料柜回答，不调用模型，也不自动挑更严的规定。
+        yield from iter_site_conversation_turn(app, conversation, question)
+        return
     config, version = _runtime(app)
     if app["type"] == "chatflow":
         from .flow_entry import iter_flow_conversation_turn
