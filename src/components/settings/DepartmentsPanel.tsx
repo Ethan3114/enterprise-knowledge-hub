@@ -3,6 +3,7 @@ import { DeleteOutlined, EditOutlined, PlusOutlined } from '@ant-design/icons';
 import { App, Button, Form, Input, Modal, Select, Table } from 'antd';
 import { ApiError, api } from '../../api';
 import type { Department } from '../../enterprise';
+import { departmentPath, departmentSelectOptions, departmentsInTreeOrder, descendantIds } from './departmentTree';
 
 interface Props {
   departments: Department[];
@@ -64,6 +65,9 @@ export default function DepartmentsPanel({ departments, onChanged }: Props) {
   };
 
   const nameOf = (id: string | null) => departments.find((item) => item.id === id)?.name ?? '—';
+  const rows = departmentsInTreeOrder(departments);
+  const parentExclude =
+    editing && editing !== 'new' ? new Set([editing.id, ...descendantIds(editing.id, departments)]) : new Set<string>();
 
   return (
     <>
@@ -76,10 +80,17 @@ export default function DepartmentsPanel({ departments, onChanged }: Props) {
         rowKey="id"
         size="middle"
         pagination={false}
-        dataSource={departments}
+        dataSource={rows}
         locale={{ emptyText: '还没有部门，先建一个吧' }}
         columns={[
-          { title: '部门', dataIndex: 'name' },
+          {
+            title: '部门',
+            render: (_, row) => (
+              <span className="dept-tree-name" style={{ paddingLeft: (departmentPath(row, departments).length - 1) * 18 }}>
+                {row.name}
+              </span>
+            ),
+          },
           { title: '上级部门', render: (_, row) => nameOf(row.parentId) },
           { title: '成员数', dataIndex: 'memberCount', width: 100 },
           {
@@ -113,7 +124,7 @@ export default function DepartmentsPanel({ departments, onChanged }: Props) {
             <Select
               allowClear
               placeholder="没有上级（顶层部门）"
-              options={departments.filter((item) => editing === 'new' || item.id !== (editing as Department | null)?.id).map((item) => ({ value: item.id, label: item.name }))}
+              options={departmentSelectOptions(departments, parentExclude)}
             />
           </Form.Item>
         </Form>

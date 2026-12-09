@@ -396,6 +396,26 @@
   gap: 4px;
 }
 
+.member-sync-note {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  margin: 0 0 12px;
+  color: #697386;
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.member-dept-select {
+  width: 100%;
+  min-width: 140px;
+}
+
+.dept-tree-name {
+  display: inline-block;
+}
+
 @media (max-width: 760px) {
   .diff-row {
     grid-template-columns: 1fr;

@@ -1,10 +1,12 @@
 import { useState } from 'react';
-import { EditOutlined, PlusOutlined } from '@ant-design/icons';
-import { App, Button, Checkbox, Form, Input, Modal, Select, Switch, Table, Tag } from 'antd';
+import { ApartmentOutlined, EditOutlined, PlusOutlined } from '@ant-design/icons';
+import { App, Button, Checkbox, Drawer, Form, Input, Modal, Select, Switch, Table, Tag } from 'antd';
 import { ApiError, api } from '../../api';
 import { roleLabels, roleSchema, type Role } from '../../domain';
 import type { Department, Member } from '../../enterprise';
 import { shortTime } from '../../appDomain';
+import DepartmentsPanel from './DepartmentsPanel';
+import { departmentSelectOptions } from './departmentTree';
 
 interface Props {
   members: Member[];
@@ -24,12 +26,15 @@ interface FormValues {
 
 const roleOptions = roleSchema.options.map((role) => ({ value: role, label: roleLabels[role] }));
 
-/** 成员管理：新建账号、改姓名/角色/部门、重置密码、停用或启用。 */
+/** 成员管理：邀请账号、改姓名/角色/部门、重置密码、停用或启用，并在这里管理部门。 */
 export default function MembersPanel({ members, departments, onChanged }: Props) {
   const { message: messageApi } = App.useApp();
   const [editing, setEditing] = useState<Member | 'new' | null>(null);
+  const [managing, setManaging] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [savingDeptId, setSavingDeptId] = useState<string | null>(null);
   const [form] = Form.useForm<FormValues>();
+  const departmentOptions = departmentSelectOptions(departments);
 
   const open = (target: Member | 'new') => {
     setEditing(target);
@@ -75,6 +80,19 @@ export default function MembersPanel({ members, departments, onChanged }: Props)
     }
   };
 
+  const assignDepartment = async (member: Member, deptId: string | null) => {
+    setSavingDeptId(member.id);
+    try {
+      await api(`/users/${member.id}`, { method: 'PATCH', body: JSON.stringify({ deptId }) });
+      messageApi.success('已保存');
+      await onChanged();
+    } catch (error) {
+      messageApi.error(error instanceof ApiError ? error.message : '保存失败');
+    } finally {
+      setSavingDeptId(null);
+    }
+  };
+
   const toggle = async (member: Member, enabled: boolean) => {
     try {
       await api(`/users/${member.id}`, { method: 'PATCH', body: JSON.stringify({ status: enabled ? 'active' : 'disabled' }) });
@@ -86,9 +104,17 @@ export default function MembersPanel({ members, departments, onChanged }: Props)
 
   return (
     <>
+      <p className="member-sync-note">
+        <span>成员来自企业登录同步（飞书 / 企业微信），按部门自动同步</span>
+        <Tag>以后再做</Tag>
+        <span>这一轮请点「管理部门」手工维护，邀请和表格里都从这些部门里选。</span>
+      </p>
       <div className="log-filters">
         <Button type="primary" icon={<PlusOutlined />} onClick={() => open('new')}>
           新建成员
+        </Button>
+        <Button icon={<ApartmentOutlined />} onClick={() => setManaging(true)}>
+          管理部门
         </Button>
       </div>
       <Table<Member>
@@ -99,7 +125,25 @@ export default function MembersPanel({ members, departments, onChanged }: Props)
         columns={[
           { title: '姓名', dataIndex: 'name' },
           { title: '账号', dataIndex: 'account' },
-          { title: '部门', render: (_, row) => row.deptName || '—' },
+          {
+            title: '部门',
+            width: 220,
+            render: (_, row) => (
+              <Select
+                className="member-dept-select"
+                size="small"
+                allowClear
+                placeholder="未分配"
+                aria-label={`${row.name}的部门`}
+                value={row.deptId ?? undefined}
+                options={departmentOptions}
+                popupMatchSelectWidth={false}
+                loading={savingDeptId === row.id}
+                disabled={savingDeptId === row.id}
+                onChange={(value) => void assignDepartment(row, value ?? null)}
+              />
+            ),
+          },
           { title: '角色', render: (_, row) => <Tag color={row.role === 'admin' ? 'purple' : row.role === 'developer' ? 'orange' : row.role === 'manager' ? 'blue' : 'green'}>{roleLabels[row.role]}</Tag> },
           { title: '人工客服', width: 90, render: (_, row) => (row.handoffStaff ? <Tag color="green">是</Tag> : row.role === 'admin' ? <Tag>管理员自带</Tag> : '—') },
           { title: '最近活跃', render: (_, row) => shortTime(row.lastActiveAt) || '从未登录' },
@@ -161,10 +205,13 @@ export default function MembersPanel({ members, departments, onChanged }: Props)
             <Checkbox>人工客服（可以处理转人工）</Checkbox>
           </Form.Item>
           <Form.Item name="deptId" label="所在部门">
-            <Select allowClear placeholder="未分配" options={departments.map((item) => ({ value: item.id, label: item.name }))} />
+            <Select allowClear placeholder="未分配" options={departmentOptions} popupMatchSelectWidth={false} />
           </Form.Item>
         </Form>
       </Modal>
+      <Drawer title="管理部门" open={managing} size={760} onClose={() => setManaging(false)} destroyOnHidden>
+        <DepartmentsPanel departments={departments} onChanged={onChanged} />
+      </Drawer>
     </>
   );
 }
