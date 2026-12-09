@@ -369,6 +369,67 @@
   margin-bottom: 14px;
 }
 
+/* 审计表：筛选项在左，导出在表的右上角。 */
+.audit-head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  align-items: flex-start;
+  justify-content: flex-end;
+  margin-bottom: 14px;
+}
+
+.audit-head .log-filters {
+  flex: 1 1 280px;
+  margin-bottom: 0;
+}
+
+.audit-export {
+  flex: none;
+}
+
+/* 设置页最底下的清空卡片：安静，和上面四个标签分开。 */
+.wipe-card {
+  max-width: 640px;
+  margin-top: 40px;
+  padding: 22px 24px 18px;
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  background: #fff;
+}
+
+.wipe-card h3 {
+  margin: 0 0 8px;
+  font-size: 16px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+}
+
+.wipe-card p {
+  margin: 0 0 8px;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.7;
+}
+
+.wipe-confirm {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: center;
+  margin-top: 14px;
+}
+
+.wipe-confirm .ant-input {
+  width: min(240px, 100%);
+}
+
+.wipe-hint {
+  margin-top: 10px !important;
+  margin-bottom: 0 !important;
+  font-size: 12px !important;
+}
+
 .log-trace-step {
   display: flex;
   gap: 10px;

@@ -5,10 +5,11 @@ import AuditPanel from '../components/settings/AuditPanel';
 import DepartmentsPanel from '../components/settings/DepartmentsPanel';
 import MembersPanel from '../components/settings/MembersPanel';
 import RolesPanel from '../components/settings/RolesPanel';
+import WipeDataCard from '../components/settings/WipeDataCard';
 import PageFrame from '../components/PageFrame';
 import type { Department, Member } from '../enterprise';
 
-/** 成员与权限（仅平台管理员）：成员、部门、角色说明、审计日志。 */
+/** 成员与权限（仅平台管理员）：成员、部门、角色说明、审计日志。最底下是清空数据，不跟这四个标签走。 */
 export default function SettingsPage() {
   const [members, setMembers] = useState<Member[]>([]);
   const [departments, setDepartments] = useState<Department[]>([]);
@@ -33,6 +34,7 @@ export default function SettingsPage() {
           { key: 'audit', label: '审计日志', children: <AuditPanel /> },
         ]}
       />
+      <WipeDataCard />
     </PageFrame>
   );
 }

@@ -174,10 +174,10 @@ def test_workspace_reset_and_orphan_cleanup_remove_provider_secrets(client):
     client.post("/api/secrets", headers=admin, json={"name": "工具令牌", "value": "tok-keep"})
     make_provider(client, admin, name="甲")
     assert client.delete("/api/workspace?confirm=true", headers=admin).status_code == 200
-    # 清空业务数据后，密钥库里不会残留服务商的密钥
-    assert client.get("/api/secrets", headers=admin).json() == []
+    # 清空业务数据后，服务商密钥没了，给工具用的钥匙还在
+    kept = client.get("/api/secrets", headers=admin).json()
+    assert [item["name"] for item in kept] == ["工具令牌"] and kept[0]["purpose"] == "tool"
     # 服务商被别的路径直接删掉时留下的孤儿，启动迁移会清理（工具密钥不受影响）
-    client.post("/api/secrets", headers=admin, json={"name": "工具令牌", "value": "tok-keep"})
     make_provider(client, admin, name="乙")
     with transaction() as connection:
         connection.execute("DELETE FROM providers")

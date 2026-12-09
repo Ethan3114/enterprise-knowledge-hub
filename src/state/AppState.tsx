@@ -10,7 +10,6 @@ import {
 import { ApiError, UNAUTHORIZED_EVENT, api } from '../api';
 import {
   emptyHubData,
-  emptyVision,
   type CurrentUser,
   type HubData,
   type KnowledgeBase,
@@ -249,9 +248,8 @@ export function AppStateProvider({ children }: PropsWithChildren) {
       },
       resetWorkspace: async () => {
         await api('/workspace?confirm=true', { method: 'DELETE' });
-        // 管理员自己的登录保留，只清空业务数据。
-        setData((current) => ({ ...emptyHubData, role: current.role, user: current.user, vision: emptyVision }));
-        setBackendOnline(true);
+        // 登录还在。重新读取，页面上的知识库和模型跟清空后的服务器一致。
+        await refresh();
       },
     }),
     [backendOnline, data, justLoggedOut, ready, refresh],

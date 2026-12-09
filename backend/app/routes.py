@@ -785,7 +785,8 @@ def clear_workspace(
     confirm: bool = False,
     user: User = Depends(require_role("admin")),
 ) -> dict:
-    """清空业务数据（知识库、模型、应用、对话、日志）。账号、部门和审计日志保留。
+    """清空业务数据（知识库、模型、应用、对话、提问记录、自建工具）。账号、部门和审计日志保留。
+    模型服务商的密钥随模型清掉，工具用的密钥还在。
     危险操作：只有管理员能做，并且必须带 ?confirm=true 二次确认。"""
     if not confirm:
         raise AppError("这会清空所有数据，请在地址后加上 ?confirm=true 确认")
@@ -793,5 +794,12 @@ def clear_workspace(
     # 应用也一并清空，只把内置的「写文章/写周报」恢复成初始状态。
     reset_apps()
     reset_tools()
-    audit.record(user, "清空业务数据", "workspace", "", "全部知识库、模型、应用、对话和日志")
+    audit.record(
+        user,
+        "清空业务数据",
+        "workspace",
+        "",
+        "业务数据",
+        "已清空知识库、模型、应用、对话和提问记录；账号、部门、审计日志和工具密钥还在",
+    )
     return {"cleared": True}

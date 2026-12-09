@@ -4,7 +4,7 @@ import { addDemoCursor } from './cursor';
 import { ADMIN_PASSWORD, adminApiLogin } from './support';
 
 /**
- * B4：模型服务商的 API Key 放进密钥库；审计日志记登录成功 / 失败，并能导出 CSV。
+ * B4：模型服务商的 API Key 放进密钥库；审计日志记登录成功 / 失败，并能导出表格。
  * 只在桌面视口执行。
  */
 
@@ -62,7 +62,7 @@ test('服务商的 API Key 自动进密钥库：页面和接口都看不到值�
   expect(logs).not.toContain(ROTATED_KEY);
 });
 
-test('审计日志：登录失败被记录（不含密码），可按动作和日期筛选，导出 CSV', async ({ browser, page }) => {
+test('审计日志：登录失败被记录（不含密码），可按动作和日期筛选，导出表格', async ({ browser, page }) => {
   // 一个陌生人用错误密码试登录
   const stranger = await browser.newContext({ baseURL: 'http://127.0.0.1:4173' });
   const strangerPage = await stranger.newPage();
@@ -90,8 +90,8 @@ test('审计日志：登录失败被记录（不含密码），可按动作和�
   await expect(failed).toBeVisible();
   await page.screenshot({ path: 'test-results/b4-audit-filter.png' });
 
-  // 导出 CSV：下载的文件带表头，包含这条失败记录，不含密码
-  const [download] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: '导出 CSV' }).click()]);
+  // 导出表格：下载的文件带表头，包含这条失败记录，不含密码
+  const [download] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: '导出表格' }).click()]);
   expect(download.suggestedFilename()).toMatch(/^audit-logs-.*\.csv$/);
   const filePath = await download.path();
   const text = readFileSync(filePath, 'utf-8');

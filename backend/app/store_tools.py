@@ -413,12 +413,16 @@ def seed_system_tools() -> None:
 
 
 def reset_tools() -> None:
-    """「清除原型数据」：删掉自建工具、密钥、调用记录、转人工记录、上传文件，内置工具恢复成启用。"""
+    """清空自建工具、调用记录、转人工、通知和上传文件，内置工具恢复成启用。
+
+    工具用的密钥留着。模型服务商的密钥由 reset_workspace 清掉，这里再清一次，免得调用顺序变了就漏掉。
+    """
     from .demo_data import reset_demo_data
 
     with transaction() as connection:
-        for table in ("agent_runs", "flow_runs", "guest_runs", "handoffs", "notifications", "chat_uploads", "tool_calls", "secrets"):
+        for table in ("agent_runs", "flow_runs", "guest_runs", "handoffs", "notifications", "chat_uploads", "tool_calls"):
             connection.execute(f"DELETE FROM {table}")
+        connection.execute("DELETE FROM secrets WHERE purpose = 'provider'")
         connection.execute("DELETE FROM tools WHERE builtin = 0")
         connection.execute("UPDATE tools SET enabled = 1")
     reset_demo_data()

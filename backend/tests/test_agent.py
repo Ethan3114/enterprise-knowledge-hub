@@ -486,7 +486,7 @@ def test_template_creates_a_ready_demo_agent(client, monkeypatch):
     assert agent["handoff"] is True and agent["maxSteps"] == 6
 
 
-def test_clearing_workspace_resets_tools_secrets_and_demo_data(client, monkeypatch):
+def test_clearing_workspace_resets_tools_and_demo_data_but_keeps_tool_secrets(client, monkeypatch):
     admin = admin_headers(client)
     world = make_world(client, monkeypatch)
     from app import ssrf
@@ -498,7 +498,9 @@ def test_clearing_workspace_resets_tools_secrets_and_demo_data(client, monkeypat
     assert client.delete("/api/workspace?confirm=true", headers=admin).status_code == 200
     tools = client.get("/api/tools", headers=admin).json()
     assert all(item["builtin"] for item in tools) and len(tools) == 3
-    assert client.get("/api/secrets", headers=admin).json() == [] and tickets() == []
+    secrets = client.get("/api/secrets", headers=admin).json()
+    assert [item["name"] for item in secrets] == ["k"] and secrets[0]["purpose"] == "tool"
+    assert tickets() == []
 
 
 # ---------- 对话里上传文件 ----------

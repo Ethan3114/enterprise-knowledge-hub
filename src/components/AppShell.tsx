@@ -12,13 +12,11 @@ import {
   CustomerServiceOutlined,
   DatabaseOutlined,
   DashboardOutlined,
-  DeleteOutlined,
   MenuOutlined,
   SettingOutlined,
   ToolOutlined,
 } from '@ant-design/icons';
 import {
-  App,
   Badge,
   Button,
   Drawer,
@@ -26,7 +24,6 @@ import {
   Grid,
   Layout,
   Menu,
-  Modal,
   Space,
   Spin,
   Tag,
@@ -34,7 +31,7 @@ import {
 } from 'antd';
 import type { MenuProps } from 'antd';
 import { Link, Outlet, useLocation, useNavigate } from 'react-router-dom';
-import { ApiError, api } from '../api';
+import { api } from '../api';
 import { roleLabels } from '../domain';
 import ChangePasswordModal from './ChangePasswordModal';
 import NotificationBell from './NotificationBell';
@@ -44,8 +41,7 @@ import { useAppState } from '../state/AppState';
 const { Header, Content, Sider } = Layout;
 
 export default function AppShell() {
-  const { data, logout, resetWorkspace, backendOnline } = useAppState();
-  const { message: messageApi } = App.useApp();
+  const { data, logout, backendOnline } = useAppState();
   const location = useLocation();
   const navigate = useNavigate();
   const screens = Grid.useBreakpoint();
@@ -170,24 +166,6 @@ export default function AppShell() {
     navigate('/login', { replace: true });
   };
 
-  const handleReset = () => {
-    Modal.confirm({
-      title: '清除原型数据',
-      content: '此操作会删除本机保存的知识库、文件、模型和对话记录。密钥也会一并清除。',
-      okText: '确认清除',
-      okButtonProps: { danger: true },
-      cancelText: '取消',
-      onOk: async () => {
-        try {
-          await resetWorkspace();
-          navigate('/', { replace: true });
-        } catch (error) {
-          messageApi.error(error instanceof ApiError ? error.message : '清除失败');
-        }
-      },
-    });
-  };
-
   return (
     <Layout className="app-layout">
       {isMobile ? (
@@ -252,10 +230,6 @@ export default function AppShell() {
                   },
                   { type: 'divider' },
                   { key: 'password', icon: <KeyOutlined />, label: '修改密码', onClick: () => setChangingPassword(true) },
-                  // 清除数据很危险，只有平台管理员才看得到这个入口
-                  ...(data.role === 'admin'
-                    ? [{ key: 'reset', icon: <DeleteOutlined />, label: '清除原型数据', danger: true, onClick: handleReset }]
-                    : []),
                   { type: 'divider' },
                   { key: 'logout', icon: <LogoutOutlined />, label: '退出登录', onClick: () => void handleLogout() },
                 ],
