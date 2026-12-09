@@ -1,0 +1,334 @@
+"""把老师的单页原型做成站点入口，并在打包脚本末尾接上登录和 /api。
+
+源文件不在仓库里。默认读项目共享目录里的「知枢-前端原型.html」。
+生成 public/teacher-app.js、public/teacher.css，并改写 index.html。
+"""
+
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+SOURCE = Path("/cursor/stores/bc-1c24f773-0535-43c0-87cd-e5b6b9668333/uploads/知枢-前端原型.html")
+BOOT = Path(__file__).with_name("teacher_boot.js")
+
+REPLACEMENTS = [
+    (
+        'children:[SE(),"，周敏"]',
+        'children:[SE(),"，",(window.__hubUser&&window.__hubUser.name)||"周敏"]',
+    ),
+    (
+        'title:"周敏 · 管理员",children:"周"',
+        'title:(window.__hubUser?window.__hubUser.name+" · "+window.__hubUser.roleLabel+"，点击退出":"周敏 · 管理员"),onClick:()=>window.__hubLogout&&window.__hubLogout(),style:{border:0,padding:0,cursor:"pointer"},children:(window.__hubUser&&window.__hubUser.name||"周").slice(0,1)',
+    ),
+    (
+        'children:["原型",n.jsx("br",{}),"示例数据"]',
+        'children:[window.__hubLive?"已连接":"原型",n.jsx("br",{}),window.__hubLive?((window.__hubUser&&window.__hubUser.roleLabel)||""):"示例数据"]',
+    ),
+    (
+        'k.useState(["app-policy","app-report"])',
+        'k.useState(()=>window.__hubFavIds?window.__hubFavIds.slice():["app-policy","app-report"])',
+    ),
+    (
+        'onClick:j=>{j.stopPropagation(),y(m.id),s(d.includes(m.id)?"已取消收藏":"已加入收藏")}',
+        'onClick:j=>{j.stopPropagation(),window.__hubToggleFav?window.__hubToggleFav(m,d,f,s):(y(m.id),s(d.includes(m.id)?"已取消收藏":"已加入收藏"))}',
+    ),
+    ('children:"4.2 万"', 'children:(window.__hubMonth&&window.__hubMonth.runs)||"4.2 万"'),
+    ('children:"1,286"', 'children:(window.__hubMonth&&window.__hubMonth.users)||"1,286"'),
+    ('children:"2,914 条"', 'children:(window.__hubMonth&&window.__hubMonth.chunks)||"2,914 条"'),
+    ('children:"3,180 h"', 'children:(window.__hubMonth&&window.__hubMonth.saved)||"3,180 h"'),
+    (
+        'Math.max(...N0.map(o=>o.v))',
+        'Math.max(1,...N0.map(o=>o.v))',
+    ),
+    (
+        'n.jsxs("select",{className:"select",style:{width:140},children:[n.jsx("option",{children:"最近 7 天"}),n.jsx("option",{children:"最近 30 天"})]})',
+        'n.jsxs("select",{className:"select",style:{width:140},value:window.__hubRangeLabel||"最近 7 天",onChange:o=>window.__hubSetRange&&window.__hubSetRange(o.target.value),children:[n.jsx("option",{value:"最近 7 天",children:"最近 7 天"}),n.jsx("option",{value:"最近 30 天",children:"最近 30 天"})]})',
+    ),
+    (
+        '["较上周 ",o.delta]',
+        '[(window.__hubCompare||"较上周 "),o.delta]',
+    ),
+    (
+        'children:[o.stats.satisfaction,"%"]',
+        'children:o.stats.satisfaction==null?"—":[o.stats.satisfaction,"%"]',
+    ),
+    (
+        'children:[x.stats.satisfaction,"%"]',
+        'children:x.stats.satisfaction==null?"—":[x.stats.satisfaction,"%"]',
+    ),
+    (
+        'x.owner.split(" · ")[1]',
+        '(x.owner.split(" · ")[1]||x.owner)',
+    ),
+    (
+        'function Wr(e){return an.find(s=>s.id===e)}',
+        'function Wr(e){const s=an.find(i=>i.id===e);if(s)return s;const a=window.__hubAppNames&&window.__hubAppNames[e];return {id:e||"",name:a||"应用",desc:"",type:"simple",scene:"office",status:"draft",icon:"Sparkles",color:"#94a3b8",version:"",owner:"",knowledge:[],model:"",stats:{runs7d:0,users7d:0,satisfaction:null}}}',
+    ),
+    (
+        'function Ws(e){return Oa.find(s=>s.id===e)}',
+        'function Ws(e){return Oa.find(s=>s.id===e)||{id:e||"",name:"知识库",desc:"",type:"general",color:"#3370ff",collections:0,chunks:0,embedding:"—",updatedAt:"",health:"empty",usedBy:[]}}',
+    ),
+    (
+        'function N1({health:e}){return e==="ok"?n.jsxs(le,{tone:"green",children:[n.jsx(fn,{size:12}),"可用"]}):e==="building"?n.jsxs(le,{tone:"blue",children:[n.jsx(jr,{size:12,className:"spin"}),"索引中"]}):n.jsxs(le,{tone:"orange",children:[n.jsx(Bs,{size:12}),"1 个文件失败"]})}',
+        'function N1({health:e}){return e==="ok"||e==="healthy"?n.jsxs(le,{tone:"green",children:[n.jsx(fn,{size:12}),"可用"]}):e==="building"?n.jsxs(le,{tone:"blue",children:[n.jsx(jr,{size:12,className:"spin"}),"索引中"]}):e==="empty"||e==="pending"?n.jsx(le,{tone:"orange",children:"待构建"}):n.jsxs(le,{tone:"orange",children:[n.jsx(Bs,{size:12}),"有文件失败"]})}',
+    ),
+    (
+        'Object.keys(Ki)',
+        '["general","qa","table","web","feishu"]',
+    ),
+    (
+        'm=Jj[e],j=(m?ga.slice(0,m.length).map((w,E)=>({...w,name:m[E],source:m[E].includes(".example.com")?"web":w.source,tags:[]})):ga).filter',
+        'm=Jj[e],j=((window.__hubDocs&&window.__hubDocs[e])||(m?ga.slice(0,m.length).map((w,E)=>({...w,name:m[E],source:m[E].includes(".example.com")?"web":w.source,tags:[]})):ga)).filter',
+    ),
+    (
+        'a=ga.find(m=>m.id===s)??ga[0]',
+        'a=(window.__hubDocById&&window.__hubDocById[s])||ga.find(m=>m.id===s)||ga[0]',
+    ),
+    (
+        'g=Sx.filter(m=>!o||m.content.includes(o)||m.title.includes(o))',
+        'g=(window.__hubDocById&&window.__hubDocById[s]?[]:Sx).filter(m=>!o||m.content.includes(o)||m.title.includes(o))',
+    ),
+    (
+        'wd.filter(o=>o.feedback==="bad"||o.status!=="ok")',
+        '(window.__hubIssues||wd).filter(o=>o.feedback==="bad"||o.status!=="ok")',
+    ),
+    (
+        'const m=ya.find(x=>x.id===g);',
+        'const m=ya.find(x=>x.id===g)||{color:"#3370ff",icon:"Sparkles",name:String(g),kind:""};',
+    ),
+    (
+        '["被 ",c.id==="t-order"?2:1," 个应用使用"]',
+        '["被 ",c.used!=null?c.used:1," 个应用使用"]',
+    ),
+    (
+        'c.status==="beta"?n.jsx(le,{tone:"orange",children:"Beta"}):n.jsxs(le,{tone:"green",children:[n.jsx(fn,{size:11}),"可用"]})',
+        'c.status==="off"?n.jsx(le,{tone:"orange",children:"已停用"}):c.status==="beta"?n.jsx(le,{tone:"orange",children:"Beta"}):n.jsxs(le,{tone:"green",children:[n.jsx(fn,{size:11}),"可用"]})',
+    ),
+    (
+        'onClick:()=>{c(!1),s(`已创建「${p}」，下一步导入数据`),e("/knowledge/kb-product/import")}',
+        'onClick:()=>window.__hubCreateKb&&window.__hubCreateKb(d,p,()=>c(!1),s,e)',
+    ),
+    (
+        'onClick:()=>e(`${c.name} 连接正常 · 312ms`)',
+        'onClick:()=>window.__hubTestModel?window.__hubTestModel(c,e):e(`${c.name} 连接正常`)',
+    ),
+    (
+        'value:e.id==="app-policy"?`',
+        'value:(window.__hubPrompts&&window.__hubPrompts[e.id]!=null)?window.__hubPrompts[e.id]:e.id==="app-policy"?`',
+    ),
+    (
+        '"草稿已自动保存 10:42"',
+        '(window.__hubSavedLabel?window.__hubSavedLabel(s.id):"草稿已保存")',
+    ),
+    (
+        'onClick:()=>{a(`已从模板「${x.name}」创建`),i(`/apps/${x.target}`)}',
+        'onClick:()=>window.__hubCreateFromTemplate&&window.__hubCreateFromTemplate(x,a,i)',
+    ),
+    (
+        'n.jsx(ae,{label:"应用名称",required:!0,children:n.jsx("input",{className:"input",placeholder:"例如：华东区经营周报"})})',
+        'n.jsx(ae,{label:"应用名称",required:!0,children:n.jsx("input",{className:"input","aria-label":"应用名称",placeholder:"例如：华东区经营周报",onChange:x=>{window.__hubNewAppName=x.target.value}})})',
+    ),
+    (
+        'n.jsx(ae,{label:"业务场景",children:n.jsx("select",{className:"select",children:Vr.map(x=>n.jsx("option",{children:x.name},x.key))})})',
+        'n.jsx(ae,{label:"业务场景",children:n.jsx("select",{className:"select","aria-label":"业务场景",onChange:x=>{window.__hubNewAppScene=x.target.value},children:Vr.map(x=>n.jsx("option",{value:x.key,children:x.name},x.key))})})',
+    ),
+    (
+        'o==="blank"?n.jsx("button",{className:"btn primary",onClick:()=>i(`/apps/${VC[d]}`),children:"创建"})',
+        'o==="blank"?n.jsx("button",{className:"btn primary",onClick:()=>window.__hubCreateBlank&&window.__hubCreateBlank(d,a,i),children:"创建"})',
+    ),
+    (
+        'onClick:()=>{a("已按方案创建 Agent 应用"),i("/apps/app-service")}',
+        'onClick:()=>a("AI 帮我搭建还没有接口，没有创建")',
+    ),
+    (
+        'onClick:()=>{p(!1),a(`已发布 ${s.version?`v${Number(s.version.slice(1))+1}`:"v1"}，工作台与各渠道即时生效`)}',
+        'onClick:()=>window.__hubPublish&&window.__hubPublish(s,a,()=>p(!1))',
+    ),
+    (
+        'n.jsx("textarea",{className:"textarea",style:{minHeight:70},defaultValue:s.type==="chatflow"?"大纲确认节点增加「补充要求」输入；章节撰写改为并行执行。":"新增订单查询工具；竞品比价自动转人工。"})',
+        'n.jsx("textarea",{className:"textarea","aria-label":"版本说明",style:{minHeight:70},placeholder:"写一句这次改了什么",onChange:o=>{window.__hubPublishNote=o.target.value}})',
+    ),
+    (
+        'const C=M=>{if(!M.trim()||y)return;const S=iw(e.id,M)',
+        'const C=M=>{if(!M.trim()||y)return;if(window.__hubAsk){window.__hubAsk(e,M,{setMessages:d,setDraft:p,setBusy:g});return}const S=iw(e.id,M)',
+    ),
+    (
+        'onClick:()=>{w({...j,[M.id]:"up"}),a("感谢反馈")}',
+        'onClick:()=>{w({...j,[M.id]:"up"}),(window.__hubFeedback?window.__hubFeedback(M,"up",a):a("感谢反馈"))}',
+    ),
+    (
+        'onClick:()=>{w({...j,[M.id]:"down"}),a("已记录，问题会进入知识缺口列表")}',
+        'onClick:()=>{w({...j,[M.id]:"down"}),(window.__hubFeedback?window.__hubFeedback(M,"down",a):a("已记下"))}',
+    ),
+    (
+        'function XC(){const{appId:e=""}=xl(),s=Wr(e)??an[0],[i,a]=k.useState(0);',
+        'function XC(){const{appId:e=""}=xl(),s=Wr(e)??an[0],[i,a]=k.useState(0);window.__hubChatGen=window.__hubChatGen||{};window.__hubChatGen[s.id]=i;const[hist,setHist]=k.useState([]);k.useEffect(()=>{let on=!0;(window.__hubLoadChats?window.__hubLoadChats(s.id):Promise.resolve([])).then(list=>{on&&setHist(list||[])});return()=>{on=!1}},[s.id,i]);',
+    ),
+    (
+        '(UC[s.id]??["上一次对话"])',
+        '(hist.length?hist:(UC[s.id]||["还没有对话"]))',
+    ),
+    (
+        'C=mE[x],b=()=>{E(!0),window.setTimeout(()=>{j(i),E(!1)},600)}',
+        'C=(window.__hubHits!=null?window.__hubHits:mE[x]),b=()=>{E(!0);const done=()=>{j(i),E(!1)};const kbId=(location.hash.split("/")[2]||"");window.__hubRetrieve?window.__hubRetrieve(kbId,e,{mode:i,rerank:o,topK:p,score:g},done):done()}',
+    ),
+    (
+        'const z=Sx.find(A=>A.id===M.chunk);',
+        'const z=Sx.find(A=>A.id===M.chunk)||{title:M.title||"",content:M.content||""};',
+    ),
+    (
+        'children:"智能储能柜 ES-200 用户手册 V3.2.pdf"})]})',
+        'children:M.file||"—"})]})',
+    ),
+    (
+        '[C.length," 条 · 耗时 ",x==="hybrid"?286:142," ms"]',
+        '[C.length," 条 · 耗时 ",window.__hubRetrieveMs!=null?window.__hubRetrieveMs:(x==="hybrid"?286:142)," ms"]',
+    ),
+    (
+        'xE(z.content,["E07","储能柜"])',
+        'xE(z.content,String(e||"").split(/\\s+/).filter(Boolean).slice(0,4))',
+    ),
+    (
+        '["储能柜报 E07 是什么问题？","退货运费谁承担","ES-200 最多并机几台"]',
+        '(window.__hubRetrieveHistory||[])',
+    ),
+    (
+        'x==="semantic"?n.jsx("div",{className:"card pad",style:{background:"var(--orange-50)"',
+        '!window.__hubLive&&x==="semantic"?n.jsx("div",{className:"card pad",style:{background:"var(--orange-50)"',
+    ),
+    (
+        'n.jsx("td",{children:n.jsx("button",{className:"btn sm ghost",onClick:()=>window.__hubTestModel?window.__hubTestModel(c,e):e(`${c.name} 连接正常`),children:"测试"})})',
+        'n.jsx("td",{children:n.jsxs("div",{className:"row",style:{gap:6},children:[c.type==="对话"?n.jsx("button",{className:"btn sm ghost",onClick:()=>window.__hubDefaultModel&&window.__hubDefaultModel(c,e),children:"设为默认"}):null,n.jsx("button",{className:"btn sm ghost",onClick:()=>window.__hubTestModel?window.__hubTestModel(c,e):e(`${c.name} 连接正常`),children:"测试"})]})})',
+    ),
+    (
+        'function AC({app:e}){var d,f;const s=Je(),[i,a]=k.useState(()=>Object.fromEntries(ra.map(p=>[p.key,p.on]))),[o,c]=k.useState("embed");',
+        'function AC({app:e}){var d,f;const s=Je(),[i,a]=k.useState(()=>Object.fromEntries(ra.map(p=>[p.key,p.on]))),[o,c]=k.useState(window.__hubChannelTab||"embed");',
+    ),
+    (
+        'onClick:()=>c(p.key),children:[n.jsx(p.icon,{size:20,color:"var(--primary)"})',
+        'onClick:()=>{window.__hubChannelTab=p.key,c(p.key)},children:[n.jsx(p.icon,{size:20,color:"var(--primary)"})',
+    ),
+    (
+        'function kE(){const e=Je(),[s,i]=k.useState("tools")',
+        'function kE(){const e=Je(),[s,i]=k.useState(window.__hubToolsTab||"tools")',
+    ),
+    (
+        '[["tools","工具库"],["mcp","MCP 服务"],["flows","工作流插件"],["models","模型"]].map(([c,d])=>n.jsx("button",{className:`tab ${s===c?"active":""}`,onClick:()=>i(c),children:d},c))',
+        '[["tools","工具库"],["mcp","MCP 服务"],["flows","工作流插件"],["models","模型"]].map(([c,d])=>n.jsx("button",{className:`tab ${s===c?"active":""}`,onClick:()=>{window.__hubToolsTab=c,i(c)},children:d},c))',
+    ),
+    (
+        'function wE(){const e=Je(),[s,i]=k.useState("members")',
+        'function wE(){const e=Je(),[s,i]=k.useState(window.__hubSettingsTab||"members")',
+    ),
+    (
+        '[["members","成员"],["roles","角色与权限"],["agent","Agent 接入"],["audit","审计日志"]].map(([a,o])=>n.jsx("button",{className:`tab ${s===a?"active":""}`,onClick:()=>i(a),children:o},a))',
+        '[["members","成员"],["roles","角色与权限"],["agent","Agent 接入"],["audit","审计日志"]].map(([a,o])=>n.jsx("button",{className:`tab ${s===a?"active":""}`,onClick:()=>{window.__hubSettingsTab=a,i(a)},children:o},a))',
+    ),
+    (
+        'n.jsxs("button",{className:"btn primary",children:[n.jsx(ot,{size:15}),"邀请成员"]})',
+        'n.jsxs("button",{className:"btn primary",onClick:()=>window.__hubInvite&&window.__hubInvite(e),children:[n.jsx(ot,{size:15}),"邀请成员"]})',
+    ),
+    (
+        'n.jsx("div",{className:"page-head",children:n.jsxs("div",{className:"grow",children:[n.jsx("h1",{children:"设置"}),n.jsx("p",{children:"团队、角色与权限、Agent 接入和审计。"})]})})',
+        'n.jsx("div",{className:"page-head",children:n.jsxs("div",{className:"row",children:[n.jsxs("div",{className:"grow",children:[n.jsx("h1",{children:"设置"}),n.jsx("p",{children:"团队、角色与权限、Agent 接入和审计。"})]}),s==="audit"?n.jsx("button",{className:"btn",onClick:()=>window.__hubExportAudit&&window.__hubExportAudit(e),children:"导出表格"}):null]})})',
+    ),
+    (
+        'n.jsx("div",{className:"section-title",children:"API 密钥"})',
+        'n.jsxs("div",{className:"section-title row",children:["API 密钥",n.jsx("button",{className:"btn sm",style:{marginLeft:8},onClick:()=>window.__hubCreateKey&&window.__hubCreateKey(e,s),children:"新建密钥"})]})',
+    ),
+    (
+        'n.jsxs("tbody",{children:[n.jsxs("tr",{children:[n.jsx("td",{children:"官网客服后端"}),n.jsx("td",{className:"mono",children:"zs-app-••••3f2a"}),n.jsx("td",{children:"不限"}),n.jsx("td",{className:"faint",children:"2 分钟前"})]}),n.jsxs("tr",{children:[n.jsx("td",{children:"CRM 集成"}),n.jsx("td",{className:"mono",children:"zs-app-••••9b10"}),n.jsx("td",{children:"10 万 tokens/天"}),n.jsx("td",{className:"faint",children:"昨天"})]})]})',
+        'n.jsx("tbody",{children:(window.__hubKeys&&window.__hubKeys[e.id]||[]).length?window.__hubKeys[e.id].map(p=>n.jsxs("tr",{children:[n.jsx("td",{children:p.name}),n.jsx("td",{className:"mono",children:window.__hubKeyCell?window.__hubKeyCell(p):p.masked}),n.jsx("td",{children:p.quota}),n.jsx("td",{className:"faint",children:p.used})]},p.id)):n.jsx("tr",{children:n.jsx("td",{colSpan:4,className:"faint",children:"还没有密钥"})})})',
+    ),
+    (
+        'value:`https://ai.example.com/s/${e.id}?t=8d2f`}),n.jsxs("button",{className:"btn",onClick:()=>s("已复制链接"),children:[n.jsx(Hs,{size:14}),"复制"]}),n.jsxs("button",{className:"btn",children:[n.jsx(aj,{size:14}),"打开"]})',
+        'value:(window.__hubShare&&window.__hubShare[e.id])||"",placeholder:"还没有分享链接"}),n.jsxs("button",{className:"btn",onClick:()=>window.__hubCopyShare&&window.__hubCopyShare(e,s),children:[n.jsx(Hs,{size:14}),(window.__hubShare&&window.__hubShare[e.id])?"复制":"生成链接"]}),n.jsxs("button",{className:"btn",onClick:()=>s("访客打开后的那一页老师没画，这里还打不开"),children:[n.jsx(aj,{size:14}),"打开"]})',
+    ),
+]
+
+RENDER = 'dv.createRoot(document.getElementById("root")).render(n.jsx(k.StrictMode,{children:n.jsx(I2,{children:n.jsx(Qj,{children:n.jsx(Gj,{children:n.jsx(CE,{})})})})}));'
+
+EXTRA_CSS = """
+.login-wrap{min-height:100%;display:grid;place-items:center;background:linear-gradient(180deg,#eef3ff 0,#f4f6f8 280px);padding:24px}
+.login-card{width:min(420px,calc(100vw - 32px));padding:28px;box-shadow:var(--shadow)}
+.login-card .input{width:100%;flex:1 1 auto;padding-left:10px}
+.login-card .btn.primary{width:100%;margin-top:16px}
+button.nav-avatar{font:inherit}
+button.nav-avatar:hover{color:#93370d}
+.hub-mask{position:fixed;inset:0;background:rgba(15,23,42,.35);display:grid;place-items:center;z-index:80;padding:24px}
+.hub-mask .login-card .btn.primary{width:auto;margin-top:0}
+.hub-form-actions{display:flex;gap:8px;justify-content:flex-end;margin-top:16px}
+"""
+
+
+def swap(text: str, start: str, end: str, replacement: str) -> str:
+    at = text.find(start)
+    stop = text.find(end, at + len(start) if at >= 0 else 0)
+    if at < 0 or stop < 0:
+        raise SystemExit(f"找不到要换掉的函数：{start} … {end}")
+    return text[:at] + replacement + text[stop:]
+
+
+def once(text: str, old: str, new: str) -> str:
+    count = text.count(old)
+    if count != 1:
+        raise SystemExit(f"替换目标出现 {count} 次，期望 1 次：{old[:80]}")
+    return text.replace(old, new, 1)
+
+
+def main() -> None:
+    html = SOURCE.read_text(encoding="utf-8")
+    script_open = html.find('<script type="module"')
+    script_start = html.find(">", script_open) + 1
+    script_end = html.find("</script>", script_start)
+    style_open = html.find("<style", script_end)
+    style_start = html.find(">", style_open) + 1
+    style_end = html.find("</style>", style_start)
+    body = html[script_start:script_end]
+    css = html[style_start:style_end] + EXTRA_CSS
+    for old, new in REPLACEMENTS:
+        body = once(body, old, new)
+    body = swap(body, "function IC({app:e}){", "const $C=", "function IC(e){return hubLogsView(e)}")
+    body = swap(body, "function DC({app:e}){", "function FC({app:e}){", "function DC(e){return hubEvalView(e)}\n")
+    body = swap(body, "function FC({app:e}){", "const HC=", "function FC(e){return hubVersionView(e)}\n")
+    audit_at = body.find('[["10:42","周敏"')
+    audit_end = body.find("].map(a=>", audit_at)
+    if audit_at < 0 or audit_end < 0:
+        raise SystemExit("找不到审计示例表")
+    audit = body[audit_at:audit_end + 1]
+    body = body[:audit_at] + "(window.__hubAuditRows||" + audit + ")" + body[audit_end + 1:]
+    cards_at = body.find('[{icon:n.jsx(Xj,{size:15}),label:"调用次数"')
+    cards_end = body.find('].map(o=>n.jsxs("div",{className:"card stat"', cards_at)
+    if cards_at < 0 or cards_end < 0:
+        raise SystemExit("找不到看板数字")
+    cards = body[cards_at:cards_end + 1]
+    body = body[:cards_at] + "((window.__hubCardsFn&&window.__hubCardsFn())||" + cards + ")" + body[cards_end + 1:]
+    body = once(body, RENDER, BOOT.read_text(encoding="utf-8").strip() + "\n")
+    public = ROOT / "public"
+    public.mkdir(exist_ok=True)
+    (public / "teacher-app.js").write_text(
+        '"use strict";\n/* 由 scripts/build_teacher_ui.py 从老师的单页原型生成，并接上 /api。 */\n' + body,
+        encoding="utf-8",
+    )
+    (public / "teacher.css").write_text(css, encoding="utf-8")
+    (ROOT / "index.html").write_text(
+        """<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>知枢 · AI 应用中台</title>
+    <link rel="stylesheet" href="/teacher.css" />
+  </head>
+  <body>
+    <div id="root"></div>
+    <script src="/teacher-app.js"></script>
+  </body>
+</html>
+""",
+        encoding="utf-8",
+    )
+    print("wrote", public / "teacher-app.js", "and", public / "teacher.css")
+
+
+if __name__ == "__main__":
+    main()
