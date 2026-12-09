@@ -5,3 +5,6 @@
 .login-card .btn.primary{width:100%;margin-top:16px}
 button.nav-avatar{font:inherit}
 button.nav-avatar:hover{color:#93370d}
+.hub-mask{position:fixed;inset:0;background:rgba(15,23,42,.35);display:grid;place-items:center;z-index:80;padding:24px}
+.hub-mask .login-card .btn.primary{width:auto;margin-top:0}
+.hub-form-actions{display:flex;gap:8px;justify-content:flex-end;margin-top:16px}
