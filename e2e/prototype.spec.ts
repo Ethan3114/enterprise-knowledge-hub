@@ -638,6 +638,78 @@ test('应用发布生成版本、对比差异并回滚', async ({ page }, testIn
   expectCleanBrowserSignals(signals);
 });
 
+test('版本页可以把线上版本从工作台撤下，旧版本和回滚还在', async ({ page, request }, testInfo) => {
+  test.skip(testInfo.project.name !== 'chromium', '仅在桌面视口执行');
+  const signals = collectBrowserSignals(page);
+
+  const created = await (await request.post('/api/apps', { data: { name: '撤下演示', scene: 'office' } })).json();
+  expect((await request.post(`/api/apps/${created.id}/publish`, { data: { note: '第一版说明' } })).ok()).toBeTruthy();
+  const { draft } = await (await request.get(`/api/apps/${created.id}/draft`)).json();
+  draft.prompt = '第二版提示词';
+  expect((await request.put(`/api/apps/${created.id}/draft`, { data: draft })).ok()).toBeTruthy();
+  expect((await request.post(`/api/apps/${created.id}/publish`, { data: { note: '第二版说明' } })).ok()).toBeTruthy();
+  const link = await (await request.post(`/api/apps/${created.id}/share-links`, { data: { name: '对外试用' } })).json();
+
+  await loginAs(page, 'admin');
+  await page.goto(`/apps/${created.id}/edit?tab=versions`);
+  await expect(page.getByRole('button', { name: /发\s?布/ })).toBeVisible();
+  await expect(page.getByRole('button', { name: '下线', exact: true })).toHaveCount(0);
+
+  const live = page.locator('.version-item-live');
+  await expect(live).toContainText('v2');
+  await expect(live.getByText('线上版本', { exact: true })).toBeVisible();
+  await expect(live.getByRole('button', { name: '从工作台撤下' })).toBeVisible();
+  await expect(live.getByRole('button', { name: '回滚到此版本' })).toHaveCount(0);
+  const older = page.locator('.version-item').filter({ hasText: '第一版说明' });
+  await expect(older.getByRole('button', { name: /对\s?比/ })).toBeVisible();
+  await expect(older.getByRole('button', { name: '回滚到此版本' })).toBeVisible();
+  await expect(older.getByRole('button', { name: '从工作台撤下' })).toHaveCount(0);
+
+  // 取消不会撤下
+  await live.getByRole('button', { name: '从工作台撤下' }).click();
+  await page.getByRole('button', { name: /取\s?消/ }).click();
+  await expect(live).toContainText('v2');
+
+  await live.getByRole('button', { name: '从工作台撤下' }).click();
+  await page.getByRole('button', { name: '确认撤下' }).click();
+  await expect(page.getByText('已从工作台撤下。版本都还在，重新发布后大家才能再用。')).toBeVisible();
+  await expect(page.getByText('应用已从工作台撤下，现在是未发布')).toBeVisible();
+  await expect(page.locator('.editor-status').getByText('草稿', { exact: true })).toBeVisible();
+  await expect(page.locator('.editor-status').getByText(/线上 v/)).toHaveCount(0);
+  await expect(page.getByText('第一版说明', { exact: true })).toBeVisible();
+  await expect(page.getByText('第二版说明', { exact: true })).toBeVisible();
+  await expect(page.getByText('线上版本', { exact: true })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: '从工作台撤下' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: '回滚到此版本' })).toHaveCount(0);
+
+  const offline = await request.get(`/api/share/${link.token}`);
+  expect(offline.status()).toBe(410);
+  expect((await offline.json()).detail).toContain('下线');
+  const board = await (await request.get('/api/workbench')).json();
+  expect(board.apps.map((item: { name: string }) => item.name)).not.toContain('撤下演示');
+
+  await page.context().clearCookies();
+  await loginAs(page, 'user');
+  await expect(page.getByRole('link', { name: '打开应用 撤下演示' })).toHaveCount(0);
+
+  // 重新发布记成新版本；回滚仍在旧版本上，不会变成撤下
+  await page.context().clearCookies();
+  await loginAs(page, 'admin');
+  await page.goto(`/apps/${created.id}/edit?tab=versions`);
+  await page.getByRole('button', { name: /发\s?布/ }).click();
+  const dialog = page.getByRole('dialog', { name: '发布应用' });
+  await dialog.getByLabel('版本说明').fill('重新给大家用');
+  await dialog.getByRole('button', { name: /发\s?布/ }).click();
+  await expect(page.getByText('已发布 v3，使用者现在用的就是它')).toBeVisible();
+  await page.getByRole('tab', { name: /版本/ }).click();
+  await expect(page.locator('.version-item-live')).toContainText('v3');
+  await expect(page.locator('.version-item-live').getByRole('button', { name: '从工作台撤下' })).toBeVisible();
+  await expect(page.locator('.version-item').filter({ hasText: '第一版说明' }).getByRole('button', { name: '回滚到此版本' })).toBeVisible();
+  await expect(page.locator('.version-item').filter({ hasText: '第二版说明' }).getByRole('button', { name: '回滚到此版本' })).toBeVisible();
+
+  expectCleanBrowserSignals(signals);
+});
+
 test('可见范围让应用只出现在被授权人的工作台，并能收藏', async ({ page }, testInfo) => {
   test.skip(testInfo.project.name !== 'chromium', '仅在桌面视口执行');
   const signals = collectBrowserSignals(page);

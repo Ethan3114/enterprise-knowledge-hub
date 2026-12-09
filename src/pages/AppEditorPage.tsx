@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowLeftOutlined, CloudUploadOutlined, PauseCircleOutlined, SaveOutlined, SyncOutlined } from '@ant-design/icons';
+import { ArrowLeftOutlined, CloudUploadOutlined, SaveOutlined, SyncOutlined } from '@ant-design/icons';
 import { Alert, App, Button, Card, Empty, Modal, Tabs, Tag, Typography } from 'antd';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { ApiError, api } from '../api';
@@ -43,7 +43,7 @@ function hasChanges(app: AppDetail | null, draft: AppDraft | null, meta: AppMeta
 export default function AppEditorPage() {
   const { appId = '' } = useParams();
   const { data } = useAppState();
-  const { message: messageApi, modal } = App.useApp();
+  const { message: messageApi } = App.useApp();
   const navigate = useNavigate();
   const [app, setApp] = useState<AppDetail | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -207,25 +207,6 @@ export default function AppEditorPage() {
     setEvalRunId(runId);
   };
 
-  const handleUnpublish = () => {
-    modal.confirm({
-      title: '下线这个应用？',
-      content: '下线后使用者在工作台看不到它。版本记录会保留，之后可以重新发布。',
-      okText: '确认下线',
-      cancelText: '取消',
-      onOk: async () => {
-        try {
-          const updated = await api<AppDetail>(`/apps/${appId}/unpublish`, { method: 'POST' });
-          setApp(updated);
-          setVersionRefresh((value) => value + 1);
-          messageApi.success('已下线，使用者看不到它了');
-        } catch (reason) {
-          messageApi.error(reason instanceof ApiError ? reason.message : '下线失败');
-        }
-      },
-    });
-  };
-
   /** 返回前先把没存的修改存下来；存不了才问用户是不是放弃。 */
   const goBack = async () => {
     if (dirty && !(await persist()).ok && !window.confirm('有修改还没保存成功，确定离开吗？')) {
@@ -269,11 +250,6 @@ export default function AppEditorPage() {
           <Button icon={<SaveOutlined />} loading={saving} disabled={!dirty && !touched} onClick={() => void handleSave()}>
             保存
           </Button>
-          {app.status === 'published' ? (
-            <Button icon={<PauseCircleOutlined />} onClick={handleUnpublish}>
-              下线
-            </Button>
-          ) : null}
           <Button type="primary" icon={<CloudUploadOutlined />} loading={saving} onClick={() => void openPublish()}>
             发布
           </Button>
