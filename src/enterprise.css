@@ -66,6 +66,32 @@
   border-color: #cfcaf6;
 }
 
+.sider-account .user-chip-sider {
+  flex: 1;
+  min-width: 0;
+  justify-content: flex-start;
+  border: 0;
+  padding: 4px 6px;
+  background: transparent;
+}
+
+.sider-account .user-chip-sider:hover {
+  background: #f6f5ff;
+}
+
+.sider-account .user-chip-text {
+  align-items: flex-start;
+  min-width: 0;
+}
+
+.sider-account .user-chip-text strong,
+.sider-account .user-chip-text small {
+  max-width: 118px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .user-chip-text {
   display: flex;
   flex-direction: column;

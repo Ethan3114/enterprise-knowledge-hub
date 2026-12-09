@@ -188,6 +188,42 @@ export default function AppShell() {
     });
   };
 
+  const initial = (data.user?.name || '我').slice(0, 1);
+  const accountMenu = {
+    items: [
+      {
+        key: 'info',
+        disabled: true,
+        label: `${data.user?.account ?? ''} · ${data.user?.deptName || '未分配部门'}`,
+      },
+      { type: 'divider' as const },
+      { key: 'password', icon: <KeyOutlined />, label: '修改密码', onClick: () => setChangingPassword(true) },
+      // 清除数据很危险，只有平台管理员才看得到这个入口
+      ...(data.role === 'admin'
+        ? [{ key: 'reset', icon: <DeleteOutlined />, label: '清除原型数据', danger: true, onClick: handleReset }]
+        : []),
+      { type: 'divider' as const },
+      { key: 'logout', icon: <LogoutOutlined />, label: '退出登录', onClick: () => void handleLogout() },
+    ],
+  };
+  const accountButton = (where: 'sider' | 'header') => (
+    <Dropdown
+      trigger={['click']}
+      menu={accountMenu}
+      placement={where === 'sider' ? 'topLeft' : 'bottomRight'}
+      getPopupContainer={() => document.body}
+    >
+      <button type="button" className={where === 'sider' ? 'user-chip user-chip-sider' : 'user-chip'} aria-label="账号菜单">
+        {where === 'sider' ? <span className="user-avatar" aria-hidden="true">{initial}</span> : null}
+        <span className="user-chip-text">
+          <strong>{data.user?.name}</strong>
+          <small>{data.role ? roleLabels[data.role] : ''}</small>
+        </span>
+        {where === 'header' ? <span className="user-avatar" aria-hidden="true">{initial}</span> : null}
+      </button>
+    </Dropdown>
+  );
+
   return (
     <Layout className="app-layout">
       {isMobile ? (
@@ -211,12 +247,17 @@ export default function AppShell() {
               <small>Knowledge Hub</small>
             </span>
           </Link>
-          {menu}
+          <div className="sider-scroll">{menu}</div>
           <div className="sider-note">
             <Tag color="geekblue">本机演示</Tag>
             <Typography.Text type="secondary">
               数据保存在这台电脑，密钥不会留在浏览器
             </Typography.Text>
+          </div>
+          {/* 头像在左下角，铃铛紧挨在旁边。未读数只属于当前登录的人。 */}
+          <div className="sider-account">
+            {accountButton('sider')}
+            <NotificationBell placement="topLeft" />
           </div>
         </Sider>
       )}
@@ -239,37 +280,12 @@ export default function AppShell() {
               </Tag>
             )}
           </Space>
-          <Space size={10}>
-            <NotificationBell />
-            <Dropdown
-              trigger={['click']}
-              menu={{
-                items: [
-                  {
-                    key: 'info',
-                    disabled: true,
-                    label: `${data.user?.account ?? ''} · ${data.user?.deptName || '未分配部门'}`,
-                  },
-                  { type: 'divider' },
-                  { key: 'password', icon: <KeyOutlined />, label: '修改密码', onClick: () => setChangingPassword(true) },
-                  // 清除数据很危险，只有平台管理员才看得到这个入口
-                  ...(data.role === 'admin'
-                    ? [{ key: 'reset', icon: <DeleteOutlined />, label: '清除原型数据', danger: true, onClick: handleReset }]
-                    : []),
-                  { type: 'divider' },
-                  { key: 'logout', icon: <LogoutOutlined />, label: '退出登录', onClick: () => void handleLogout() },
-                ],
-              }}
-            >
-              <button type="button" className="user-chip" aria-label="账号菜单">
-                <span className="user-chip-text">
-                  <strong>{data.user?.name}</strong>
-                  <small>{data.role ? roleLabels[data.role] : ''}</small>
-                </span>
-                <span className="user-avatar" aria-hidden="true">{data.user?.name.slice(0, 1)}</span>
-              </button>
-            </Dropdown>
-          </Space>
+          {isMobile ? (
+            <Space size={10}>
+              <NotificationBell placement="bottomRight" />
+              {accountButton('header')}
+            </Space>
+          ) : null}
         </Header>
         <Content className="app-content">
           <Suspense

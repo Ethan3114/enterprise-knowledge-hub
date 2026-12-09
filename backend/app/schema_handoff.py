@@ -2,7 +2,7 @@
 
 handoffs（转人工记录）和 messages（对话消息）是更早就有的表，B3 新增的字段在 migrate_enterprise.py 里补；
 这里只放 B3 新建的表：
-  notifications  站内通知。运行过期、人工客服回复、新的转人工待接单等，都往这里写一条，页面右上角的小铃铛读它。
+  notifications  站内通知。运行过期、人工客服回复、新的转人工待接单等，都往这里写一条，左侧栏底部头像旁的铃铛读它。
 """
 
 HANDOFF_SCHEMA = """

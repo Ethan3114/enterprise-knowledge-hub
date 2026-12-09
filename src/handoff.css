@@ -170,9 +170,9 @@
   white-space: pre-wrap;
 }
 
-/* 右上角通知铃铛 */
+/* 左下角头像旁的通知铃铛（窄屏时跟头像一起在顶栏） */
 .notice-panel {
-  width: 340px;
+  width: min(340px, calc(100vw - 32px));
 }
 
 .notice-head {
