@@ -14,9 +14,11 @@ button.nav-avatar:hover{color:#93370d}
 .hub-split{display:grid;grid-template-columns:280px 1fr;gap:16px;min-height:240px}
 .hub-pick{width:100%;text-align:left;background:#fff;border:0;border-bottom:1px solid var(--border);cursor:pointer}
 .hub-out{white-space:pre-wrap;background:var(--bg-soft);border-radius:8px;padding:10px;margin-top:8px;font-size:13px}
-.hub-bell-wrap{position:relative}
-.hub-bell{position:relative}
-.hub-bell-count{position:absolute;top:2px;right:8px;min-width:16px;height:16px;padding:0 4px;border-radius:8px;background:#f04438;color:#fff;font-size:10px;line-height:16px}
+.hub-bell-wrap{position:relative;display:flex;justify-content:center}
+.hub-bell{position:relative;width:34px;height:34px;margin-top:6px;border-radius:50%;border:1px solid #c9d8ff;background:#eef4ff;color:#3370ff;display:grid;place-items:center;padding:0;cursor:pointer}
+.hub-bell:hover{background:#e4edff}
+.nav>.hub-bell-wrap+button.nav-avatar{margin-top:6px}
+.hub-bell-count{position:absolute;top:-4px;right:-4px;min-width:16px;height:16px;padding:0 4px;border-radius:8px;background:#f04438;color:#fff;font-size:10px;line-height:16px;text-align:center}
 .hub-bell-pop{position:fixed;left:76px;bottom:16px;width:320px;max-height:360px;overflow:auto;background:#fff;border:1px solid var(--border);border-radius:12px;box-shadow:var(--shadow);z-index:70;padding:10px}
 .hub-note{display:block;width:100%;text-align:left;border:0;background:transparent;padding:8px 4px;border-bottom:1px solid var(--border);cursor:pointer}
 .hub-note.unread{background:#f5f8ff}

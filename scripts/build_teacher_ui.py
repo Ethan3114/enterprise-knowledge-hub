@@ -42,7 +42,7 @@ REPLACEMENTS = [
     ),
     (
         'n.jsxs("select",{className:"select",style:{width:140},children:[n.jsx("option",{children:"最近 7 天"}),n.jsx("option",{children:"最近 30 天"})]})',
-        'n.jsxs("select",{className:"select",style:{width:140},value:window.__hubRangeLabel||"最近 7 天",onChange:o=>window.__hubSetRange&&window.__hubSetRange(o.target.value),children:[n.jsx("option",{value:"最近 7 天",children:"最近 7 天"}),n.jsx("option",{value:"最近 30 天",children:"最近 30 天"})]})',
+        'n.jsxs("div",{className:"row",style:{alignItems:"center",flex:"none"},children:[(window.__hubUser&&window.__hubUser.role==="admin")?n.jsx("button",{className:"btn",onClick:()=>window.__hubQueries&&window.__hubQueries(),children:"提问记录"}):null,n.jsxs("select",{className:"select",style:{width:140},value:window.__hubRangeLabel||"最近 7 天",onChange:o=>window.__hubSetRange&&window.__hubSetRange(o.target.value),children:[n.jsx("option",{value:"最近 7 天",children:"最近 7 天"}),n.jsx("option",{value:"最近 30 天",children:"最近 30 天"})]})]})',
     ),
     (
         '["较上周 ",o.delta]',
@@ -226,7 +226,7 @@ REPLACEMENTS = [
     ),
     (
         'n.jsxs("button",{className:"btn primary",children:[n.jsx(ot,{size:15}),"邀请成员"]})',
-        'n.jsxs("div",{className:"row",children:[n.jsxs("button",{className:"btn primary",onClick:()=>window.__hubInvite&&window.__hubInvite(e),children:[n.jsx(ot,{size:15}),"邀请成员"]}),(window.__hubUser&&window.__hubUser.role==="admin")?n.jsx("button",{className:"btn",onClick:()=>window.__hubDepartments&&window.__hubDepartments(),children:"管理部门"}):null]})',
+        'n.jsxs("div",{className:"row",children:[(window.__hubUser&&window.__hubUser.role==="admin")?n.jsx("button",{className:"btn",onClick:()=>window.__hubDepartments&&window.__hubDepartments(),children:"管理部门"}):null,n.jsxs("button",{className:"btn primary",onClick:()=>window.__hubInvite&&window.__hubInvite(e),children:[n.jsx(ot,{size:15}),"邀请成员"]})]})',
     ),
     (
         'n.jsx("div",{className:"page-head",children:n.jsxs("div",{className:"grow",children:[n.jsx("h1",{children:"设置"}),n.jsx("p",{children:"团队、角色与权限、Agent 接入和审计。"})]})})',
@@ -242,11 +242,7 @@ REPLACEMENTS = [
     ),
     (
         'o==="link"?n.jsxs("div",{className:"row",children:[n.jsx("input",{className:"input",readOnly:!0,value:`https://ai.example.com/s/${e.id}?t=8d2f`}),n.jsxs("button",{className:"btn",onClick:()=>s("已复制链接"),children:[n.jsx(Hs,{size:14}),"复制"]}),n.jsxs("button",{className:"btn",children:[n.jsx(aj,{size:14}),"打开"]})]}):n.jsxs("div",{className:"col"',
-        'o==="link"?n.jsxs("div",{children:[n.jsxs("div",{className:"row",children:[n.jsx("input",{className:"input",readOnly:!0,value:(window.__hubShare&&window.__hubShare[e.id])||"",placeholder:"还没有分享链接"}),n.jsxs("button",{className:"btn",onClick:()=>window.__hubCopyShare&&window.__hubCopyShare(e,s),children:[n.jsx(Hs,{size:14}),(window.__hubShare&&window.__hubShare[e.id])?"复制":"生成链接"]}),n.jsxs("button",{className:"btn",onClick:()=>window.__hubOpenShare&&window.__hubOpenShare(e,s),children:[n.jsx(aj,{size:14}),"打开"]})]}),n.jsx("p",{className:"faint",style:{margin:"8px 0 0"},children:window.__hubShareMeta?window.__hubShareMeta(e):"有效期 7 天，次数不限"}),n.jsxs("div",{className:"row",style:{marginTop:10,gap:8,alignItems:"center"},children:[n.jsx("span",{children:"能不能改数据"}),n.jsxs("select",{className:"select","aria-label":"能不能改数据",value:(window.__hubWriteTools&&window.__hubWriteTools[e.id])||"off",onChange:ev=>window.__hubSetWrite&&window.__hubSetWrite(e,ev.target.value,s),children:[n.jsx("option",{value:"off",children:"不允许访客改数据"}),n.jsx("option",{value:"confirm",children:"每次都要访客自己点确认"})]})]})]}):n.jsxs("div",{className:"col"',
-    ),
-    (
-        'n.jsx("h1",{children:"运营看板"}),n.jsx("p",{children:"看清 AI 应用在业务中的使用效果，并把未解决的问题沉淀回知识库。"})]})',
-        'n.jsxs("div",{className:"row",style:{gap:8,alignItems:"center"},children:[n.jsx("h1",{children:"运营看板"}),(window.__hubUser&&window.__hubUser.role==="admin")?n.jsx("button",{className:"btn",onClick:()=>window.__hubQueries&&window.__hubQueries(),children:"提问记录"}):null]}),n.jsx("p",{children:"看清 AI 应用在业务中的使用效果，并把未解决的问题沉淀回知识库。"})]})',
+        'o==="link"?n.jsxs("div",{children:[n.jsxs("div",{className:"row",children:[n.jsx("input",{className:"input",readOnly:!0,value:(window.__hubShare&&window.__hubShare[e.id])||"",placeholder:"还没有分享链接"}),n.jsxs("button",{className:"btn",onClick:()=>window.__hubCopyShare&&window.__hubCopyShare(e,s),children:[n.jsx(Hs,{size:14}),(window.__hubShare&&window.__hubShare[e.id])?"复制":"生成链接"]}),n.jsxs("button",{className:"btn",onClick:()=>window.__hubOpenShare&&window.__hubOpenShare(e,s),children:[n.jsx(aj,{size:14}),"打开"]})]}),n.jsx("p",{className:"faint",style:{margin:"8px 0 0"},children:window.__hubShareMeta?window.__hubShareMeta(e):"有效期 7 天，次数不限"}),n.jsxs("div",{className:"col",style:{marginTop:10,alignItems:"stretch"},children:[n.jsx("span",{children:"能不能改数据"}),n.jsxs("select",{className:"select","aria-label":"能不能改数据",value:(window.__hubWriteTools&&window.__hubWriteTools[e.id])||"off",onChange:ev=>window.__hubSetWrite&&window.__hubSetWrite(e,ev.target.value,s),children:[n.jsx("option",{value:"off",children:"不允许访客改数据"}),n.jsx("option",{value:"confirm",children:"每次都要访客自己点确认"})]})]})]}):n.jsxs("div",{className:"col"',
     ),
     (
         'n.jsx("strong",{children:"最新差评与转人工"})',
@@ -263,6 +259,10 @@ REPLACEMENTS = [
     (
         'n.jsx("strong",{className:"grow",children:"调试运行"})',
         'n.jsx("strong",{children:"调试运行"}),n.jsx("button",{className:"btn sm",onClick:()=>window.__hubRuns&&window.__hubRuns(e),children:"运行记录"}),n.jsx("span",{className:"grow"})',
+    ),
+    (
+        'style:{width:260,maxHeight:"calc(100% - 24px)",overflow:"auto",boxShadow:"var(--shadow-lg)",padding:12}',
+        'style:{width:260,maxHeight:"calc(100vh - 160px)",overflow:"auto",boxShadow:"var(--shadow-lg)",padding:12}',
     ),
     (
         '{kind:"loop",name:"循环",icon:Aj,color:"#f79009",cat:"逻辑",desc:"对数组逐项执行子流程",dev:"todo"}',
@@ -308,9 +308,11 @@ button.nav-avatar:hover{color:#93370d}
 .hub-split{display:grid;grid-template-columns:280px 1fr;gap:16px;min-height:240px}
 .hub-pick{width:100%;text-align:left;background:#fff;border:0;border-bottom:1px solid var(--border);cursor:pointer}
 .hub-out{white-space:pre-wrap;background:var(--bg-soft);border-radius:8px;padding:10px;margin-top:8px;font-size:13px}
-.hub-bell-wrap{position:relative}
-.hub-bell{position:relative}
-.hub-bell-count{position:absolute;top:2px;right:8px;min-width:16px;height:16px;padding:0 4px;border-radius:8px;background:#f04438;color:#fff;font-size:10px;line-height:16px}
+.hub-bell-wrap{position:relative;display:flex;justify-content:center}
+.hub-bell{position:relative;width:34px;height:34px;margin-top:6px;border-radius:50%;border:1px solid #c9d8ff;background:#eef4ff;color:#3370ff;display:grid;place-items:center;padding:0;cursor:pointer}
+.hub-bell:hover{background:#e4edff}
+.nav>.hub-bell-wrap+button.nav-avatar{margin-top:6px}
+.hub-bell-count{position:absolute;top:-4px;right:-4px;min-width:16px;height:16px;padding:0 4px;border-radius:8px;background:#f04438;color:#fff;font-size:10px;line-height:16px;text-align:center}
 .hub-bell-pop{position:fixed;left:76px;bottom:16px;width:320px;max-height:360px;overflow:auto;background:#fff;border:1px solid var(--border);border-radius:12px;box-shadow:var(--shadow);z-index:70;padding:10px}
 .hub-note{display:block;width:100%;text-align:left;border:0;background:transparent;padding:8px 4px;border-bottom:1px solid var(--border);cursor:pointer}
 .hub-note.unread{background:#f5f8ff}
