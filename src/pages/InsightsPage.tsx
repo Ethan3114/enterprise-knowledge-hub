@@ -86,10 +86,20 @@ export default function InsightsPage() {
   const comparable = (overview?.previous.runs ?? 0) > 0;
   const deltas = comparable ? (overview?.deltas ?? {}) : {};
 
+  const isAdmin = data.role === 'admin';
+  const canHandleHandoff = Boolean(data.user?.handoffStaff);
+
   return (
     <PageFrame
       title="运营看板"
       description="应用被用得怎么样、答得好不好、哪些问题需要补资料。数据来自真实对话日志（不含调试和评测）。"
+      titleExtra={
+        isAdmin ? (
+          <Link to="/insights/queries">
+            <Button>每一次提问</Button>
+          </Link>
+        ) : null
+      }
       actions={
         <Segmented<Range>
           value={range}
@@ -201,7 +211,17 @@ export default function InsightsPage() {
             />
           </Card>
 
-          <Card title="最近的不满意回答" className="ops-section">
+          <Card
+            title="最新差评与转人工"
+            className="ops-section"
+            extra={
+              canHandleHandoff ? (
+                <Link to="/insights/handoffs">
+                  <Button>去处理</Button>
+                </Link>
+              ) : null
+            }
+          >
             <Table<RecentIssue>
               rowKey="logId"
               size="small"

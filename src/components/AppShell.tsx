@@ -9,7 +9,6 @@ import {
   TeamOutlined,
   BookOutlined,
   CommentOutlined,
-  CustomerServiceOutlined,
   DatabaseOutlined,
   DashboardOutlined,
   DeleteOutlined,
@@ -94,10 +93,17 @@ export default function AppShell() {
       icon: <DashboardOutlined />,
       label: <Link to="/overview">系统概览</Link>,
     };
+    // 普通员工看不到看板数字。被勾了「可以接人工单」的人，从这里进待处理台，不再单独加菜单。
+    const insightsTo = data.role === 'user' ? '/insights/handoffs' : '/insights';
     const insights = {
       key: '/insights',
       icon: <LineChartOutlined />,
-      label: <Link to="/insights">运营看板</Link>,
+      label: (
+        <Link to={insightsTo}>
+          运营看板
+          {isStaff ? <Badge count={pendingHandoffs} size="small" offset={[6, -2]} /> : null}
+        </Link>
+      ),
     };
     const tools = {
       key: '/tools',
@@ -126,26 +132,15 @@ export default function AppShell() {
         label: <Link to="/settings">成员与权限</Link>,
       },
     ];
-    const handoffDesk = {
-      key: '/handoffs',
-      icon: <CustomerServiceOutlined />,
-      label: (
-        <Link to="/handoffs">
-          人工接管 <Badge count={pendingHandoffs} size="small" offset={[6, -2]} />
-        </Link>
-      ),
-    };
-    // 每种角色只看得到自己用得上的入口；被标成「人工客服」的人（任何角色）多一个「人工接管」。
-    const staffEntry = isStaff ? [handoffDesk] : [];
     switch (data.role) {
       case 'user':
-        return [workbench, ...staffEntry, chat, apps];
+        return isStaff ? [workbench, insights, chat, apps] : [workbench, chat, apps];
       case 'developer':
-        return [workbench, apps, ...staffEntry, insights, tools, chat];
+        return [workbench, apps, insights, tools, chat];
       case 'manager':
-        return [overview, insights, knowledge, workbench, ...staffEntry, apps, chat];
+        return [overview, insights, knowledge, workbench, apps, chat];
       default:
-        return [overview, insights, knowledge, workbench, apps, handoffDesk, tools, chat, ...administration];
+        return [overview, insights, knowledge, workbench, apps, tools, chat, ...administration];
     }
   }, [data.role, isStaff, pendingHandoffs]);
 

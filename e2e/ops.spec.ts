@@ -184,6 +184,28 @@ test('运营看板：数字、知识缺口一键跳到知识库，点踩对话�
   await expect(page.getByTestId('stat-调用量')).toContainText('次提问');
   await expect(page.getByRole('img', { name: '每日调用量' })).toBeVisible();
 
+  // 每一次提问：自己的日期和知识库，不替换看板上的图
+  await page.getByRole('button', { name: '每一次提问' }).click();
+  await expect(page).toHaveURL(/\/insights\/queries$/);
+  await expect(page.getByRole('heading', { name: '每一次提问', exact: true })).toBeVisible();
+  await expect(page.getByRole('columnheader', { name: '问了什么' })).toBeVisible();
+  await expect(page.getByRole('cell', { name: '出差补贴标准' })).toBeVisible();
+  await page.getByLabel('按知识库筛选').click();
+  await page.locator('.ant-select-dropdown:visible').getByText('员工制度库', { exact: true }).click();
+  await expect(page.getByRole('cell', { name: '出差补贴标准' })).toBeVisible();
+  await expect(page.getByTestId('stat-调用量')).toHaveCount(0);
+  await page.getByRole('button', { name: '返回看板' }).click();
+  await expect(page.getByRole('heading', { name: '运营看板', exact: true })).toBeVisible();
+  await expect(page.getByTestId('stat-调用量')).toContainText('次提问');
+  await expect(page.getByRole('img', { name: '每日调用量' })).toBeVisible();
+
+  // 差评列表留在看板上，旁边可以去待处理台
+  await expect(page.getByText('最新差评与转人工', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: '去处理' }).click();
+  await expect(page).toHaveURL(/\/insights\/handoffs$/);
+  await expect(page.getByRole('heading', { name: '待处理台', exact: true })).toBeVisible();
+  await page.getByRole('button', { name: '返回看板' }).click();
+
   // 知识缺口：三次「年假怎么申请」合并成一行，并标出反复被问
   const row = page.locator('.ops-section', { hasText: '知识缺口' }).locator('tr.ant-table-row', { hasText: '年假怎么申请' });
   await expect(row).toContainText('反复被问');

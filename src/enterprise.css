@@ -847,3 +847,20 @@
   font-size: 12px;
   font-weight: 400;
 }
+
+/* 成员编辑：角色和「可以接人工单」并排 */
+.member-role-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 16px;
+}
+
+.member-role-field {
+  flex: 1;
+  min-width: 0;
+}
+
+.member-handoff-field {
+  flex: 0 0 auto;
+  padding-top: 30px;
+}

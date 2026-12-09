@@ -101,7 +101,7 @@ export default function MembersPanel({ members, departments, onChanged }: Props)
           { title: '账号', dataIndex: 'account' },
           { title: '部门', render: (_, row) => row.deptName || '—' },
           { title: '角色', render: (_, row) => <Tag color={row.role === 'admin' ? 'purple' : row.role === 'developer' ? 'orange' : row.role === 'manager' ? 'blue' : 'green'}>{roleLabels[row.role]}</Tag> },
-          { title: '人工客服', width: 90, render: (_, row) => (row.handoffStaff ? <Tag color="green">是</Tag> : row.role === 'admin' ? <Tag>管理员自带</Tag> : '—') },
+          { title: '接人工单', width: 100, render: (_, row) => (row.handoffStaff ? <Tag color="green">是</Tag> : row.role === 'admin' ? <Tag>管理员自带</Tag> : '—') },
           { title: '最近活跃', render: (_, row) => shortTime(row.lastActiveAt) || '从未登录' },
           {
             title: '启用',
@@ -150,16 +150,19 @@ export default function MembersPanel({ members, departments, onChanged }: Props)
           >
             <Checkbox>首次登录需改密码</Checkbox>
           </Form.Item>
-          <Form.Item name="role" label="角色" rules={[{ required: true }]}>
-            <Select options={roleOptions} />
-          </Form.Item>
-          <Form.Item
-            name="handoffStaff"
-            valuePropName="checked"
-            extra="勾选后，这个人会多出「人工接管」菜单，可以接单、回复用户、结案；管理员默认就有这个权限。"
-          >
-            <Checkbox>人工客服（可以处理转人工）</Checkbox>
-          </Form.Item>
+          <div className="member-role-row">
+            <Form.Item className="member-role-field" name="role" label="角色" rules={[{ required: true }]}>
+              <Select options={roleOptions} />
+            </Form.Item>
+            <Form.Item
+              className="member-handoff-field"
+              name="handoffStaff"
+              valuePropName="checked"
+              extra="勾上后可以从看板进入待处理台。管理员不用勾，本来就能处理。"
+            >
+              <Checkbox>可以接人工单</Checkbox>
+            </Form.Item>
+          </div>
           <Form.Item name="deptId" label="所在部门">
             <Select allowClear placeholder="未分配" options={departments.map((item) => ({ value: item.id, label: item.name }))} />
           </Form.Item>

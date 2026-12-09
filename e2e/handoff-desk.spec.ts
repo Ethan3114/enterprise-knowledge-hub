@@ -87,12 +87,13 @@ test('转人工闭环：顾客转人工 → 客服接单、回复、结案；顾
   await expect(alice.getByText(/已转给人工客服，正在排队/)).toBeVisible();
   await alice.screenshot({ path: 'test-results/b3-customer-queued.png' });
 
-  // 客服：菜单里有「人工接管」和待接单角标；列表里能看到这一单
+  // 客服：从看板进入待处理台（左侧没有单独的「人工接管」），菜单上有待接单角标
   await kefu.goto('/workbench');
-  const menu = kefu.getByRole('menuitem', { name: /人工接管/ });
+  await expect(kefu.getByRole('menuitem', { name: /人工接管/ })).toHaveCount(0);
+  const menu = kefu.getByRole('menuitem', { name: /运营看板/ });
   await expect(menu).toBeVisible();
   await menu.click();
-  await expect(kefu).toHaveURL(/\/handoffs$/);
+  await expect(kefu).toHaveURL(/\/insights\/handoffs$/);
   const item = kefu.getByRole('list', { name: '转人工列表' }).getByRole('button', { name: /爱丽丝/ });
   await expect(item).toBeVisible();
   await expect(item).toContainText('待接单');
@@ -150,7 +151,9 @@ test('转人工闭环：顾客转人工 → 客服接单、回复、结案；顾
 test('没有权限的人看不到人工接管，直接访问也进不去；管理员可在成员管理里开启权限', async ({ browser, request, page }) => {
   await seed(request, 'b');
   const customer = await openAs(browser, 'aliceb');
-  await expect(customer.page.getByRole('menuitem', { name: /人工接管/ })).toHaveCount(0);
+  await expect(customer.page.getByRole('menuitem', { name: /运营看板/ })).toHaveCount(0);
+  await customer.page.goto('/insights/handoffs');
+  await expect(customer.page.getByText('当前账号无法访问此页面')).toBeVisible();
   await customer.page.goto('/handoffs');
   await expect(customer.page.getByText('当前账号无法访问此页面')).toBeVisible();
   const refused = await customer.page.request.get('/api/handoffs');
@@ -161,7 +164,7 @@ test('没有权限的人看不到人工接管，直接访问也进不去；管�
   await page.goto('/settings');
   await page.getByRole('row', { name: /aliceb/ }).getByLabel('编辑爱丽丝').click();
   const dialog = page.getByRole('dialog', { name: '编辑成员' });
-  await dialog.getByLabel('人工客服（可以处理转人工）').check();
+  await dialog.getByLabel('可以接人工单').check();
   await dialog.getByRole('button', { name: /保\s?存/ }).click();
   await expect(page.getByText('已保存')).toBeVisible();
   const row = page.getByRole('row', { name: /aliceb/ });
@@ -170,6 +173,6 @@ test('没有权限的人看不到人工接管，直接访问也进不去；管�
 
   // alice 刷新后多出入口
   await customer.page.goto('/workbench');
-  await expect(customer.page.getByRole('menuitem', { name: /人工接管/ })).toBeVisible();
+  await expect(customer.page.getByRole('menuitem', { name: /运营看板/ })).toBeVisible();
   await customer.context.close();
 });

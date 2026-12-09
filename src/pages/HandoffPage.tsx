@@ -25,8 +25,8 @@ const DETAIL_POLL_MS = 4_000;
 const statusColors = { pending: 'warning', claimed: 'processing', closed: 'default' } as const;
 
 /**
- * 人工接管台：AI 转过来的对话在这里排队，人工客服接单、回复、结案。
- * 只有「人工客服」和管理员能进（路由在 App.tsx 里守着，接口也各自校验）。
+ * 待处理台：从看板「最新差评与转人工」的「去处理」进来。
+ * 只有管理员，以及成员页勾了「可以接人工单」的人能进（路由和接口各自校验）。
  */
 export default function HandoffPage() {
   const { message: messageApi } = App.useApp();
@@ -131,13 +131,24 @@ export default function HandoffPage() {
 
   const tabs: Array<{ value: HandoffView; label: string }> = [
     { value: 'pending', label: `待接单 ${list.summary.pending}` },
-    { value: 'mine', label: `我处理中 ${list.summary.mine}` },
-    ...(data.user?.role === 'admin' ? [{ value: 'claimed' as const, label: `全部处理中 ${list.summary.claimed}` }] : []),
+    { value: 'mine', label: `我在处理 ${list.summary.mine}` },
+    { value: 'claimed', label: `处理中 ${list.summary.claimed}` },
     { value: 'closed', label: '已结案' },
   ];
+  const canOpenInsights = data.role === 'admin' || data.role === 'manager' || data.role === 'developer';
 
   return (
-    <PageFrame title="人工接管" description="AI 转过来的对话在这里排队：接单后可以直接在对话里回复用户，处理完点「结案」。">
+    <PageFrame
+      title="待处理台"
+      description="从看板的转人工列表进来。接单后可以在对话里回复，处理不了就放回待接单，处理完点「结案」。管理员可以把别人正在处理的单接过来。"
+      titleExtra={
+        canOpenInsights ? (
+          <Link to="/insights">
+            <Button>返回看板</Button>
+          </Link>
+        ) : null
+      }
+    >
       <div className="handoff-shell">
         <Card className="handoff-list-card" styles={{ body: { padding: 0 } }}>
           <div className="handoff-tabs">

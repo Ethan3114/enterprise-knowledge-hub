@@ -21,6 +21,7 @@ const SharePage = lazy(() => import('./pages/SharePage'));
 const KnowledgeBaseDetailPage = lazy(() => import('./pages/KnowledgeBaseDetailPage'));
 const KnowledgeBasesPage = lazy(() => import('./pages/KnowledgeBasesPage'));
 const LogsPage = lazy(() => import('./pages/LogsPage'));
+const SiteQueriesPage = lazy(() => import('./pages/SiteQueriesPage'));
 const ModelSettingsPage = lazy(() => import('./pages/ModelSettingsPage'));
 const ToolsPage = lazy(() => import('./pages/ToolsPage'));
 const SettingsPage = lazy(() => import('./pages/SettingsPage'));
@@ -48,7 +49,7 @@ function RoleGuard({ roles, children }: { roles: Role[]; children: ReactNode }) 
   return data.role && roles.includes(data.role) ? children : <NoAccessPage />;
 }
 
-/** 人工接管台：只有人工客服和管理员能进。 */
+/** 待处理台：只有勾了「可以接人工单」的人和管理员能进。 */
 function StaffGuard({ children }: { children: ReactNode }) {
   const { data } = useAppState();
   return data.user?.handoffStaff ? children : <NoAccessPage />;
@@ -90,14 +91,25 @@ export default function App() {
               </RoleGuard>
             }
           />
+          {/* 全站每一次提问：只有管理员。日期和知识库只筛这张表。 */}
           <Route
-            path="handoffs"
+            path="insights/queries"
+            element={
+              <RoleGuard roles={['admin']}>
+                <SiteQueriesPage />
+              </RoleGuard>
+            }
+          />
+          {/* 待处理台挂在看板下面，左侧不单独加菜单。旧地址仍能打开。 */}
+          <Route
+            path="insights/handoffs"
             element={
               <StaffGuard>
                 <HandoffPage />
               </StaffGuard>
             }
           />
+          <Route path="handoffs" element={<Navigate to="/insights/handoffs" replace />} />
           <Route path="workbench" element={<WorkbenchPage />} />
           <Route path="chat" element={<ChatPage />} />
           <Route path="apps" element={<AppsPage />} />
