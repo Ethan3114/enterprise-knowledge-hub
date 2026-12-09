@@ -56,6 +56,9 @@ test('评测：加题、导入 CSV、跑评测看报告，开启拦截后没达�
   await loginAsAdmin(page);
   await page.goto(`/apps/${appId}/edit`);
   await page.getByRole('tab', { name: '评测' }).click();
+  await expect(page.getByRole('button', { name: '上传表格' })).toBeVisible();
+  await expect(page.getByRole('button', { name: '运行评测' })).toBeDisabled();
+  await expect(page.getByLabel('没达标就不能发布')).not.toBeChecked();
 
   // 手工加一道题：回答里必须包含「演示回答」
   await page.getByRole('button', { name: /新增用例/ }).click();
@@ -83,8 +86,14 @@ test('评测：加题、导入 CSV、跑评测看报告，开启拦截后没达�
   await expect(report.getByText('回答里没有找到这个词').first()).toBeVisible();
   await page.keyboard.press('Escape');
 
-  // 开启「评测不达标则拦截发布」：发布按钮灰掉，管理员还能「仍然发布」
-  await page.getByLabel('评测不达标则拦截发布').click();
+  // 开关关着：没全部通过时，主按钮仍是「仍然发布」，可以照常发出去
+  await page.getByRole('button', { name: /发\s?布/ }).first().click();
+  const soft = page.getByRole('dialog', { name: '发布应用' });
+  await expect(soft.getByRole('button', { name: '仍然发布', exact: true })).toBeVisible();
+  await soft.getByRole('button', { name: /取\s?消/ }).click();
+
+  // 打开「没达标就不能发布」：发布按钮灰掉，管理员还能「仍然发布」
+  await page.getByLabel('没达标就不能发布').click();
   await expect(page.getByLabel('达标线')).toHaveValue('80');
   await page.getByRole('button', { name: /发\s?布/ }).first().click();
   const publish = page.getByRole('dialog', { name: '发布应用' });

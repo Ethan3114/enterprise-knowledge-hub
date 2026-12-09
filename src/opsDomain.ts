@@ -40,7 +40,7 @@ export interface EvalCase {
 
 export const caseSourceLabels: Record<EvalCase['source'], string> = {
   manual: '手工添加',
-  csv: 'CSV 导入',
+  csv: '上传表格',
   feedback: '来自点踩',
 };
 

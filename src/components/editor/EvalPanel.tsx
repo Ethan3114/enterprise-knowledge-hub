@@ -142,6 +142,11 @@ export default function EvalPanel({ app, openRunId, onOpenRunHandled }: Props) {
   };
 
   const importCsv = async (file: File) => {
+    const lower = file.name.toLowerCase();
+    if (lower.endsWith('.xls') || lower.endsWith('.xlsx')) {
+      messageApi.error('请先在表格软件里另存为 CSV，再上传');
+      return false;
+    }
     try {
       const text = await readCsv(file);
       const result = await api<{ created: number; errors: string[] }>(`/apps/${app.id}/eval-cases/import`, {
@@ -206,6 +211,47 @@ export default function EvalPanel({ app, openRunId, onOpenRunHandled }: Props) {
 
   return (
     <div className="eval-panel">
+      <div className="eval-page-head">
+        <div className="eval-page-head-copy">
+          <Typography.Title level={4} className="eval-page-title">评测</Typography.Title>
+          <Typography.Paragraph type="secondary" className="eval-page-desc">
+            发布前自动运行。支持关键词规则、工具调用断言、引用要求和 LLM 评分。
+          </Typography.Paragraph>
+          <div className="eval-gate">
+            <Switch checked={gate.enabled} onChange={(enabled) => void saveGate({ ...gate, enabled })} aria-label="没达标就不能发布" />
+            <span>没达标就不能发布</span>
+            <span className="eval-gate-rate">
+              <InputNumber
+                min={1}
+                max={100}
+                value={gate.minPassRate}
+                disabled={!gate.enabled}
+                aria-label="达标线"
+                suffix="%"
+                onChange={(value) => value && setGate((current) => ({ ...current, minPassRate: value }))}
+                onBlur={() => void saveGate(gate)}
+                style={{ width: 96 }}
+              />
+            </span>
+            <Typography.Text type="secondary" className="small-text eval-gate-note">
+              开关先关着。关着时，结果不理想也可以发布。打开后，没跑过评测、题目是空的，或通过率低于这条线，就不能发布；管理员仍可以强制发布。草稿再改过要重新评测。
+            </Typography.Text>
+          </div>
+        </div>
+        <Space wrap className="eval-page-actions">
+          <Button type="text" icon={<DownloadOutlined />} onClick={downloadTemplate}>下载表格模板</Button>
+          <Upload accept=".csv,.txt,.tsv" showUploadList={false} beforeUpload={(file) => importCsv(file)}>
+            <Button icon={<UploadOutlined />}>上传表格</Button>
+          </Upload>
+          <Button icon={<PlusOutlined />} onClick={() => { setEditing(null); setCaseModalOpen(true); }}>
+            新增用例
+          </Button>
+          <Button type="primary" icon={<PlayCircleOutlined />} loading={starting} disabled={!cases.length} onClick={() => void startRun()}>
+            运行评测
+          </Button>
+        </Space>
+      </div>
+
       <div className="ops-stat-row">
         <Card className="ops-stat-card"><span className="ops-stat-label">评测题</span><strong className="ops-stat-value">{cases.length}</strong><span className="ops-stat-hint">道</span></Card>
         <Card className="ops-stat-card"><span className="ops-stat-label">最近通过率</span><strong className="ops-stat-value">{latest?.passRate == null ? '—' : `${latest.passRate}%`}</strong><span className="ops-stat-hint">{latest ? `${latest.passed}/${latest.total} · ${versionLabel(latest.versionNo)}` : '还没跑过评测'}</span></Card>
@@ -213,61 +259,25 @@ export default function EvalPanel({ app, openRunId, onOpenRunHandled }: Props) {
         <Card className="ops-stat-card"><span className="ops-stat-label">模型平均分</span><strong className="ops-stat-value">{latest?.score == null ? '—' : `${latest.score} / 5`}</strong><span className="ops-stat-hint">{latest?.judged ? `${latest.judged} 题请了裁判` : '没有裁判打分'}</span></Card>
       </div>
 
-      <Card className="eval-toolbar" title="运行评测">
+      <Card className="eval-toolbar" title="这次评什么">
         <Space wrap size={12}>
           <Select aria-label="评测对象" value={target} onChange={setTarget} options={versionOptions} style={{ width: 280 }} />
           <Space size={6}>
             <Switch checked={useJudge} onChange={setUseJudge} aria-label="请模型当裁判" />
             <span>请模型当裁判打分</span>
           </Space>
-          <Button type="primary" icon={<PlayCircleOutlined />} loading={starting} disabled={!cases.length} onClick={() => void startRun()}>
-            运行评测
-          </Button>
-          {!cases.length ? <Typography.Text type="secondary">先添加几道评测题</Typography.Text> : null}
+          {!cases.length ? <Typography.Text type="secondary">先添加几道评测题，再点右上角的「运行评测」</Typography.Text> : null}
         </Space>
-        <div className="eval-gate">
-          <Switch checked={gate.enabled} onChange={(enabled) => void saveGate({ ...gate, enabled })} aria-label="评测不达标则拦截发布" />
-          <span>评测不达标则拦截发布</span>
-          <span className="eval-gate-rate">
-            达标线
-            <InputNumber
-              min={1}
-              max={100}
-              value={gate.minPassRate}
-              disabled={!gate.enabled}
-              aria-label="达标线"
-              suffix="%"
-              onChange={(value) => value && setGate((current) => ({ ...current, minPassRate: value }))}
-              onBlur={() => void saveGate(gate)}
-              style={{ width: 96, marginLeft: 8 }}
-            />
-          </span>
-          <Typography.Text type="secondary" className="small-text">开启后，发布前必须先对当前草稿跑一遍评测，通过率达到达标线才能发布。</Typography.Text>
-        </div>
       </Card>
 
-      <Card
-        title="评测集"
-        className="eval-cases-card"
-        extra={
-          <Space wrap>
-            <Button type="text" icon={<DownloadOutlined />} onClick={downloadTemplate}>下载 CSV 模板</Button>
-            <Upload accept=".csv,.txt" showUploadList={false} beforeUpload={(file) => importCsv(file)}>
-              <Button icon={<UploadOutlined />}>导入 CSV</Button>
-            </Upload>
-            <Button type="primary" icon={<PlusOutlined />} onClick={() => { setEditing(null); setCaseModalOpen(true); }}>
-              新增用例
-            </Button>
-          </Space>
-        }
-      >
+      <Card title="评测集" className="eval-cases-card">
         <Table<EvalCase>
           rowKey="id"
           size="middle"
           loading={loading}
           dataSource={cases}
           pagination={{ pageSize: 8, hideOnSinglePage: true }}
-          locale={{ emptyText: <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="还没有评测题。手工添加、导入 CSV，或在「对话日志」里把点踩的问题一键加进来。" /> }}
+          locale={{ emptyText: <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="还没有评测题。可以新增用例、上传表格，或在「对话日志」里把点踩的问题加进来。" /> }}
           columns={[
             { title: '名称', dataIndex: 'name', width: 160, ellipsis: true },
             {
@@ -349,7 +359,7 @@ export default function EvalPanel({ app, openRunId, onOpenRunHandled }: Props) {
         {report ? <EvalReport report={report} /> : null}
       </Modal>
       {gate.enabled && !cases.length ? (
-        <Alert showIcon type="warning" className="page-alert" title="已开启「评测不达标则拦截发布」，但评测集是空的，发布会被拦住。请先添加评测题。" />
+        <Alert showIcon type="warning" className="page-alert" title="已打开「没达标就不能发布」，但评测集是空的，发布会被拦住。请先添加评测题。" />
       ) : null}
     </div>
   );

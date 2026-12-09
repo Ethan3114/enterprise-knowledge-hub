@@ -40,6 +40,8 @@ export default function PublishModal({ open, app, saving, onCancel, onPublish, o
   const blocked = check !== null && !check.ok;
   const isAdmin = data.role === 'admin';
   const run = check?.run ?? null;
+  // 开关关着、这次又没全部通过：主按钮仍是「仍然发布」，照常发出去，不算强制。
+  const stillPublish = check !== null && !check.gate.enabled && run !== null && run.total > 0 && run.passed < run.total;
 
   return (
     <Modal
@@ -58,6 +60,8 @@ export default function PublishModal({ open, app, saving, onCancel, onPublish, o
             ) : (
               <Button type="primary" disabled>发布</Button>
             )
+          ) : stillPublish ? (
+            <Button type="primary" loading={saving} onClick={() => void submit(false)}>仍然发布</Button>
           ) : (
             <Button type="primary" loading={saving} onClick={() => void submit(false)}>发布</Button>
           )}
