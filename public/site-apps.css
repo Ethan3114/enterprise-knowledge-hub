@@ -1,0 +1,50 @@
+.site-desk {
+  position: fixed;
+  z-index: 40;
+  left: 84px;
+  top: 16px;
+  right: 16px;
+  bottom: 16px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  overflow: auto;
+  box-shadow: var(--shadow);
+}
+.site-desk .page { max-width: 980px; }
+.site-links { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
+.site-links a { color: var(--primary); font-size: 13px; }
+.site-banner {
+  background: var(--orange-50);
+  border: 1px solid #fef0c7;
+  color: #93370d;
+  border-radius: 12px;
+  padding: 12px 14px;
+  margin: 12px 0;
+  line-height: 1.7;
+}
+.site-books {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+  margin-top: 12px;
+}
+.site-book {
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 14px;
+  background: #fff;
+}
+.site-book h3 { font-size: 15px; margin-bottom: 8px; }
+.site-book p { margin: 4px 0; color: var(--text-2); font-size: 13px; }
+.site-form { display: grid; grid-template-columns: 1fr 1fr; gap: 12px 16px; }
+.site-form .wide { grid-column: 1 / -1; }
+.site-draft {
+  width: 100%;
+  min-height: 280px;
+  margin-top: 12px;
+}
+@media (max-width: 800px) {
+  .site-desk { left: 8px; top: 8px; right: 8px; bottom: 8px; }
+  .site-books, .site-form { grid-template-columns: 1fr; }
+}

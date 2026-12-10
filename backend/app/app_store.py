@@ -109,6 +109,9 @@ def reset_apps() -> None:
     with transaction() as connection:
         connection.execute("DELETE FROM apps")
     seed_builtin_apps()
+    # 清空之后把工地三个窗口和资料柜放回去。已经存在的不会被覆盖。
+    from .site_seed import seed_site_bundle
+    seed_site_bundle()
 
 
 def list_apps(*, app_type: str | None = None, scene: str | None = None, q: str | None = None,
