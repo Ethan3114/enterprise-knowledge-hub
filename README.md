@@ -331,7 +331,7 @@ PLAYWRIGHT_BROWSERS_PATH=.cache/ms-playwright npx playwright install chromium
 
 - 账号与角色：真实的账号密码登录，4 种角色（平台管理员、应用开发者、知识库管理员、业务使用者），详见下面「M3：企业化」。
 - 文件：PDF、docx、pptx、Markdown、TXT、网页（html）、CSV、xlsx、PNG、JPG、WEBP、TIFF。旧版 doc、ppt、xls 需要另存为新格式后再上传。
-- 限制：PDF、Word、PPT 单文件 100 MB；Markdown、TXT、网页、表格 20 MB；图片 10 MB；PDF 最多 200 页；表格最多 1 万行；PPT 最多 500 页；一次最多 50 个文件；一个知识库最多 200 个文件。
+- 限制：PDF、Word、PPT 单文件 100 MB；Markdown、TXT、网页、表格 20 MB；图片 10 MB；表格最多 1 万行；PPT 最多 500 页；一次最多 50 个文件；一个知识库最多 200 个文件。PDF 不论页数都整本进入解析和切块。
 - 构建：文件上传后由管理员手动点击「开始构建」。
 - 模型服务商：AIHubMix、通义百炼、DeepSeek，以及「自定义地址」「本机部署」（任何兼容 OpenAI 接口的服务，如 Ollama、vLLM）。各家能提供什么就配置什么。
 - 识别：文字在本机提取；扫描页和图片交给已配置的云端视觉模型。

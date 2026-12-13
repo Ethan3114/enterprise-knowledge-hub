@@ -15,7 +15,7 @@ from docx import Document
 from openpyxl import load_workbook
 
 from .blocks import ParseError, TextBlock, read_text
-from .limits import MAX_PDF_PAGES, MAX_TABLE_ROWS, LimitError, extension_of
+from .limits import MAX_TABLE_ROWS, LimitError, extension_of
 from .parse_formats import markdown_to_blocks, parse_html, parse_pptx, parse_txt
 
 __all__ = ["ParseError", "TextBlock", "parse_file"]
@@ -30,7 +30,6 @@ def parse_file(
     table_recognition: bool,
     image_text_recognition: bool,
     recognize: VisionRecognizer | None,
-    max_pdf_pages: int = MAX_PDF_PAGES,
     max_table_rows: int = MAX_TABLE_ROWS,
     heading_sections: bool = False,
 ) -> list[TextBlock]:
@@ -56,7 +55,6 @@ def parse_file(
             ocr_enabled=ocr_enabled,
             table_recognition=table_recognition,
             recognize=recognize,
-            max_pdf_pages=max_pdf_pages,
         )
     if extension in {"png", "jpg", "jpeg", "webp", "tif", "tiff"}:
         return _image(path, image_text_recognition, recognize)
@@ -163,14 +161,12 @@ def _pdf(
     ocr_enabled: bool,
     table_recognition: bool,
     recognize: VisionRecognizer | None,
-    max_pdf_pages: int,
 ) -> list[TextBlock]:
     document = fitz.open(path)
     try:
         if document.needs_pass:
             raise ParseError("PDF 已加密，请先取消密码再上传")
-        if document.page_count > max_pdf_pages:
-            raise LimitError(f"PDF 超过 {max_pdf_pages} 页")
+        # 页数不设上限：整本手册都逐页提取，再交给后面的切块。单文件大小仍在上传时按 100 MB 检查。
         blocks: list[TextBlock] = []
         skipped_scan = False
         for index, page in enumerate(document, start=1):
