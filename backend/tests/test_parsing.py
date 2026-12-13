@@ -53,6 +53,29 @@ def test_docx_keeps_paragraph_and_table(tmp_path: Path):
     assert any("项目：住宿" in block.text or "住宿" in block.text for block in blocks)
 
 
+def test_pdf_over_former_page_cap_enters_chunking(tmp_path: Path):
+    """超过原先 200 页上限的手册应整本解析并进入按页切块，而不是整本拒绝。"""
+    path = tmp_path / "long-manual.pdf"
+    pdf = fitz.open()
+    page_count = 201
+    for index in range(page_count):
+        page = pdf.new_page()
+        page.insert_text((72, 72), f"Handbook page {index + 1} leave policy.")
+    pdf.save(path)
+    pdf.close()
+
+    blocks = parse_file(path, **_settings(ocr_enabled=False))
+    assert len(blocks) == page_count
+    assert blocks[0].location == "第1页"
+    assert blocks[-1].location == "第201页"
+    assert "Handbook page 201" in blocks[-1].text
+
+    chunks = chunk_blocks(blocks, 800, 50, method="page")
+    assert len(chunks) == page_count
+    assert chunks[-1].location == "第201页"
+    assert "Handbook page 201" in chunks[-1].content
+
+
 def test_pdf_extracts_text_without_vision(tmp_path: Path):
     path = tmp_path / "leave.pdf"
     pdf = fitz.open()
