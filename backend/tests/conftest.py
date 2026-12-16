@@ -18,6 +18,8 @@ def isolate_data(tmp_path, monkeypatch):
     monkeypatch.setenv("HUB_FORCE_PASSWORD_CHANGE", "0")
     # 测试里不起「过期扫描」后台线程（测试直接调用 run_expiry.sweep）。
     monkeypatch.setenv("HUB_SWEEP_SECONDS", "0")
+    # 测试里不起定时触发的后台线程（测试直接调用 fire_due）。
+    monkeypatch.setenv("HUB_SCHEDULE_SECONDS", "0")
 
 
 @pytest.fixture(autouse=True)

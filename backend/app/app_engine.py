@@ -136,6 +136,12 @@ class TurnPlan:
     # 对话里上传的文件文字（只给模型看，不进检索）和文件名（写进用户消息里）。
     attachments: str = ""
     attachment_names: list[str] = field(default_factory=list)
+    # 原始文件编号。资料清洗要读 PDF 本身，不能只用截断后的纯文字。
+    upload_ids: list[str] = field(default_factory=list)
+    # 这一轮用户实际输入的话。和 request_text 分开：request_text 会把表单拼进去，用户问题只保留原话。
+    question: str = ""
+    # 上传文件的对象（编号、文件名、大小、后缀），不含抽出来的文字。
+    upload_files: list = field(default_factory=list)
     # 落库的对话才有：转人工记录要关联到它们。
     conversation_id: str | None = None
     message_id: str | None = None

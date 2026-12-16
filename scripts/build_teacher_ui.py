@@ -265,10 +265,6 @@ REPLACEMENTS = [
         'style:{width:260,maxHeight:"calc(100vh - 160px)",overflow:"auto",boxShadow:"var(--shadow-lg)",padding:12}',
     ),
     (
-        '{kind:"loop",name:"循环",icon:Aj,color:"#f79009",cat:"逻辑",desc:"对数组逐项执行子流程",dev:"todo"}',
-        '{kind:"loop",name:"循环",icon:Aj,color:"#f79009",cat:"逻辑",desc:"对数组逐项执行子流程",dev:"todo"},{kind:"parallel",name:"并行",icon:Aj,color:"#f79009",cat:"逻辑",desc:"几件不同的事同时做，例如同时查两个知识库。最多 5 支，人为拆路",dev:"ready"},{kind:"join",name:"汇合",icon:lj,color:"#f79009",cat:"逻辑",desc:"等各支做完，把结果拼起来再往下走",dev:"ready"}',
-    ),
-    (
         's==="models"?n.jsxs("button",{className:"btn primary",children:[n.jsx(ot,{size:15}),"接入模型"]}):n.jsxs("button",{className:"btn primary",onClick:()=>o(!0),children:[n.jsx(ot,{size:15}),"新建工具"]})',
         'n.jsxs("div",{className:"row",children:[n.jsx("button",{className:"btn",onClick:()=>window.__hubSecrets&&window.__hubSecrets(),children:"密钥库"}),s==="models"?n.jsxs("button",{className:"btn primary",children:[n.jsx(ot,{size:15}),"接入模型"]}):n.jsxs("button",{className:"btn primary",onClick:()=>o(!0),children:[n.jsx(ot,{size:15}),"新建工具"]})]})',
     ),
@@ -286,7 +282,39 @@ REPLACEMENTS = [
     ),
     (
         'function PC({app:e}){const s=Je(),i=k.useMemo(()=>SC(e.id),[e.id]),[a,o,c]=H3(i.nodes),[d,f,p]=O3(i.edges),',
-        'function PC({app:e}){window.__hubFlowApp=e;k.useEffect(()=>{let alive=1;window.__hubLoadCanvas&&window.__hubLoadCanvas(e.id).then(view=>{if(alive&&view&&view.nodes&&view.nodes.length){o(view.nodes);f(view.edges)}});return()=>{alive=0}},[e.id]);const s=Je(),i=k.useMemo(()=>SC(e.id),[e.id]),[a,o,c]=H3(i.nodes),[d,f,p]=O3(i.edges),',
+        'function PC({app:e}){window.__hubFlowApp=e;k.useEffect(()=>{let alive=1;window.__hubSetCanvasNodes=o;window.__hubSetCanvasEdges=f;window.__hubClearSelection=()=>x(null);window.__hubLoadCanvas&&window.__hubLoadCanvas(e.id).then(view=>{if(alive&&view&&view.nodes&&view.nodes.length){o(view.nodes);f(view.edges)}});return()=>{alive=0}},[e.id]);const s=Je(),i=k.useMemo(()=>SC(e.id),[e.id]),[a,o,c]=H3(i.nodes),[d,f,p]=O3(i.edges),',
+    ),
+    (
+        '{kind:"start",name:"流程开始",icon:nj,color:"#3370ff",cat:"基础",desc:"用户输入的问题和文件",dev:"todo"}',
+        '{kind:"start",name:"流程开始",icon:nj,color:"#3370ff",cat:"基础",desc:"用户输入的问题和文件",dev:"todo"},{kind:"note",name:"便签",icon:nj,color:"#f79009",cat:"基础",desc:"写在画布上的说明",dev:"todo"}',
+    ),
+    (
+        'o==="start"?n.jsx(ae,{label:"输出",children:n.jsxs("div",{className:"col",children:[n.jsx(le,{children:"用户问题 · string"}),n.jsx(le,{children:"上传文件 · file[]"}),n.jsx(le,{children:"对话历史 · messages"})]})}):null',
+        'o==="note"?n.jsx(window.HubNotePanel,{node:e}):o==="start"?n.jsx(window.HubStartPanel,{node:e}):null',
+    ),
+    (
+        'o==="llm"||o==="classify"||o==="extract"||o==="rewrite"||o==="agent"?',
+        'o==="classify"||o==="extract"||o==="rewrite"||o==="agent"?',
+    ),
+    (
+        'o==="llm"?["回复","tokens"]',
+        'o==="llm"?["text","reasoning_content","usage"]',
+    ),
+    (
+        'W=k.useCallback((_,L)=>{var Q;const J=hl[_]',
+        'W=k.useCallback((_,L)=>{if(window.__hubTakeAdd&&window.__hubTakeAdd(_,L))return;var Q;const J=hl[_]',
+    ),
+    (
+        '[y,g]=k.useState(!0),[m,x]=k.useState(null)',
+        '[y,g]=k.useState(!1),[hubHand,setHubHand]=k.useState(!0),[m,x]=k.useState(null)',
+    ),
+    (
+        'onPaneClick:()=>x(null),defaultViewport:',
+        'onPaneClick:()=>x(null),panOnDrag:hubHand,selectionOnDrag:!hubHand,defaultViewport:',
+    ),
+    (
+        'n.jsx(Zs,{position:"top-left",children:y?n.jsx(_C,{onAdd:_=>W(_),onClose:()=>g(!1)}):n.jsxs("button",{className:"btn",style:{boxShadow:"var(--shadow)"},onClick:()=>g(!0),children:[n.jsx(ot,{size:15}),"添加节点"]})}',
+        'n.jsx(Zs,{position:"top-left",children:n.jsx(window.HubCanvasRail,{hand:hubHand,setHand:setHubHand,onAdd:W,nodes:a})}',
     ),
 ]
 

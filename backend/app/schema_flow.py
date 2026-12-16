@@ -24,4 +24,9 @@ CREATE TABLE IF NOT EXISTS flow_runs (
 );
 CREATE INDEX IF NOT EXISTS idx_flow_runs_app ON flow_runs(app_id, created_at);
 CREATE INDEX IF NOT EXISTS idx_flow_runs_conv ON flow_runs(conversation_id, status);
+
+CREATE TABLE IF NOT EXISTS trigger_fires (
+  node_key TEXT PRIMARY KEY,
+  fired_minute TEXT NOT NULL
+);
 """

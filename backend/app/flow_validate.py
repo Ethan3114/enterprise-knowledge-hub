@@ -1,9 +1,9 @@
 """Chat Flow 流程检查：这份流程「合不合理」，给业务同事看的中文提示。
 
 检查项（对应「有起点和终点、无孤立节点、无死循环、变量引用合法」）：
-  1. 恰好一个「开始」，至少一个「结束」或「转人工」；
-  2. 连线本身：指向存在的节点、出口存在、不能连进「开始」、不能从终点连出去、不能重复；
-  3. 孤立节点：没有任何连线的节点，或者从「开始」走不到的节点；
+  1. 至少有一个入口（用户输入、定时或 Webhook；用户输入最多一个），至少一个「结束」或「转人工」；
+  2. 连线本身：指向存在的节点、出口存在、不能连进入口、不能从终点连出去、不能重复；
+  3. 孤立节点：没有任何连线的节点，或者从入口走不到的节点；
   4. 走不通：每个出口都要接下去，直到结束；
   5. 死循环：流程不能绕圈。唯一的例外是「用户选择」节点连回前面的节点（让用户重来），
      这种回头路每次都要用户点选，并且受「最多重来几次」限制，所以不会失控；
@@ -20,6 +20,7 @@ from dataclasses import dataclass
 from .flow_validate_control import check_control_flow, check_node_settings, loop_variable_problem
 from .flow_nodes import (
     DEFAULT_HANDLE,
+    ENTRY_TYPES,
     GLOBAL_NS,
     NODE_SPECS,
     NO_RIGHT_OPERATORS,
@@ -87,6 +88,56 @@ def _ancestors(node_id: str, in_edges: dict[str, list[dict]], ignored: set[str])
     return seen
 
 
+def _check_llm(node: dict, refs: FlowRefs, issues: list[dict], flow: dict) -> None:
+    """模型必选。没开记忆时提示词不能全空。开了记忆时，用户消息里要有这一轮的问题。"""
+    config, name = node["config"], _name(node)
+    if config.get("modelSource") == "variable":
+        key = str(config.get("modelVariable") or "").strip()
+        variables = {item["key"]: item for item in flow["settings"]["variables"]}
+        chosen = variables.get(key)
+        if not chosen or chosen.get("valueType") != "llm" or not str(chosen.get("defaultValue") or "").strip():
+            issues.append(_issue(f"{name}还没选对话模型", node["id"]))
+        elif refs.model_exists and not refs.model_exists(str(chosen.get("defaultValue"))):
+            issues.append(_issue(f"{name}选择的模型已被删除，请重新选择", node["id"]))
+    else:
+        _check_model(node, refs, issues)
+    memory = config.get("memory") or {}
+    if memory.get("enabled"):
+        if "{{开始.用户问题}}" not in str(memory.get("query") or ""):
+            issues.append(_issue(f"{name}的用户消息里要包含这一轮的问题", node["id"]))
+    elif not any(_message_text(item).strip() for item in config.get("messages") or []):
+        issues.append(_issue(f"{name}的提示词不能为空", node["id"]))
+    if any(item.get("edition") == "jinja2" for item in config.get("messages") or []):
+        for item in config.get("jinjaVariables") or []:
+            if not str(item.get("variable") or "").strip() or not str(item.get("selector") or "").strip():
+                issues.append(_issue(f"{name}的 Jinja 变量还没填完整", node["id"]))
+                break
+    context = config.get("context") or {}
+    if context.get("enabled") and not str(context.get("variable") or "").strip():
+        issues.append(_issue(f"{name}还没选上下文", node["id"]))
+    elif context.get("enabled") and not _mentions_context(config):
+        issues.append(_issue(f"{name}选了上下文，但提示词里没有写{{{{上下文}}}}", node["id"], level="warning"))
+    vision = config.get("vision") or {}
+    if vision.get("enabled") and not str(vision.get("variable") or "").strip():
+        issues.append(_issue(f"{name}还没选要看的图片", node["id"]))
+    if config.get("structuredOutputEnabled") and not ((config.get("structuredSchema") or {}).get("properties")):
+        issues.append(_issue(f"{name}还没填写结构化输出的字段", node["id"]))
+
+
+def _message_text(item: dict) -> str:
+    if item.get("edition") == "jinja2":
+        return str(item.get("jinja2Text") or "")
+    return str(item.get("text") or "")
+
+
+def _mentions_context(config: dict) -> bool:
+    for item in config.get("messages") or []:
+        if item.get("edition") != "jinja2" and "{{上下文}}" in str(item.get("text") or ""):
+            return True
+    memory = config.get("memory") or {}
+    return bool(memory.get("enabled") and "{{上下文}}" in str(memory.get("query") or ""))
+
+
 def _check_model(node: dict, refs: FlowRefs, issues: list[dict]) -> None:
     model_id = node["config"]["modelConfigId"]
     if not model_id:
@@ -95,7 +146,7 @@ def _check_model(node: dict, refs: FlowRefs, issues: list[dict]) -> None:
         issues.append(_issue(f"{_name(node)}选择的模型已被删除，请重新选择", node["id"]))
 
 
-def _check_node_config(node: dict, refs: FlowRefs, issues: list[dict]) -> None:
+def _check_node_config(node: dict, refs: FlowRefs, issues: list[dict], flow: dict) -> None:
     """各节点自己的必填项和引用对象是否还在。"""
     config, node_id, name = node["config"], node["id"], _name(node)
     kind = node["type"]
@@ -118,9 +169,7 @@ def _check_node_config(node: dict, refs: FlowRefs, issues: list[dict]) -> None:
         if not config["query"].strip():
             issues.append(_issue(f"{name}的检索问题不能为空", node_id))
     elif kind == "llm":
-        _check_model(node, refs, issues)
-        if not config["prompt"].strip():
-            issues.append(_issue(f"{name}的提示词不能为空", node_id))
+        _check_llm(node, refs, issues, flow)
     elif kind == "classify":
         _check_model(node, refs, issues)
         if len(config["categories"]) < 2:
@@ -153,8 +202,18 @@ def _check_node_config(node: dict, refs: FlowRefs, issues: list[dict]) -> None:
         issues.append(_issue(f"{name}还没写要拼接的内容", node_id))
     elif kind == "reply" and not config["content"].strip():
         issues.append(_issue(f"{name}还没写要回复的内容", node_id))
-    elif kind in ("loop", "parallel", "join"):
+    elif kind == "loop":
         check_node_settings(node, issues)
+    elif kind == "code" and "def main" not in config["code"]:
+        issues.append(_issue(f"{name}的代码里要定义 main 函数", node_id))
+    elif kind == "http" and not config["url"].strip():
+        issues.append(_issue(f"{name}还没填请求地址", node_id))
+    elif kind == "assigner" and not config["assignments"]:
+        issues.append(_issue(f"{name}还没写要赋的变量", node_id))
+    elif kind == "aggregator" and (not config["groups"] or any(not group["variables"] for group in config["groups"])):
+        issues.append(_issue(f"{name}还没选择要聚合的变量", node_id))
+    elif kind == "list_op" and not config["source"].strip():
+        issues.append(_issue(f"{name}还没填要处理的列表", node_id))
 
 
 def _check_variables(
@@ -203,14 +262,30 @@ def validate_flow(flow: dict, refs: FlowRefs | None = None) -> list[dict]:
     nodes, edges = flow["nodes"], flow["edges"]
     issues: list[dict] = []
     if not nodes:
-        return [_issue("流程里还没有节点：从左边的节点库里把「开始」拖进来吧")]
+        return [_issue("流程里还没有节点：从左侧加号里选择开始方式")]
 
     by_id = {node["id"]: node for node in nodes}
-    starts = [node for node in nodes if node["type"] == "start"]
-    if not starts:
-        issues.append(_issue("缺少「开始」节点：流程要从开始节点出发"))
-    for extra in starts[1:]:
-        issues.append(_issue("一个流程只能有一个「开始」节点，请删掉多余的", extra["id"]))
+    entries = [node for node in nodes if node["type"] in ENTRY_TYPES]
+    user_inputs = [node for node in entries if node["type"] == "start"]
+    placeholders = [node for node in nodes if node["type"] == "start_placeholder"]
+    if len(user_inputs) > 1:
+        for extra in user_inputs[1:]:
+            issues.append(_issue("用户输入只能有一个", extra["id"]))
+    if not entries and not placeholders:
+        issues.append(_issue("还没选择开始方式：请选用户输入、定时或 Webhook"))
+    for item in placeholders:
+        issues.append(_issue("还没选定开始方式", item["id"]))
+    seen_tokens: dict[str, str] = {}
+    for node in nodes:
+        if node["type"] != "trigger_webhook":
+            continue
+        token = str(node["config"].get("token") or "").strip()
+        if not token:
+            issues.append(_issue(f"{_name(node)}还没有钩子地址", node["id"]))
+        elif token in seen_tokens:
+            issues.append(_issue("两个 Webhook 用了同一个地址", node["id"]))
+        else:
+            seen_tokens[token] = node["id"]
     if not any(NODE_SPECS[node["type"]].terminal for node in nodes):
         issues.append(_issue("缺少「结束」节点：流程需要在某处结束（结束或转人工）"))
 
@@ -234,8 +309,10 @@ def validate_flow(flow: dict, refs: FlowRefs | None = None) -> list[dict]:
             issues.append(_issue("有一条连线指向了不存在的节点，请删掉它", None, edge_id=edge["id"]))
         elif source["id"] == target["id"]:
             issues.append(_issue(f"{_name(source)}不能连到它自己", source["id"], edge_id=edge["id"]))
-        elif target["type"] == "start":
-            issues.append(_issue("「开始」是流程的入口，不能有连线连进来", source["id"], edge_id=edge["id"]))
+        elif target["type"] in ENTRY_TYPES or target["type"] == "start_placeholder":
+            issues.append(_issue(f"{_name(target)}是流程的入口，不能有连线连进来", source["id"], edge_id=edge["id"]))
+        elif source["type"] == "note" or target["type"] == "note":
+            issues.append(_issue("便签只写在画布上，不能连进流程", source["id"], edge_id=edge["id"]))
         elif NODE_SPECS[source["type"]].terminal:
             issues.append(_issue(f"{_name(source)}是流程的终点，后面不能再接节点", source["id"], edge_id=edge["id"]))
         elif edge["sourceHandle"] not in node_handles(source["type"], source["config"]):
@@ -253,28 +330,35 @@ def validate_flow(flow: dict, refs: FlowRefs | None = None) -> list[dict]:
         in_edges.setdefault(edge["target"], []).append(edge)
 
     for node in nodes:
-        _check_node_config(node, refs, issues)
+        _check_node_config(node, refs, issues, flow)
 
-    # 孤立 / 够不着的节点。
+    # 孤立 / 够不着的节点。便签和还没选定的入口不参与运行。
     reachable: set[str] = set()
-    if len(starts) >= 1:
-        todo = [starts[0]["id"]]
-        reachable.add(starts[0]["id"])
+    if entries:
+        todo = [node["id"] for node in entries]
+        reachable.update(todo)
         while todo:
             for edge in out_edges.get(todo.pop(), []):
                 if edge["target"] not in reachable:
                     reachable.add(edge["target"])
                     todo.append(edge["target"])
         for node in nodes:
-            if node["id"] in reachable or node["type"] == "start":
+            if node["id"] in reachable or node["type"] in ENTRY_TYPES or node["type"] in ("note", "start_placeholder"):
                 continue
             if not out_edges.get(node["id"]) and not in_edges.get(node["id"]):
                 issues.append(_issue(f"{_name(node)}是孤立的，没有连到流程里：请把它接进来，或者删掉", node["id"]))
             else:
-                issues.append(_issue(f"从「开始」出发走不到{_name(node)}：请检查它前面的连线", node["id"]))
+                issues.append(_issue(f"从入口出发走不到{_name(node)}：请检查它前面的连线", node["id"]))
 
     # 死循环：只允许「用户选择」连回前面的节点，以及循环体连回「循环」节点（循环自己数着项数）。
-    back_edges = _ordered_back_edges(starts[0]["id"], out_edges) if starts else []
+    back_edges: list[dict] = []
+    seen_back: set[str] = set()
+    for entry in entries:
+        for edge in _ordered_back_edges(entry["id"], out_edges):
+            if edge["id"] in seen_back:
+                continue
+            seen_back.add(edge["id"])
+            back_edges.append(edge)
     allowed_back: set[str] = set()
     for edge in back_edges:
         source, target = by_id[edge["source"]], by_id[edge["target"]]
@@ -293,7 +377,7 @@ def validate_flow(flow: dict, refs: FlowRefs | None = None) -> list[dict]:
     # 走不通：每个出口都要接下去。
     for node in nodes:
         spec = NODE_SPECS[node["type"]]
-        if spec.terminal or node["id"] not in reachable:
+        if spec.terminal or node["id"] not in reachable or node["type"] in ("note", "start_placeholder"):
             continue
         handled = {edge["sourceHandle"] for edge in out_edges.get(node["id"], [])}
         for handle in node_handles(node["type"], node["config"]):
@@ -330,10 +414,6 @@ def _handle_label(node: dict, handle: str) -> str:
         for category in node["config"]["categories"]:
             if category["id"] == handle:
                 return category["label"]
-    if node["type"] == "parallel":
-        for branch in node["config"]["branches"]:
-            if branch["id"] == handle:
-                return branch["label"]
     if node["type"] == "loop":
         return {"body": "循环体", "done": "完成后"}.get(handle, handle)
     return handle

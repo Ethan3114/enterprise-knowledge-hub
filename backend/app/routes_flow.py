@@ -11,7 +11,7 @@
 停下来的流程用现有的 POST /api/runs/{runId}/resume 继续（填表、选择、确认都走它）。
 """
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Request
 from pydantic import BaseModel, ConfigDict, Field
 
 from . import access
@@ -85,6 +85,14 @@ def read_flow_runs(app_id: str, mode: str | None = None, limit: int = 30,
                    user: User = Depends(require_role(*access.APP_EDIT_ROLES))) -> list[dict]:
     _editable_row(app_id, user)
     return list_runs(app_id, mode=mode, limit=max(1, min(limit, 100)))
+
+
+@router.api_route("/hooks/{token}", methods=["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD"])
+async def receive_hook(token: str, request: Request):
+    """对外钩子。地址本身就是凭证，不需要登录。"""
+    from .flow_trigger import accept_webhook
+
+    return await accept_webhook(token, request)
 
 
 @router.get("/flow-runs/{run_id}")

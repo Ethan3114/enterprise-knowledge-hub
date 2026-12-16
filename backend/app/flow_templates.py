@@ -34,7 +34,7 @@ def blank_flow() -> dict:
                 system="你是企业知识库助手，只根据给定资料回答，资料不足时直接说没有找到依据，使用简体中文。",
                 prompt="资料：\n{{知识库检索.引用内容}}\n\n问题：{{开始.用户问题}}",
             ),
-            _node("reply", "reply", "指定回复", 960, 80, content="{{AI 对话.回答}}"),
+            _node("reply", "reply", "指定回复", 960, 80, content="{{AI 对话.text}}"),
             _node("end", "end", "结束", 1280, 80),
         ],
         [_edge("start", "kb"), _edge("kb", "llm"), _edge("llm", "reply"), _edge("reply", "end")],
@@ -73,9 +73,9 @@ def report_flow() -> dict:
             _node(
                 "write", "llm", "撰写全文", 1600, 0,
                 system="你是行业研究员。按大纲逐章撰写，事实只来自资料，使用简体中文。",
-                prompt="大纲：\n{{生成大纲.回答}}\n\n资料：\n{{检索行业研究库.引用内容}}\n\n请按大纲写出完整的报告正文。",
+                prompt="大纲：\n{{生成大纲.text}}\n\n资料：\n{{检索行业研究库.引用内容}}\n\n请按大纲写出完整的报告正文。",
             ),
-            _node("join", "text_join", "合并全文与引用", 1920, 0, template="{{撰写全文.回答}}\n\n---\n参考资料：\n{{检索行业研究库.引用内容}}"),
+            _node("join", "text_join", "合并全文与引用", 1920, 0, template="{{撰写全文.text}}\n\n---\n参考资料：\n{{检索行业研究库.引用内容}}"),
             _node("reply", "reply", "输出报告", 2240, 0, content="{{合并全文与引用.文本}}"),
             _node("end", "end", "结束", 2560, 0),
         ],
@@ -129,11 +129,11 @@ def contract_flow() -> dict:
                 "risk", "branch", "存在高风险条款？", 1920, 180,
                 conditions=[
                     {"id": "high", "label": "有高风险", "match": "all",
-                     "rules": [{"left": "{{逐条比对与风险分级.回答}}", "op": "contains", "right": "高风险"}]}
+                     "rules": [{"left": "{{逐条比对与风险分级.text}}", "op": "contains", "right": "高风险"}]}
                 ],
             ),
-            _node("out_high", "reply", "输出风险报告", 2240, 100, content="⚠️ 发现高风险条款，建议提交法务复核。\n\n{{逐条比对与风险分级.回答}}"),
-            _node("out_ok", "reply", "输出审校结论", 2240, 300, content="审校完成，未发现高风险条款。\n\n{{逐条比对与风险分级.回答}}"),
+            _node("out_high", "reply", "输出风险报告", 2240, 100, content="⚠️ 发现高风险条款，建议提交法务复核。\n\n{{逐条比对与风险分级.text}}"),
+            _node("out_ok", "reply", "输出审校结论", 2240, 300, content="审校完成，未发现高风险条款。\n\n{{逐条比对与风险分级.text}}"),
             _node("end", "end", "结束", 2560, 180),
         ],
         [

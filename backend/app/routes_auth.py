@@ -12,7 +12,7 @@
   GET  /api/audit-logs/export  把筛选结果导出成 CSV（仅平台管理员）；登录成功 / 失败也会记进审计日志
 """
 
-from datetime import datetime
+from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, Query, Request, Response
 from fastapi.responses import Response as RawResponse
@@ -138,7 +138,7 @@ def login_route(payload: LoginIn, request: Request, response: Response) -> dict:
         SESSION_COOKIE,
         token,
         max_age=SESSION_DAYS * 24 * 3600,
-        expires=expires.astimezone(),
+        expires=expires.astimezone(timezone.utc),
         httponly=True,
         samesite="lax",
         path="/",

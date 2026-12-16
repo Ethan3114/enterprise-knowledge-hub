@@ -1,0 +1,237 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>数据清洗</title>
+  <style>
+    :root {
+      color-scheme: light;
+      --bg: #f5f5f7;
+      --card: #ffffff;
+      --ink: #1d1d1f;
+      --muted: #6e6e73;
+      --line: rgba(0, 0, 0, 0.08);
+      --blue: #0071e3;
+      --green: #0e7a45;
+      --amber: #9a6700;
+      --red: #b42318;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Noto Sans SC", sans-serif;
+      background: var(--bg);
+      color: var(--ink);
+      line-height: 1.5;
+    }
+    main { max-width: 980px; margin: 0 auto; padding: 40px 20px 80px; }
+    h1 { font-size: 34px; letter-spacing: -0.03em; margin: 0 0 8px; }
+    h2 { font-size: 20px; margin: 0 0 12px; }
+    p { margin: 0; }
+    .lead { color: var(--muted); font-size: 17px; max-width: 42em; }
+    .rules, .grid { display: grid; gap: 12px; }
+    .rules { grid-template-columns: repeat(3, 1fr); margin: 28px 0; }
+    .card {
+      background: var(--card);
+      border-radius: 16px;
+      padding: 18px 18px 16px;
+      box-shadow: 0 1px 2px rgba(0,0,0,0.04);
+    }
+    .card strong { display: block; margin-bottom: 6px; }
+    .card span, .muted { color: var(--muted); }
+    .row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+    button, .file {
+      border: 0;
+      border-radius: 999px;
+      padding: 10px 16px;
+      font: inherit;
+      cursor: pointer;
+    }
+    button.primary { background: var(--blue); color: white; }
+    button.ghost { background: white; color: var(--ink); }
+    button:disabled { opacity: 0.45; cursor: default; }
+    input[type="search"] {
+      flex: 1;
+      min-width: 220px;
+      border: 0;
+      background: #f2f2f4;
+      border-radius: 12px;
+      padding: 12px 14px;
+      font: inherit;
+    }
+    .status { margin-top: 18px; }
+    .warn { color: var(--amber); margin-top: 8px; }
+    .tag {
+      display: inline-block;
+      border-radius: 999px;
+      padding: 2px 8px;
+      font-size: 12px;
+      background: #eef6ee;
+      color: var(--green);
+      margin-right: 6px;
+    }
+    .tag.gray { background: #f2f2f4; color: var(--muted); }
+    article.hit { margin-top: 12px; }
+    article.hit p { white-space: pre-wrap; }
+    .figures { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 10px; }
+    figure { margin: 0; width: 180px; }
+    figure img { width: 100%; border-radius: 12px; background: #f2f2f4; display: block; }
+    figcaption { color: var(--muted); font-size: 12px; margin-top: 4px; }
+    pre {
+      white-space: pre-wrap;
+      background: #f7f7f8;
+      border-radius: 12px;
+      padding: 14px;
+      margin: 0;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 13px;
+    }
+    .hidden { display: none; }
+    @media (max-width: 800px) {
+      .rules { grid-template-columns: 1fr; }
+      h1 { font-size: 28px; }
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>数据清洗</h1>
+    <p class="lead">原件不动。洗完的图会留下；表格按「列名：格子」进入检索。你搜到的那一行，就是交给模型的那一行。</p>
+    <section class="rules">
+      <div class="card"><strong>图留下</strong><span>插图存成文件。搜到旁边的文字或同一页的表时，图跟着出来。不根据画面编字。</span></div>
+      <div class="card"><strong>表按列检索</strong><span>每一行写成「检验项目：混凝土」。空格子写成 /。列名不同的两张表不并在一起。</span></div>
+      <div class="card"><strong>不补原文没有的字</strong><span>格子里是「r~」就留「r~」。有密码的 PDF 不打开。老的 .doc 请另存为 .docx。</span></div>
+    </section>
+
+    <section class="card">
+      <div class="row">
+        <button class="primary" id="sample" type="button">看一次示例</button>
+        <label class="file ghost">选择文件
+          <input id="file" type="file" hidden />
+        </label>
+        <button class="ghost" id="go" type="button" disabled>开始清洗</button>
+      </div>
+      <p class="muted" id="engines" style="margin-top:12px">正在看这台电脑装了哪种读取方式…</p>
+      <p class="warn" id="error"></p>
+    </section>
+
+    <section id="result" class="hidden">
+      <div class="card status">
+        <h2 id="title"></h2>
+        <p id="meta"></p>
+        <div id="warnings"></div>
+      </div>
+      <div class="card status">
+        <h2>检索</h2>
+        <div class="row">
+          <input id="q" type="search" placeholder="例如：检试验" />
+          <button class="primary" id="search" type="button">查找</button>
+        </div>
+        <div id="hits"></div>
+      </div>
+      <div class="card status">
+        <h2>交给模型的资料</h2>
+        <p class="muted">下面这段就是召回之后会放进回答的文字。有图时写明配图，图片显示在上面的结果里。</p>
+        <pre id="prompt" style="margin-top:12px"></pre>
+      </div>
+    </section>
+  </main>
+  <script>
+    const fileInput = document.querySelector("#file");
+    const go = document.querySelector("#go");
+    const error = document.querySelector("#error");
+    let jobId = "";
+
+    fileInput.addEventListener("change", () => {
+      go.disabled = !fileInput.files.length;
+      error.textContent = "";
+    });
+    document.querySelector("#sample").addEventListener("click", () => run("/api/sample"));
+    go.addEventListener("click", () => {
+      const file = fileInput.files[0];
+      if (!file) return;
+      run("/api/clean", file, file.name);
+    });
+    document.querySelector("#search").addEventListener("click", () => lookup());
+    document.querySelector("#q").addEventListener("keydown", (event) => {
+      if (event.key === "Enter") lookup();
+    });
+
+    fetch("/api/status").then((response) => response.json()).then((status) => {
+      const pdf = status.mineru ? "PDF 优先用 MinerU" : "PDF 用本机版式（还没装 MinerU）";
+      const office = status.markitdown ? "Office 也可走 MarkItDown" : "Word、Excel、幻灯片用本机读取";
+      document.querySelector("#engines").textContent = pdf + "。" + office + "。洗完不会上传。";
+    });
+
+    async function run(url, body, filename) {
+      error.textContent = "";
+      const headers = filename ? { "X-Filename": encodeURIComponent(filename) } : {};
+      const response = await fetch(url, { method: "POST", headers, body: body || "" });
+      const data = await response.json();
+      if (!response.ok) {
+        error.textContent = data.detail || "没有完成";
+        return;
+      }
+      show(data);
+      document.querySelector("#q").value = "检试验";
+      lookup();
+    }
+
+    function show(data) {
+      jobId = data.id;
+      document.querySelector("#result").classList.remove("hidden");
+      document.querySelector("#title").textContent = data.sourceName;
+      document.querySelector("#meta").textContent =
+        "读取方式：" + data.engine
+        + "。正文 " + data.stats.prose + " 段，表行 " + data.stats.tableRows
+        + " 行，图 " + data.stats.images + " 张。结果在：" + data.outputDir;
+      document.querySelector("#warnings").innerHTML = (data.warnings || []).map((item) =>
+        '<p class="warn">' + escapeHtml(item) + "</p>").join("");
+    }
+
+    async function lookup() {
+      if (!jobId) return;
+      const query = document.querySelector("#q").value.trim();
+      const response = await fetch("/api/job/" + jobId + "/search?q=" + encodeURIComponent(query));
+      const data = await response.json();
+      const hits = document.querySelector("#hits");
+      hits.innerHTML = "";
+      if (!data.hits || !data.hits.length) {
+        hits.innerHTML = '<p class="muted" style="margin-top:12px">没有对上的片段。</p>';
+      }
+      (data.hits || []).forEach((hit) => {
+        const article = document.createElement("article");
+        article.className = "hit card";
+        const kind = hit.kind === "table_row" ? "表行" : "正文";
+        article.innerHTML = '<span class="tag">' + kind + '</span><span class="tag gray">'
+          + escapeHtml(hit.location) + "</span><p>" + escapeHtml(hit.content) + "</p>";
+        const figures = document.createElement("div");
+        figures.className = "figures";
+        const seen = {};
+        (hit.images || []).forEach((image) => {
+          if (!image.url || seen[image.url]) return;
+          seen[image.url] = true;
+          const figure = document.createElement("figure");
+          const img = document.createElement("img");
+          img.src = image.url;
+          img.alt = image.caption || "配图";
+          const caption = document.createElement("figcaption");
+          caption.textContent = image.caption || "配图";
+          figure.append(img, caption);
+          figures.append(figure);
+        });
+        article.append(figures);
+        hits.append(article);
+      });
+      document.querySelector("#prompt").textContent = data.modelContext || "（没有可交给模型的资料）";
+    }
+
+    function escapeHtml(value) {
+      return String(value).replace(/[&<>"']/g, (char) => ({
+        "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
+      })[char]);
+    }
+  </script>
+</body>
+</html>

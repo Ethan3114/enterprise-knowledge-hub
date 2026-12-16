@@ -57,7 +57,8 @@ def test_blank_flow_has_default_config_and_version():
     flow = normalize_flow(blank_flow())
     assert flow["schemaVersion"] == 1
     assert [item["type"] for item in flow["nodes"]] == ["start", "knowledge", "llm", "reply", "end"]
-    assert flow["nodes"][2]["config"]["temperature"] == 0.3
+    assert flow["nodes"][2]["config"]["completionParams"]["temperature"] == 0.7
+    assert "{{知识库检索.引用内容}}" in flow["nodes"][2]["config"]["messages"][1]["text"]
 
 
 def test_format_rejects_unknown_node_type_and_bad_config():
@@ -96,7 +97,7 @@ def test_missing_start_end_and_empty_flow():
     flow["nodes"] = [item for item in flow["nodes"] if item["type"] not in ("start", "end")]
     flow["edges"] = []
     problems = " ".join(messages(flow))
-    assert "缺少「开始」" in problems and "缺少「结束」" in problems
+    assert "还没选择开始方式" in problems and "缺少「结束」" in problems
 
 
 def test_orphan_and_unreachable_nodes():
@@ -272,9 +273,10 @@ def test_graph_diff_rollback_and_moves_are_not_changes(client, team, monkeypatch
 
     # 第三版：改提示词、加一个节点和连线、删一条旧连线
     changed = copy.deepcopy(draft)
-    changed["flow"]["nodes"][2]["config"]["prompt"] = "新的提示词 {{知识库检索.引用内容}}"
+    user_message = next(item for item in changed["flow"]["nodes"][2]["config"]["messages"] if item["role"] == "user")
+    user_message["text"] = "新的提示词 {{知识库检索.引用内容}}"
     changed["flow"]["nodes"].append(
-        {"id": "extra", "type": "text_join", "title": "加签名", "config": {"template": "{{AI 对话.回答}}\n—— 法务部"}}
+        {"id": "extra", "type": "text_join", "title": "加签名", "config": {"template": "{{AI 对话.text}}\n—— 法务部"}}
     )
     changed["flow"]["edges"] = [item for item in changed["flow"]["edges"] if item["id"] != "llm-out-reply"]
     changed["flow"]["edges"] += [

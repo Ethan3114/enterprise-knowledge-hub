@@ -6,6 +6,7 @@
 """
 
 from fastapi import APIRouter, Depends, File, UploadFile
+from fastapi.responses import FileResponse
 from pydantic import BaseModel
 
 from . import access, run_expiry
@@ -16,7 +17,8 @@ from .flow_store import get_run as get_flow_run
 from .auth import User, current_user, require_role
 from .errors import AppError
 from .routes_apps import _editable_row, _sse
-from .uploads import MAX_UPLOAD_BYTES, save_upload
+from .clean_job import result_file
+from .uploads import save_upload, upload_limit
 
 router = APIRouter(prefix="/api")
 
@@ -43,8 +45,17 @@ def resume_run(run_id: str, payload: ResumeIn, user: User = Depends(current_user
 @router.post("/uploads")
 async def upload_chat_file(file: UploadFile = File(...), user: User = Depends(current_user)) -> dict:
     # 多读一个字节，用来判断是不是超限（不把超大文件整个读进内存）。
-    data = await file.read(MAX_UPLOAD_BYTES + 1)
-    return save_upload(user.id, file.filename or "文件", data)
+    name = file.filename or "文件"
+    data = await file.read(upload_limit(name) + 1)
+    return save_upload(user.id, name, data)
+
+
+@router.get("/clean-results/{job_id}/{name}")
+def download_clean_result(job_id: str, name: str, user: User = Depends(current_user)) -> FileResponse:
+    """下载这一次清洗的检索稿或图片包。登录态走 Cookie，点开对话里的链接即可。"""
+    path = result_file(job_id, name, user)
+    media = "text/markdown; charset=utf-8" if name.endswith(".md") else "application/zip"
+    return FileResponse(path, media_type=media, filename=name)
 
 
 @router.get("/apps/{app_id}/handoffs")

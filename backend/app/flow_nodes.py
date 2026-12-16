@@ -8,6 +8,7 @@
 变量写法：{{节点名称.字段}}，例如 {{开始.用户问题}}、{{知识库检索.引用内容}}。
 """
 
+import json
 import re
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -17,6 +18,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 from pydantic.alias_generators import to_camel
 
 from .app_schema import FormField
+from .model_params import validate_stored
 
 # 变量引用：{{名称.字段}}，名称里不能有点和花括号。
 VARIABLE_REF = re.compile(r"\{\{\s*([^{}.]+?)\s*\.\s*([^{}]+?)\s*\}\}")
@@ -26,9 +28,15 @@ GLOBAL_NS = "全局"
 SYSTEM_VARIABLES = [("当前日期", "当前日期"), ("当前时间", "当前时间"), ("用户名", "当前用户")]
 
 NODE_TYPES = (
-    "start", "form", "choice", "knowledge", "doc_parse", "llm", "classify", "extract", "tool",
-    "branch", "text_join", "reply", "handoff", "end", "loop", "parallel", "join",
+    "start", "start_placeholder", "trigger_schedule", "trigger_webhook", "note",
+    "form", "choice", "knowledge", "doc_parse", "llm", "classify", "extract", "tool",
+    "branch", "text_join", "reply", "handoff", "end", "loop",
+    "code", "http", "assigner", "aggregator", "list_op",
 )
+# 能当流程入口的节点。用户输入最多一个；定时和 Webhook 可以再加。谁被触发，就从谁往后跑。
+ENTRY_TYPES = ("start", "trigger_schedule", "trigger_webhook")
+# 用户输入节点上由这一轮运行填入的字段，作者不能拿它们当自定义字段名。
+START_PRESETS = ("用户问题", "上传文件")
 # 比较运算：左值 op 右值。empty / not_empty 不需要右值。
 OPERATORS = {
     "eq": "等于", "ne": "不等于", "contains": "包含", "not_contains": "不包含",
@@ -47,7 +55,7 @@ class _Config(BaseModel):
 
 
 class StartConfig(_Config):
-    """开始：流程的入口。表单入参就是用户开始前要填的项；开启上传后，文件内容可在流程里引用。"""
+    """用户输入：作者只声明要向人收哪些字段。这一轮的问题和上传的文件由运行时填入。"""
 
     fields: list[FormField] = Field(default_factory=list, max_length=10)
     allow_upload: bool = False
@@ -57,6 +65,95 @@ class StartConfig(_Config):
         keys = [item.key for item in self.fields]
         if len(keys) != len(set(keys)):
             raise ValueError("开始节点的表单字段名不能重复")
+        reserved = [key for key in keys if key in START_PRESETS]
+        if reserved:
+            raise ValueError("「用户问题」和「上传文件」由这一轮运行填入，不能当作自定义字段")
+        return self
+
+
+class PlaceholderConfig(_Config):
+    """还没选定的入口。发布前必须换成用户输入、定时或 Webhook。"""
+
+
+class NoteConfig(_Config):
+    """便签和评论只写在画布上，不参与运行。"""
+
+    text: str = Field(default="", max_length=500)
+
+
+class ScheduleConfig(_Config):
+    """定时触发：到点由平台另开一次运行。节点本身只交出触发时间。"""
+
+    mode: Literal["visual", "cron"] = "visual"
+    frequency: Literal["hourly", "daily", "weekly", "monthly"] = "daily"
+    cron_expression: str = Field(default="", max_length=80)
+    timezone: str = Field(default="Asia/Shanghai", max_length=60)
+    minute: int = Field(default=0, ge=0, le=59)
+    time: str = Field(default="09:00", pattern=r"^(?:[01]\d|2[0-3]):[0-5]\d$")
+    # 0 是周日，1 是周一，和 Cron 的星期一致。
+    weekdays: list[int] = Field(default_factory=list, max_length=7)
+    month_days: list[int] = Field(default_factory=lambda: [1], max_length=31)
+
+    @field_validator("weekdays")
+    @classmethod
+    def _weekdays(cls, value: list[int]) -> list[int]:
+        if any(day < 0 or day > 6 for day in value):
+            raise ValueError("星期只能是 0 到 6，0 是周日")
+        if len(set(value)) != len(value):
+            raise ValueError("星期不能重复")
+        return value
+
+    @field_validator("month_days")
+    @classmethod
+    def _month_days(cls, value: list[int]) -> list[int]:
+        if any(day < 1 or day > 31 for day in value):
+            raise ValueError("日期只能是 1 到 31")
+        if len(set(value)) != len(value):
+            raise ValueError("日期不能重复")
+        return value
+
+    @model_validator(mode="after")
+    def _schedule_runs(self) -> "ScheduleConfig":
+        from .flow_schedule import cron_expression_of, describe_schedule_error
+
+        message = describe_schedule_error(
+            self.mode, self.frequency, self.minute, self.time, list(self.weekdays), list(self.month_days),
+            self.cron_expression, self.timezone,
+        )
+        if message:
+            raise ValueError(message)
+        # 可视化配置也落成 Cron，调度时只认这一串。
+        if self.mode == "visual":
+            self.cron_expression = cron_expression_of(
+                "visual", self.frequency, self.minute, self.time, list(self.weekdays), list(self.month_days), ""
+            )
+        return self
+
+
+class WebhookField(_Config):
+    name: str = Field(pattern=r"^[\w\u4e00-\u9fff]{1,30}$")
+    required: bool = False
+
+
+class WebhookConfig(_Config):
+    """Webhook：平台收下请求后，按这里声明的字段交给后面的节点。"""
+
+    token: str = Field(default="", pattern=r"^$|^[a-f0-9]{32}$")
+    method: Literal["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD"] = "POST"
+    content_type: Literal["application/json", "text/plain"] = "application/json"
+    headers: list[WebhookField] = Field(default_factory=list, max_length=20)
+    params: list[WebhookField] = Field(default_factory=list, max_length=20)
+    body: list[WebhookField] = Field(default_factory=list, max_length=20)
+    status_code: int = Field(default=200, ge=200, le=599)
+    response_body: str = Field(default="", max_length=2000)
+
+    @model_validator(mode="after")
+    def _unique_names(self) -> "WebhookConfig":
+        names = [item.name for item in [*self.headers, *self.params, *self.body]]
+        if len(names) != len(set(names)):
+            raise ValueError("Webhook 要接收的字段名不能重复")
+        if "原始请求" in names:
+            raise ValueError("「原始请求」是系统带上的，不能当作自定义字段")
         return self
 
 
@@ -109,15 +206,157 @@ class DocParseConfig(_Config):
     """文档解析：把用户上传的文件读成文字（没有上传文件时产出空内容）。"""
 
 
-class LlmConfig(_Config):
-    """AI 对话：用选定的模型按提示词生成一段文字。"""
+class LlmMessage(_Config):
+    """一条提示词。basic 用 {{节点.字段}} 和 {{上下文}}；jinja2 用节点上声明的变量名。"""
 
+    role: Literal["system", "user", "assistant"] = "user"
+    edition: Literal["basic", "jinja2"] = "basic"
+    text: str = Field(default="", max_length=8000)
+    jinja2_text: str = Field(default="", max_length=8000)
+
+
+class LlmJinjaVar(_Config):
+    variable: str = Field(pattern=r"^[\w\u4e00-\u9fff]{1,30}$")
+    selector: str = Field(default="", max_length=200)
+
+
+class LlmContext(_Config):
+    enabled: bool = False
+    variable: str = Field(default="", max_length=200)
+
+
+class LlmMemory(_Config):
+    """记忆默认关。打开后，历史插在作者的消息后面，再附上这一轮的用户消息。"""
+
+    enabled: bool = False
+    window_enabled: bool = False
+    window_size: int = Field(default=50, ge=1, le=100)
+    query: str = Field(default="{{开始.用户问题}}", max_length=2000)
+
+
+class LlmVision(_Config):
+    enabled: bool = False
+    variable: str = Field(default="{{开始.上传文件}}", max_length=200)
+    detail: Literal["high", "low"] = "high"
+
+
+def _empty_system() -> list[LlmMessage]:
+    return [LlmMessage(role="system", text="")]
+
+
+def _default_completion_params() -> dict:
+    return {"temperature": 0.7}
+
+
+class LlmConfig(_Config):
+    """LLM：选定模型后，按一组消息生成文字。模型可以是固定的，也可以是类型为模型的全局变量。
+
+    温度、Top P 这些都在 completion_params 里。字典里有的键才会传给服务商。
+    """
+
+    model_source: Literal["direct", "variable"] = "direct"
     model_config_id: str | None = None
-    temperature: float = Field(default=0.3, ge=0, le=1)
-    max_tokens: int = Field(default=1500, ge=64, le=8000)
-    system: str = Field(default="你是企业知识库助手，使用简体中文，只依据给定资料回答。", max_length=4000)
-    prompt: str = Field(default="{{开始.用户问题}}", max_length=8000)
-    history_turns: int = Field(default=0, ge=0, le=20)
+    model_variable: str = Field(default="", max_length=30)
+    completion_params: dict = Field(default_factory=_default_completion_params)
+    messages: list[LlmMessage] = Field(default_factory=_empty_system, max_length=20)
+    jinja_variables: list[LlmJinjaVar] = Field(default_factory=list, max_length=20)
+    context: LlmContext = Field(default_factory=LlmContext)
+    memory: LlmMemory = Field(default_factory=LlmMemory)
+    vision: LlmVision = Field(default_factory=LlmVision)
+    reasoning_format: Literal["tagged", "separated"] = "tagged"
+    structured_output_enabled: bool = False
+    structured_schema: dict = Field(default_factory=dict)
+
+    @model_validator(mode="before")
+    @classmethod
+    def _migrate_legacy(cls, data: object) -> object:
+        """旧节点只有一条系统提示、一条用户提示和历史轮数。收成消息列表和记忆。"""
+        if not isinstance(data, dict):
+            return data
+        data = dict(data)
+        legacy = any(key in data for key in ("system", "prompt", "historyTurns", "history_turns"))
+        if legacy and "messages" not in data:
+            system = str(data.get("system") or "")
+            prompt = str(data.get("prompt") or "")
+            turns = data.get("historyTurns", data.get("history_turns", 0)) or 0
+            messages: list[dict] = []
+            if system:
+                messages.append({"role": "system", "edition": "basic", "text": system, "jinja2Text": ""})
+            try:
+                turns = int(turns)
+            except (TypeError, ValueError):
+                turns = 0
+            if turns > 0:
+                query = prompt or "{{开始.用户问题}}"
+                if "{{开始.用户问题}}" not in query:
+                    query = query + "\n{{开始.用户问题}}"
+                data["memory"] = {
+                    "enabled": True, "windowEnabled": True,
+                    "windowSize": max(1, min(100, turns * 2)), "query": query,
+                }
+            elif prompt or not messages:
+                messages.append({"role": "user", "edition": "basic", "text": prompt, "jinja2Text": ""})
+            data["messages"] = messages
+        for key in ("system", "prompt", "historyTurns", "history_turns"):
+            data.pop(key, None)
+        cls._fold_legacy_params(data)
+        return data
+
+    @staticmethod
+    def _fold_legacy_params(data: dict) -> None:
+        """旧节点把温度等摊在配置顶层。收进 completionParams，关掉的项不保留。"""
+        legacy_keys = (
+            "temperature", "topP", "top_p", "maxTokens", "max_tokens",
+            "presencePenalty", "presence_penalty", "frequencyPenalty", "frequency_penalty", "stop",
+        )
+        if "completionParams" not in data and "completion_params" not in data:
+            params: dict = {}
+            if data.get("temperature") is not None:
+                params["temperature"] = data.get("temperature")
+            else:
+                params["temperature"] = 0.7
+            aliases = {
+                "topP": "top_p", "top_p": "top_p",
+                "maxTokens": "max_tokens", "max_tokens": "max_tokens",
+                "presencePenalty": "presence_penalty", "presence_penalty": "presence_penalty",
+                "frequencyPenalty": "frequency_penalty", "frequency_penalty": "frequency_penalty",
+            }
+            for old, new in aliases.items():
+                if data.get(old) is not None:
+                    params[new] = data[old]
+            if data.get("stop"):
+                params["stop"] = data["stop"]
+            data["completionParams"] = params
+        for key in legacy_keys:
+            data.pop(key, None)
+
+    @field_validator("completion_params")
+    @classmethod
+    def _completion_params(cls, value: dict) -> dict:
+        # 具体哪一项、范围多大，要等选中模型后按那家的 parameter_rules 决定。这里只挡格式不对的值。
+        return validate_stored(value)
+
+    @field_validator("structured_schema")
+    @classmethod
+    def _schema(cls, value: dict) -> dict:
+        if not value:
+            return {}
+        properties = value.get("properties")
+        if value.get("type") != "object" or not isinstance(properties, dict):
+            raise ValueError("结构化输出必须是一个对象，并且列出字段")
+        if len(properties) > 20:
+            raise ValueError("结构化输出最多 20 个字段")
+        if len(json.dumps(value, ensure_ascii=False)) > 8000:
+            raise ValueError("结构化输出的结构太长")
+        reserved = {"text", "reasoning_content", "usage", "structured_output"}
+        for key, field in properties.items():
+            if not re.fullmatch(r"[\w\u4e00-\u9fff]{1,30}", str(key)):
+                raise ValueError("结构化字段名只能用汉字、字母、数字和下划线")
+            if key in reserved:
+                raise ValueError(f"结构化字段不能叫 {key}")
+            if not isinstance(field, dict) or field.get("type") not in {"string", "number", "integer", "boolean", "object", "array"}:
+                raise ValueError(f"字段「{key}」的类型不对")
+        return value
 
 
 class Category(_Config):
@@ -232,7 +471,6 @@ LOOP_SPLITS = ("files", "lines", "blocks", "separator", "json")
 LOOP_BODY_HANDLE = "body"
 LOOP_DONE_HANDLE = "done"
 LOOP_MAX_ITEMS = 30
-PARALLEL_MAX_BRANCHES = 5
 # 循环里每一项自己的变量：只能在循环体里用。结果类变量要等循环结束后才有完整的值。
 LOOP_ITEM_FIELDS = ("当前项", "当前项名称", "序号")
 LOOP_RESULT_FIELDS = ("总数", "结果", "已处理数")
@@ -248,28 +486,89 @@ class LoopConfig(_Config):
     collect: str = Field(default="", max_length=4000)
 
 
-class ParallelBranch(_Config):
-    id: str = Field(pattern=r"^[A-Za-z0-9_-]{1,40}$")
-    label: str = Field(min_length=1, max_length=20)
+_NAME = r"^[\w\u4e00-\u9fff]{1,30}$"
 
 
-class ParallelConfig(_Config):
-    """并行：同时跑几个分支（每个分支是一个出口），都跑完后在同一个「汇合」节点碰头。"""
+class CodeConfig(_Config):
+    """代码：定义 main，用输入变量算出要交给后面的字段。自定义逻辑写在这里，不必先做成工具。"""
 
-    branches: list[ParallelBranch] = Field(default_factory=list, max_length=PARALLEL_MAX_BRANCHES)
+    code: str = Field(default="def main() -> dict:\n    return {\"结果\": \"\"}\n", max_length=8000)
+    inputs: dict[str, str] = Field(default_factory=dict)
+    outputs: list[str] = Field(default_factory=lambda: ["结果"], max_length=12)
 
-    @field_validator("branches")
+    @field_validator("inputs")
     @classmethod
-    def _unique_branches(cls, value: list[ParallelBranch]) -> list[ParallelBranch]:
-        if len({item.id for item in value}) != len(value):
-            raise ValueError("并行分支编号不能重复")
+    def _limit_inputs(cls, value: dict[str, str]) -> dict[str, str]:
+        if len(value) > 12 or any(len(item) > 2000 for item in value.values()):
+            raise ValueError("代码输入太多或太长")
+        if any(not re.fullmatch(_NAME, key) for key in value):
+            raise ValueError("代码输入的参数名只能是中文、字母、数字和下划线")
+        return value
+
+    @field_validator("outputs")
+    @classmethod
+    def _unique_outputs(cls, value: list[str]) -> list[str]:
+        if not value:
+            raise ValueError("代码至少要有一个输出字段")
+        if len(set(value)) != len(value) or any(not re.fullmatch(_NAME, item) for item in value):
+            raise ValueError("代码的输出字段名不能重复，且只能是中文、字母、数字和下划线")
         return value
 
 
-class JoinConfig(_Config):
-    """汇合：等并行的每个分支都跑完，把各分支的结果拼成一段「汇总」。"""
+class HttpConfig(_Config):
+    """HTTP 请求：调用外部接口。地址、请求头和正文都可以引用变量。"""
 
-    template: str = Field(default="", max_length=8000)
+    method: Literal["GET", "POST", "PUT", "PATCH", "DELETE"] = "GET"
+    url: str = Field(default="", max_length=2000)
+    headers: str = Field(default="", max_length=2000)
+    body: str = Field(default="", max_length=8000)
+    timeout: int = Field(default=30, ge=1, le=60)
+
+
+class Assignment(_Config):
+    key: str = Field(pattern=_NAME)
+    value: str = Field(default="", max_length=2000)
+
+
+class AssignerConfig(_Config):
+    """变量赋值：改流程里已经声明的全局变量。"""
+
+    assignments: list[Assignment] = Field(default_factory=list, max_length=12)
+
+
+class AggregatorGroup(_Config):
+    name: str = Field(pattern=_NAME)
+    variables: list[str] = Field(default_factory=list, max_length=8)
+
+    @field_validator("variables")
+    @classmethod
+    def _limit_variables(cls, value: list[str]) -> list[str]:
+        if any(len(item) > 500 for item in value):
+            raise ValueError("聚合的变量引用太长")
+        return value
+
+
+class AggregatorConfig(_Config):
+    """变量聚合：几条分支只会走一条，取第一条有内容的变量。"""
+
+    groups: list[AggregatorGroup] = Field(default_factory=list, max_length=6)
+
+    @field_validator("groups")
+    @classmethod
+    def _unique_groups(cls, value: list[AggregatorGroup]) -> list[AggregatorGroup]:
+        if len({item.name for item in value}) != len(value):
+            raise ValueError("聚合的输出字段名不能重复")
+        return value
+
+
+class ListOpConfig(_Config):
+    """列表操作：对 JSON 数组筛选、排序、取前几条或只要首尾。"""
+
+    source: str = Field(default="", max_length=2000)
+    contains: str = Field(default="", max_length=200)
+    sort: Literal["none", "asc", "desc"] = "none"
+    take: int = Field(default=0, ge=0, le=100)
+    pick: Literal["all", "first", "last"] = "all"
 
 
 @dataclass(frozen=True)
@@ -295,15 +594,48 @@ def _no_text(_config: dict) -> list[tuple[str, str]]:
 
 
 def _start_outputs(config: dict) -> list[str]:
-    result = ["用户问题"]
-    result += [item["key"] for item in config.get("fields", [])]
-    if config.get("allowUpload"):
-        result += ["文件内容", "文件名"]
-    return result
+    """用户问题、作者声明的字段、上传文件。文件是文件本身，不是抽出来的文字。"""
+    return ["用户问题", *[item["key"] for item in config.get("fields", [])], "上传文件"]
+
+
+def _webhook_outputs(config: dict) -> list[str]:
+    names = [item["name"] for item in [*config.get("headers", []), *config.get("params", []), *config.get("body", [])]]
+    return [*names, "原始请求"]
 
 
 def _form_outputs(config: dict) -> list[str]:
     return [item["key"] for item in config.get("fields", [])]
+
+
+def _llm_outputs(config: dict) -> list[str]:
+    """固定交出正文、思考和用量。打开结构化输出后，再交出整份 JSON 和每个字段。"""
+    names = ["text", "reasoning_content", "usage"]
+    if config.get("structuredOutputEnabled"):
+        names.append("structured_output")
+        for key in (config.get("structuredSchema") or {}).get("properties") or {}:
+            if key not in names:
+                names.append(key)
+    return names
+
+
+def _llm_texts(config: dict) -> list[tuple[str, str]]:
+    rows: list[tuple[str, str]] = []
+    for index, message in enumerate(config.get("messages") or [], 1):
+        if message.get("edition") == "jinja2":
+            continue
+        rows.append((f"第 {index} 条提示词", message.get("text") or ""))
+    for item in config.get("jinjaVariables") or []:
+        rows.append((f"Jinja 变量「{item.get('variable') or ''}」", item.get("selector") or ""))
+    context = config.get("context") or {}
+    if context.get("enabled"):
+        rows.append(("上下文", context.get("variable") or ""))
+    memory = config.get("memory") or {}
+    if memory.get("enabled"):
+        rows.append(("用户消息", memory.get("query") or ""))
+    vision = config.get("vision") or {}
+    if vision.get("enabled"):
+        rows.append(("视觉", vision.get("variable") or ""))
+    return rows
 
 
 def _tool_texts(config: dict) -> list[tuple[str, str]]:
@@ -320,7 +652,11 @@ def _branch_texts(config: dict) -> list[tuple[str, str]]:
 
 
 NODE_SPECS: dict[str, NodeSpec] = {
-    "start": NodeSpec("开始", StartConfig, False, _single, _start_outputs, _no_text),
+    "start": NodeSpec("用户输入", StartConfig, False, _single, _start_outputs, _no_text),
+    "start_placeholder": NodeSpec("选择开始方式", PlaceholderConfig, False, _single, _none, _no_text),
+    "trigger_schedule": NodeSpec("定时触发", ScheduleConfig, False, _single, lambda _c: ["触发时间"], _no_text),
+    "trigger_webhook": NodeSpec("Webhook", WebhookConfig, False, _single, _webhook_outputs, _no_text),
+    "note": NodeSpec("便签", NoteConfig, False, _none, _none, _no_text),
     "form": NodeSpec("表单确认", FormNodeConfig, False, _single, _form_outputs, lambda c: [("提示语", c.get("prompt", ""))]),
     "choice": NodeSpec(
         "用户选择", ChoiceConfig, False,
@@ -333,10 +669,7 @@ NODE_SPECS: dict[str, NodeSpec] = {
         lambda c: [("检索问题", c.get("query", ""))],
     ),
     "doc_parse": NodeSpec("文档解析", DocParseConfig, False, _single, lambda c: ["文档内容", "文件名"], _no_text),
-    "llm": NodeSpec(
-        "AI 对话", LlmConfig, False, _single, lambda c: ["回答"],
-        lambda c: [("系统提示词", c.get("system", "")), ("提示词", c.get("prompt", ""))],
-    ),
+    "llm": NodeSpec("LLM", LlmConfig, False, _single, _llm_outputs, _llm_texts),
     "classify": NodeSpec(
         "问题分类", ClassifyConfig, False,
         lambda c: [item["id"] for item in c.get("categories", [])], lambda c: ["分类"],
@@ -363,8 +696,30 @@ NODE_SPECS: dict[str, NodeSpec] = {
         lambda c: [*LOOP_ITEM_FIELDS, *LOOP_RESULT_FIELDS],
         lambda c: [("要处理的内容", c.get("source", "")), ("每一项的收集内容", c.get("collect", ""))],
     ),
-    "parallel": NodeSpec("并行", ParallelConfig, False, lambda c: [item["id"] for item in c.get("branches", [])], _none, _no_text),
-    "join": NodeSpec("汇合", JoinConfig, False, _single, lambda c: ["汇总"], lambda c: [("汇总模板", c.get("template", ""))]),
+    "code": NodeSpec(
+        "代码", CodeConfig, False, _single, lambda c: list(c.get("outputs") or ["结果"]),
+        lambda c: [(f"输入「{key}」", value) for key, value in c.get("inputs", {}).items()],
+    ),
+    "http": NodeSpec(
+        "HTTP 请求", HttpConfig, False, _single, lambda c: ["状态码", "响应正文"],
+        lambda c: [("请求地址", c.get("url", "")), ("请求头", c.get("headers", "")), ("请求正文", c.get("body", ""))],
+    ),
+    "assigner": NodeSpec(
+        "变量赋值", AssignerConfig, False, _single, lambda c: [item["key"] for item in c.get("assignments", [])],
+        lambda c: [(f"赋给「{item['key']}」", item.get("value", "")) for item in c.get("assignments", [])],
+    ),
+    "aggregator": NodeSpec(
+        "变量聚合", AggregatorConfig, False, _single, lambda c: [item["name"] for item in c.get("groups", [])],
+        lambda c: [
+            (f"聚合「{item['name']}」", variable)
+            for item in c.get("groups", [])
+            for variable in item.get("variables", [])
+        ],
+    ),
+    "list_op": NodeSpec(
+        "列表操作", ListOpConfig, False, _single, lambda c: ["结果", "条数", "第一项"],
+        lambda c: [("要处理的列表", c.get("source", "")), ("筛选包含", c.get("contains", ""))],
+    ),
 }
 
 

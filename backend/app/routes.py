@@ -57,6 +57,7 @@ from .store import (
     set_message_feedback,
 )
 from . import clients
+from .model_params import rules_for
 from .routes_kb import kb_edit, kb_read
 from .chunking import CHUNK_METHODS
 from .kb_meta import KB_TYPES, enrich
@@ -323,6 +324,18 @@ def remove_provider(provider_id: str, _user: User = Depends(require_role("admin"
 @router.get("/models")
 def read_models(_user: User = Depends(current_user)) -> list[dict]:
     return list_models()
+
+
+@router.get("/models/{model_config_id}/parameter-rules")
+def read_model_parameter_rules(model_config_id: str, _user: User = Depends(current_user)) -> dict:
+    """按这个模型在 Dify 插件里的 parameter_rules 返回可调参数。不返回密钥。"""
+    bundle = get_model_bundle(model_config_id)
+    if bundle is None:
+        raise AppError("模型不存在", 404)
+    provider, model = bundle
+    if model["capability"] != "llm":
+        raise AppError("这个模型不是对话模型", 400)
+    return rules_for(provider["kind"], model["model_id"])
 
 
 @router.post("/models")

@@ -8,6 +8,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
 from .app_store import seed_builtin_apps
+from .clean_seed import seed_clean_app, upgrade_clean_app
 from .site_seed import seed_site_bundle
 from .errors import AppError
 from . import migrate_secrets
@@ -27,6 +28,7 @@ from .routes_kb import router as kb_router
 from .routes_tools import router as tools_router
 from .demo_data import seed_demo_data
 from .eval_store import fail_stale_runs
+from .flow_trigger import start_scheduler
 from .run_expiry import start_sweeper
 from .store import startup
 from .store_tools import seed_system_tools
@@ -51,6 +53,8 @@ async def lifespan(_app: FastAPI):
     seed_builtin_apps()
     # 工地资料柜和三个窗口：查规范、施工日志、报销单。
     seed_site_bundle()
+    seed_clean_app()
+    upgrade_clean_app()
     # M4：内置工具和演示用的订单/工单数据（已存在就不动）。
     seed_system_tools()
     seed_demo_data()
@@ -58,6 +62,7 @@ async def lifespan(_app: FastAPI):
     fail_stale_runs()
     # B3：停着没人理的运行定时自动过期。
     start_sweeper()
+    start_scheduler()
     yield
 
 

@@ -25,33 +25,41 @@ from .app_engine import FORBIDDEN_ANSWER, TurnOutput, TurnPlan
 from .errors import AppError, redact
 from .flow_exec_ai import run_classify, run_doc_parse, run_extract, run_knowledge, run_llm
 from .flow_exec_basic import run_branch, run_end, run_handoff, run_reply, run_start, run_text_join
+from .flow_exec_code import run_code
+from .flow_exec_trigger import run_schedule, run_webhook
 from .flow_exec_common import ExecContext, NodeResult, clip, speak
-from .flow_exec_loop import MAX_FLOW_STEPS, run_join, run_loop, run_parallel
+from .flow_exec_extra import run_aggregator, run_assigner, run_list_op
+from .flow_exec_http import run_http
+from .flow_exec_loop import MAX_FLOW_STEPS, run_loop
 from .flow_exec_tool import guest_policy, load_tool, run_tool_node, tool_args
+from .flow_nodes import ENTRY_TYPES
 from .tool_runner import needs_confirm_by_default
-from .flow_parallel import find_region, run_region
 from .flow_validate import _ordered_back_edges
 from .flow_vars import VariablePool
 from .process_steps import StepLog
 
 EXECUTORS = {
-    "start": run_start, "knowledge": run_knowledge, "doc_parse": run_doc_parse, "llm": run_llm,
+    "start": run_start, "trigger_schedule": run_schedule, "trigger_webhook": run_webhook,
+    "knowledge": run_knowledge, "doc_parse": run_doc_parse, "llm": run_llm,
     "classify": run_classify, "extract": run_extract, "branch": run_branch, "text_join": run_text_join,
     "reply": run_reply, "handoff": run_handoff, "end": run_end,
-    "loop": run_loop, "parallel": run_parallel, "join": run_join,
+    "loop": run_loop,
+    "code": run_code, "http": run_http, "assigner": run_assigner, "aggregator": run_aggregator, "list_op": run_list_op,
 }
 MAX_RETRIES = 2
 EMPTY_ANSWER = "流程已运行完成（没有需要回复的内容）。"
 
 
 def analyze(flow: dict) -> tuple[dict[str, int], set[str]]:
-    """算每个节点的层级，并找出「回头路」连线。"""
+    """算每个节点的层级，并找出「回头路」连线。每个入口都是层级 0。"""
     out_edges: dict[str, list[dict]] = {}
     for edge in flow["edges"]:
         out_edges.setdefault(edge["source"], []).append(edge)
-    start = next(node["id"] for node in flow["nodes"] if node["type"] == "start")
-    back = {edge["id"] for edge in _ordered_back_edges(start, out_edges)}
-    levels = {start: 0}
+    roots = [node["id"] for node in flow["nodes"] if node["type"] in ENTRY_TYPES] or [flow["nodes"][0]["id"]]
+    back: set[str] = set()
+    for root in roots:
+        back.update(edge["id"] for edge in _ordered_back_edges(root, out_edges))
+    levels = {root: 0 for root in roots}
     for _ in range(len(flow["nodes"])):
         changed = False
         for edge in flow["edges"]:
@@ -66,10 +74,16 @@ def analyze(flow: dict) -> tuple[dict[str, int], set[str]]:
     return levels, back
 
 
-def new_state(flow: dict, plan: TurnPlan, history: list[dict], mode: str) -> dict:
-    """一次运行的全部进度。是纯 JSON，停下来时原样存库。"""
+def new_state(flow: dict, plan: TurnPlan, history: list[dict], mode: str, entry_id: str | None = None) -> dict:
+    """一次运行的全部进度。是纯 JSON，停下来时原样存库。
+
+    对话从「用户输入」进队列。定时和 Webhook 各自从被触发的那个入口进队列。
+    """
     draft = plan.draft
-    start = next(node for node in flow["nodes"] if node["type"] == "start")
+    if entry_id is None:
+        entry_id = next((node["id"] for node in flow["nodes"] if node["type"] == "start"), None)
+    if entry_id is None:
+        entry_id = next((node["id"] for node in flow["nodes"] if node["type"] in ENTRY_TYPES), flow["nodes"][0]["id"])
     return {
         "flow": flow,
         "mode": mode,
@@ -84,9 +98,14 @@ def new_state(flow: dict, plan: TurnPlan, history: list[dict], mode: str) -> dic
         "modelName": plan.model["display_name"],
         "attachments": plan.attachments,
         "attachmentNames": plan.attachment_names,
+        "uploadIds": list(plan.upload_ids),
+        "uploadFiles": list(getattr(plan, "upload_files", []) or []),
+        "question": getattr(plan, "question", "") or "",
+        "triggerAt": "",
+        "webhook": {},
         "history": history,
         "pool": {},
-        "queue": [start["id"]],
+        "queue": [entry_id],
         "rounds": {},
         "loops": {},
         "seq": 0,
@@ -117,6 +136,13 @@ class FlowRun:
         self.levels, self.back_ids = analyze(flow)
         self.steps = StepLog.restore(state["steps"])
         self.pool = VariablePool(flow, plan.user.name if plan.user else "", state["pool"])
+        saved_globals = state.get("globals")
+        if isinstance(saved_globals, dict):
+            for key, value in saved_globals.items():
+                if key in self.pool.globals:
+                    self.pool.globals[key] = str(value)
+        else:
+            state["globals"] = dict(self.pool.globals)
         self.ctx = ExecContext(plan, state, self.pool, debug=debug, auto=auto)
         # 下面几项和 state 共用同一份列表/字典，所以节点改动 state 时，TurnOutput 同步可见。
         self.output = TurnOutput(steps=self.steps, citations=state["citations"], pieces=state["pieces"], usage=state["usage"])
@@ -147,9 +173,6 @@ class FlowRun:
             if node["type"] == "handoff":
                 state["queue"].clear()
                 break
-            if node["type"] == "parallel":
-                yield from self._run_parallel_region(node)
-                continue
             self._advance(node, result.handle)
         if not state["pieces"] and not state["handoff"]:
             yield from speak(self.ctx, EMPTY_ANSWER)
@@ -182,15 +205,6 @@ class FlowRun:
         queue = self.state["queue"]
         best = min(range(len(queue)), key=lambda index: (self.levels.get(queue[index], 0), index))
         return queue.pop(best)
-
-    def _run_parallel_region(self, node: dict) -> Iterator[dict]:
-        """并行节点的「发令」跑完后：同时跑完它的所有分支，再把汇合节点放进待办队列。"""
-        region, problems = find_region(self.state["flow"], node["id"])
-        if problems or not region.join_id:
-            raise AppError(f"并行「{node['title']}」的结构有问题：{problems[0] if problems else '找不到汇合节点'}")
-        yield from run_region(self, node, region)
-        if region.join_id not in self.state["queue"]:
-            self.state["queue"].append(region.join_id)
 
     def _advance(self, node: dict, handle: str) -> None:
         """把选中出口连着的节点放进待办队列；走回头路时检查重来次数（连回「循环」节点不算重来，循环自己管次数）。"""

@@ -20,18 +20,45 @@ def _headers(_kind: str) -> dict[str, str] | None:
     return None
 
 
-def chat_model(provider: Row, model: Row, *, temperature: float, max_tokens: int | None = None) -> ChatOpenAI:
+def chat_model(
+    provider: Row, model: Row, *, temperature: float | None = None, max_tokens: int | None = None,
+    top_p: float | None = None, presence_penalty: float | None = None,
+    frequency_penalty: float | None = None, stop: list[str] | None = None,
+    response_format: dict | None = None, extra_body: dict | None = None,
+    extra_headers: dict | None = None,
+) -> ChatOpenAI:
     # max_tokens 为 None 时不限制回复长度（用模型默认值）。
+    # 用 max_tokens 这个各家兼容接口都认的参数名，而不是较新的 max_completion_tokens。
+    # 模型设置里关掉的参数保持 None，不写进请求。
+    extra: dict = dict(extra_body or {})
+    if max_tokens:
+        extra["max_tokens"] = max_tokens
+    if response_format:
+        extra["response_format"] = response_format
+    kwargs: dict = {}
+    if temperature is not None:
+        kwargs["temperature"] = temperature
+    if top_p is not None:
+        kwargs["top_p"] = top_p
+    if presence_penalty is not None:
+        kwargs["presence_penalty"] = presence_penalty
+    if frequency_penalty is not None:
+        kwargs["frequency_penalty"] = frequency_penalty
+    if stop:
+        kwargs["stop"] = stop
+    if extra:
+        kwargs["extra_body"] = extra
+    headers = dict(_headers(provider["kind"]) or {})
+    if extra_headers:
+        headers.update({str(key): str(value) for key, value in extra_headers.items()})
     return ChatOpenAI(
         model=model["model_id"],
         api_key=provider["api_key"],
         base_url=provider["base_url"],
-        temperature=temperature,
-        # 用 max_tokens 这个各家兼容接口都认的参数名，而不是较新的 max_completion_tokens。
-        extra_body={"max_tokens": max_tokens} if max_tokens else None,
         timeout=90,
         max_retries=1,
-        default_headers=_headers(provider["kind"]),
+        default_headers=headers or None,
+        **kwargs,
     )
 
 
@@ -103,17 +130,55 @@ def stream_answer(
     messages: list,
     usage_box: dict,
     *,
-    temperature: float = 0.2,
+    temperature: float | None = 0.2,
     max_tokens: int | None = None,
+    top_p: float | None = None,
+    presence_penalty: float | None = None,
+    frequency_penalty: float | None = None,
+    stop: list[str] | None = None,
+    response_format: dict | None = None,
+    extra_body: dict | None = None,
+    extra_headers: dict | None = None,
+    stream: bool = True,
 ) -> Iterator[str]:
-    llm = chat_model(provider, model, temperature=temperature, max_tokens=max_tokens)
-    for chunk in llm.stream(messages):
-        usage = getattr(chunk, "usage_metadata", None)
-        if usage:
-            usage_box.update(usage)
-        text = message_text(chunk.content)
-        if text:
-            yield text
+    """边生成边交出文字。关掉流式时一次取回。结构化输出若服务商不认 response_format，在还没吐出字之前去掉它再试一次。"""
+    formats = [response_format, None] if response_format else [None]
+    last_error: Exception | None = None
+    for fmt in formats:
+        yielded = False
+        try:
+            llm = chat_model(
+                provider, model, temperature=temperature, max_tokens=max_tokens, top_p=top_p,
+                presence_penalty=presence_penalty, frequency_penalty=frequency_penalty,
+                stop=stop, response_format=fmt, extra_body=extra_body, extra_headers=extra_headers,
+            )
+            if stream is False:
+                reply = llm.invoke(messages)
+                usage = getattr(reply, "usage_metadata", None)
+                if usage:
+                    usage_box.update(usage)
+                text = message_text(reply.content)
+                if text:
+                    yield text
+                return
+            for chunk in llm.stream(messages):
+                usage = getattr(chunk, "usage_metadata", None)
+                if usage:
+                    usage_box.update(usage)
+                text = message_text(chunk.content)
+                if text:
+                    yielded = True
+                    yield text
+            return
+        except AppError:
+            raise
+        except Exception as error:
+            last_error = error
+            if fmt is not None and not yielded:
+                continue
+            raise
+    if last_error is not None:
+        raise last_error
 
 
 def invoke_text(

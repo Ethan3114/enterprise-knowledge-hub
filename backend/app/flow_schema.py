@@ -12,6 +12,8 @@
 由 flow_validate.py 检查：保存草稿时只要求格式正确，这样搭到一半的流程也能存；发布时才要求没有问题。
 """
 
+import copy
+import re
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
@@ -67,10 +69,14 @@ class FlowEdge(_Base):
 
 
 class GlobalVariable(_Base):
-    """全局变量：整个流程都能用 {{全局.名称}} 取到，开始时取默认值。"""
+    """全局变量：整个流程都能用 {{全局.名称}} 取到，开始时取默认值。
+
+    value_type 为 llm 时，默认值是一个对话模型的编号，LLM 节点可以拿它当模型。
+    """
 
     key: str = Field(pattern=r"^[\w\u4e00-\u9fff]{1,30}$")
     label: str = Field(default="", max_length=20)
+    value_type: Literal["text", "llm"] = "text"
     default_value: str = Field(default="", max_length=500)
 
 
@@ -107,10 +113,43 @@ def empty_flow() -> dict:
     return FlowSection().model_dump(by_alias=True)
 
 
+def _rewrite_llm_answer_refs(raw: dict) -> dict:
+    """旧流程用 {{LLM节点.回答}}。LLM 的输出改成 text 之后，保存时把这些引用改过来。"""
+    nodes = raw.get("nodes")
+    if not isinstance(nodes, list):
+        return raw
+    titles = [
+        str(node.get("title") or "").strip()
+        for node in nodes
+        if isinstance(node, dict) and node.get("type") == "llm" and str(node.get("title") or "").strip()
+    ]
+    if not titles:
+        return raw
+    patterns = [
+        (re.compile(r"\{\{\s*" + re.escape(title) + r"\s*\.\s*回答\s*\}\}"), "{{" + title + ".text}}")
+        for title in titles
+    ]
+
+    def walk(value: object) -> object:
+        if isinstance(value, str):
+            for pattern, replacement in patterns:
+                value = pattern.sub(replacement, value)
+            return value
+        if isinstance(value, list):
+            return [walk(item) for item in value]
+        if isinstance(value, dict):
+            return {key: walk(item) for key, item in value.items()}
+        return value
+
+    walked = walk(copy.deepcopy(raw))
+    return walked if isinstance(walked, dict) else raw
+
+
 def normalize_flow(raw: object) -> dict:
     """把页面传来的流程校验成标准字典；格式不对时抛出中文错误。"""
     if not isinstance(raw, dict):
         raise ValueError("流程格式不对")
+    raw = _rewrite_llm_answer_refs(raw)
     try:
         return FlowSection.model_validate(raw).model_dump(by_alias=True)
     except ValidationError as error:

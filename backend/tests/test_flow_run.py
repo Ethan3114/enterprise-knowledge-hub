@@ -483,15 +483,15 @@ def test_debug_single_node(client, team, monkeypatch):
     # 先问这个节点要哪些上游变量，再带着假数据跑
     calls_before = len(model.calls)
     first = client.post(f"/api/apps/{app_id}/flow/debug-node", headers=team["dev"], json={"flow": flow, "nodeId": "write", "needsOnly": True}).json()
-    assert {item["key"] for item in first["needs"]} == {"生成大纲.回答", "检索行业研究库.引用内容"}
+    assert {item["key"] for item in first["needs"]} == {"生成大纲.text", "检索行业研究库.引用内容"}
     assert len(model.calls) == calls_before
     result = client.post(f"/api/apps/{app_id}/flow/debug-node", headers=team["dev"], json={
-        "flow": flow, "nodeId": "write", "inputs": {"生成大纲.回答": "我的大纲", "检索行业研究库.引用内容": "我的资料"}}).json()
-    assert result["ok"] and result["outputs"] == {"回答": "报告正文"} and result["output"] == "报告正文"
+        "flow": flow, "nodeId": "write", "inputs": {"生成大纲.text": "我的大纲", "检索行业研究库.引用内容": "我的资料"}}).json()
+    assert result["ok"] and result["outputs"]["text"] == "报告正文" and result["output"] == "报告正文"
     assert "我的大纲" in model.calls[-1][1] and "我的资料" in model.calls[-1][1]
 
     join = client.post(f"/api/apps/{app_id}/flow/debug-node", headers=team["dev"], json={
-        "flow": flow, "nodeId": "join", "inputs": {"撰写全文.回答": "正文", "检索行业研究库.引用内容": "资料"}}).json()
+        "flow": flow, "nodeId": "join", "inputs": {"撰写全文.text": "正文", "检索行业研究库.引用内容": "资料"}}).json()
     assert join["outputs"]["文本"] == "正文\n\n---\n参考资料：\n资料"
 
     # 出错原样告诉用户；需要真人填写的节点不能单独跑
@@ -505,7 +505,7 @@ def test_debug_single_node(client, team, monkeypatch):
     calls_before = len(model.calls)
     huge = "字" * 4001
     rejected = client.post(f"/api/apps/{app_id}/flow/debug-node", headers=team["dev"], json={
-        "flow": flow, "nodeId": "write", "inputs": {"生成大纲.回答": huge, "检索行业研究库.引用内容": "短"}})
+        "flow": flow, "nodeId": "write", "inputs": {"生成大纲.text": huge, "检索行业研究库.引用内容": "短"}})
     assert rejected.status_code == 400 and "不会送给模型" in rejected.json()["detail"]
     assert len(model.calls) == calls_before
     assert client.post(f"/api/apps/{app_id}/flow/debug-node", headers=team["user"], json={"flow": flow, "nodeId": "write"}).status_code == 403
@@ -517,9 +517,9 @@ def test_condition_branch_node_in_single_debug(client, team, monkeypatch):
     app_id = make_app(client, team["dev"], world, "flow-contract", publish=False)
     flow = client.get(f"/api/apps/{app_id}/draft", headers=team["dev"]).json()["draft"]["flow"]
     high = client.post(f"/api/apps/{app_id}/flow/debug-node", headers=team["dev"], json={
-        "flow": flow, "nodeId": "risk", "inputs": {"逐条比对与风险分级.回答": "高风险：xx"}}).json()
+        "flow": flow, "nodeId": "risk", "inputs": {"逐条比对与风险分级.text": "高风险：xx"}}).json()
     low = client.post(f"/api/apps/{app_id}/flow/debug-node", headers=team["dev"], json={
-        "flow": flow, "nodeId": "risk", "inputs": {"逐条比对与风险分级.回答": "没问题"}}).json()
+        "flow": flow, "nodeId": "risk", "inputs": {"逐条比对与风险分级.text": "没问题"}}).json()
     assert (high["handle"], low["handle"]) == ("high", "else")
 
 

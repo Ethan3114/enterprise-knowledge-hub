@@ -1,9 +1,9 @@
-"""B5：循环、并行、汇合节点。
+"""循环，以及从一个节点拉出两条线再汇合。
 
 分三块：
-  1. 校验：哪些画法能发布、哪些要拦下来（循环连回、循环体与「完成后」分开、并行区域封闭、变量只在该用的地方用）；
+  1. 校验：哪些画法能发布、哪些要拦下来（循环连回、循环体与「完成后」分开、变量只在该用的地方用）；
   2. 循环运行：多文件逐份处理、拆分方式、超上限、空内容、循环体里停下来等人再接着跑、总步数保险丝；
-  3. 并行运行：真的同时跑、出错带回主线程、汇合等所有分支、用量不丢、不发预览。
+  3. 两条线：法务和财务都跑完，再把意见拼在一起。
 """
 
 import threading
@@ -42,38 +42,6 @@ def team(client):
 # ---------- 小工具 ----------
 
 
-def test_join_caps_combined_branch_text():
-    """五支拼完交给下一段之前有总长度上限，太长就截断，不能原样往下传。"""
-    from types import SimpleNamespace
-
-    from app.flow_exec_loop import JOIN_OUTPUT_MAX, run_join
-    from app.flow_vars import VariablePool
-
-    flow = {
-        "nodes": [
-            {"id": "a", "title": "甲审查"},
-            {"id": "b", "title": "乙审查"},
-            {"id": "join", "title": "汇合"},
-        ],
-        "settings": {"variables": []},
-    }
-    pool = VariablePool(flow)
-    chunk = "审" * 8000
-    pool.set("a", {"回答": chunk})
-    pool.set("b", {"回答": chunk})
-    node = {"title": "汇合", "config": {"template": "{{甲审查.回答}}\n{{乙审查.回答}}"}}
-    try:
-        next(run_join(SimpleNamespace(pool=pool), node))
-        result = None
-    except StopIteration as stop:
-        result = stop.value
-    text = result.outputs["汇总"]
-    assert len(chunk) * 2 > JOIN_OUTPUT_MAX
-    assert len(text) <= JOIN_OUTPUT_MAX
-    assert "已截断" in text
-    assert text != chunk + "\n" + chunk
-
-
 def errors_of(flow: dict) -> list[str]:
     return [item["message"] for item in validate_flow(normalize_flow(flow)) if item["level"] == "error"]
 
@@ -104,21 +72,6 @@ def loop_flow(body_nodes=None, body_edges=None, **overrides) -> dict:
     return with_model(_flow(nodes + (body_nodes or []), edges + (body_edges or [])))
 
 
-def parallel_flow(extra_nodes=None, extra_edges=None) -> dict:
-    nodes = [
-        _node("start", "start", "开始", 0, 0),
-        _node("par", "parallel", "同时审", 0, 0, branches=[{"id": "a", "label": "甲"}, {"id": "b", "label": "乙"}]),
-        llm("na", "甲审查"), llm("nb", "乙审查"),
-        _node("join", "join", "汇合", 0, 0, template="{{甲审查.回答}}|{{乙审查.回答}}"),
-        _node("reply", "reply", "回复", 0, 0, content="{{汇合.汇总}}"), _node("end", "end", "结束", 0, 0),
-    ]
-    edges = [
-        _edge("start", "par"), _edge("par", "na", "a"), _edge("par", "nb", "b"),
-        _edge("na", "join"), _edge("nb", "join"), _edge("join", "reply"), _edge("reply", "end"),
-    ]
-    return with_model(_flow(nodes + (extra_nodes or []), edges + (extra_edges or [])))
-
-
 def say(messages: list[str], needle: str) -> bool:
     return any(needle in item for item in messages)
 
@@ -130,7 +83,6 @@ def test_templates_and_minimal_flows_are_valid():
     assert errors_of(with_model(batch_contract_flow())) == []
     assert errors_of(with_model(parallel_review_flow())) == []
     assert errors_of(loop_flow()) == []
-    assert errors_of(parallel_flow()) == []
 
 
 def test_loop_body_must_connect_back_and_done_must_not(client):
@@ -187,62 +139,6 @@ def test_back_edges_from_other_nodes_still_forbidden():
         [_edge("start", "a"), _edge("a", "b"), _edge("b", "a"), _edge("b", "end")],
     )
     assert say(errors_of(with_model(flow)), "绕圈")
-
-
-# ---------- 1. 校验：并行 ----------
-
-
-def test_parallel_needs_two_branches_and_a_join():
-    flow = parallel_flow()
-    next(node for node in flow["nodes"] if node["id"] == "par")["config"]["branches"] = [{"id": "a", "label": "甲"}]
-    flow["edges"] = [edge for edge in flow["edges"] if edge["id"] != "par-b-nb"]
-    assert say(errors_of(flow), "至少要有两个分支")
-
-    flow = parallel_flow(extra_nodes=[_node("t1", "text_join", "收尾一", 0, 0, template="x"), _node("t2", "text_join", "收尾二", 0, 0, template="y")],
-                         extra_edges=[_edge("na", "t1"), _edge("nb", "t2")])
-    flow["edges"] = [edge for edge in flow["edges"] if edge["id"] not in ("na-out-join", "nb-out-join")]
-    assert say(errors_of(flow), "没有走到「汇合」节点")
-
-    orphan = loop_flow(body_nodes=[_node("lonely", "join", "孤零零的汇合", 0, 0, template="x")])
-    assert say(errors_of(orphan), "没有对应的并行节点")
-
-
-def test_parallel_region_rules():
-    # 分支里不能放回复
-    flow = parallel_flow(extra_nodes=[_node("talk", "reply", "说话", 0, 0, content="嗨")],
-                         extra_edges=[_edge("na", "talk"), _edge("talk", "join")])
-    flow["edges"] = [edge for edge in flow["edges"] if edge["id"] != "na-out-join"]
-    assert say(errors_of(flow), "不能放「说话」")
-
-    # 两个分支不能共用节点
-    flow = parallel_flow(extra_nodes=[_node("both", "text_join", "共用", 0, 0, template="x")],
-                         extra_edges=[_edge("na", "both"), _edge("nb", "both"), _edge("both", "join")])
-    flow["edges"] = [edge for edge in flow["edges"] if edge["id"] not in ("na-out-join", "nb-out-join")]
-    assert say(errors_of(flow), "共用了")
-
-    # 区域外的节点不能连进分支
-    flow = parallel_flow(extra_nodes=[llm("outside", "外面的")], extra_edges=[_edge("start", "outside"), _edge("outside", "na")])
-    flow["edges"].append(_edge("outside", "reply"))
-    assert say(errors_of(flow), "并行分支只能从并行节点进去")
-
-    # 分支里不能再套并行 / 循环
-    flow = parallel_flow(extra_nodes=[_node("deep", "loop", "里面的循环", 0, 0, source="x", split="lines")],
-                         extra_edges=[_edge("na", "deep"), _edge("deep", "na", "body"), _edge("deep", "join", "done")])
-    flow["edges"] = [edge for edge in flow["edges"] if edge["id"] != "na-out-join"]
-    assert say(errors_of(flow), "不能放「里面的循环」")
-
-
-def test_parallel_branch_tool_cannot_need_confirmation():
-    flow = parallel_flow(extra_nodes=[_node("t", "tool", "查订单", 0, 0, toolId="x", confirm=True)],
-                         extra_edges=[_edge("na", "t"), _edge("t", "join")])
-    flow["edges"] = [edge for edge in flow["edges"] if edge["id"] != "na-out-join"]
-    assert say(errors_of(flow), "调用前需确认")
-
-
-def test_branch_variables_cannot_cross_between_siblings():
-    flow = parallel_flow()
-    next(node for node in flow["nodes"] if node["id"] == "nb")["config"]["prompt"] = "看看{{甲审查.回答}}"
-    assert say(errors_of(flow), "不在它前面")
 
 
 # ---------- 2. 拆分 ----------
@@ -422,44 +318,33 @@ def test_runaway_flow_is_stopped_by_the_step_limit(client, team, monkeypatch):
     assert events[-1]["type"] == "error" and "已经跑了 6 步" in events[-1]["message"]
 
 
-def test_loop_and_parallel_nodes_cannot_be_debugged_alone(client, team, monkeypatch):
+def test_loop_cannot_be_debugged_alone(client, team, monkeypatch):
     world = make_world(client, monkeypatch)
     app_id = make_app(client, team["dev"], world, flow=loop_flow())
     flow = loop_flow()
-    for node_id in ("loop",):
-        response = client.post(f"/api/apps/{app_id}/flow/debug-node", headers=team["dev"], json={"flow": flow, "nodeId": node_id})
-        assert response.status_code == 400 and "整体运行" in response.text
+    response = client.post(
+        f"/api/apps/{app_id}/flow/debug-node", headers=team["dev"], json={"flow": flow, "nodeId": "loop"}
+    )
+    assert response.status_code == 400 and "整体运行" in response.text
 
 
-# ---------- 4. 并行运行 ----------
-
-
-def test_parallel_branches_really_run_at_the_same_time(client, team, monkeypatch):
+def test_two_reviews_both_finish_before_the_reply(client, team, monkeypatch):
+    """从一个节点拉出两条线：两边都跑完，拼接节点才开始。"""
     world = make_world(client, monkeypatch)
-    model = Script(monkeypatch, delay=0.4)
+    model = Script(monkeypatch)
     app_id = make_app(client, team["dev"], world, template="flow-parallel-review")
-
-    started = time.perf_counter()
     _, events = send(client, team["dev"], app_id, "我们打算先款后货采购一批设备")
-    elapsed = time.perf_counter() - started
-
     assert events[-1]["type"] == "done"
     assert len(model.prompts) == 2
-    assert elapsed < 0.75  # 串行至少 0.8 秒
     answer = answer_of(events)
-    assert "【法务意见】" in answer and "【财务意见】" in answer and "法务角度" in answer and "财务角度" in answer
-    # 并行分支不发「正在写」预览
-    assert not any(event["type"] == "preview" for event in events)
-    # 汇合要等两个分支都跑完：汇合的开始事件出现在两个分支的完成事件之后
+    assert "【法务意见】" in answer and "【财务意见】" in answer
     order = [(event["nodeId"], event["status"]) for event in events if event["type"] == "step"]
     join_start = next(index for index, item in enumerate(order) if item[0] == "merge")
     for branch in ("legal", "finance"):
         assert order.index((branch, "done")) < join_start
-    steps = final_steps(events)
-    assert [item["status"] for item in steps].count("done") == len(steps)
 
 
-def test_parallel_branch_error_is_reported_with_the_node_name(client, team, monkeypatch):
+def test_one_review_failing_stops_before_the_merge(client, team, monkeypatch):
     world = make_world(client, monkeypatch)
     Script(monkeypatch, fail_on="财务角度")
     app_id = make_app(client, team["dev"], world, template="flow-parallel-review")
@@ -467,65 +352,7 @@ def test_parallel_branch_error_is_reported_with_the_node_name(client, team, monk
     assert events[-1]["type"] == "error" and "财务审查" in events[-1]["message"]
     steps = final_steps(events)
     assert next(item for item in steps if item["nodeId"] == "finance")["status"] == "failed"
-    assert not any(item["nodeId"] == "merge" for item in steps)  # 汇合没有被运行
-
-
-def test_parallel_branch_with_a_chain_of_nodes_and_branch_node(client, team, monkeypatch):
-    """一个分支里有好几个节点串着跑（后一个用前一个的结果），另一个分支里有条件分支。"""
-    world = make_world(client, monkeypatch)
-    model = Script(monkeypatch)
-    flow = parallel_flow(
-        extra_nodes=[
-            llm("na2", "甲复核", "复核：{{甲审查.回答}}"),
-            _node("cond", "branch", "有结论吗", 0, 0, conditions=[
-                {"id": "yes", "label": "有", "match": "all", "rules": [{"left": "{{乙审查.回答}}", "op": "contains", "right": "意见"}]}]),
-            _node("fine", "text_join", "乙通过", 0, 0, template="乙：通过"),
-            _node("other", "text_join", "乙再看", 0, 0, template="乙：再看"),
-        ],
-        extra_edges=[
-            _edge("na", "na2"), _edge("na2", "join"), _edge("nb", "cond"),
-            _edge("cond", "fine", "yes"), _edge("cond", "other", "else"), _edge("fine", "join"), _edge("other", "join"),
-        ],
-    )
-    flow["edges"] = [edge for edge in flow["edges"] if edge["id"] not in ("na-out-join", "nb-out-join")]
-    next(node for node in flow["nodes"] if node["id"] == "join")["config"]["template"] = "{{甲复核.回答}}|{{乙通过.文本}}{{乙再看.文本}}"
-    assert errors_of(flow) == []
-    app_id = make_app(client, team["dev"], world, flow=flow)
-    _, events = send(client, team["dev"], app_id, "方案")
-    assert events[-1]["type"] == "done"
-    assert any("复核：意见：" in prompt for prompt in model.prompts)  # 复核拿到了「甲审查」的结果
-    names = {item["name"] for item in final_steps(events)}
-    assert "乙通过" in names and "乙再看" not in names  # 条件分支只走命中的出口
-    assert "乙：通过" in answer_of(events)
-
-
-def test_parallel_inside_a_loop(client, team, monkeypatch):
-    """循环体里放一个并行：每一项都并行跑两个分支，汇合后收集。"""
-    world = make_world(client, monkeypatch)
-    model = Script(monkeypatch)
-    flow = _flow(
-        [
-            _node("start", "start", "开始", 0, 0),
-            _node("loop", "loop", "逐项", 0, 0, source="{{开始.用户问题}}", split="lines", collect="{{汇合.汇总}}"),
-            _node("par", "parallel", "同时审", 0, 0, branches=[{"id": "a", "label": "甲"}, {"id": "b", "label": "乙"}]),
-            llm("na", "甲审查", "甲看{{逐项.当前项}}"), llm("nb", "乙审查", "乙看{{逐项.当前项}}"),
-            _node("join", "join", "汇合", 0, 0, template="{{逐项.当前项}}=>{{甲审查.回答}}/{{乙审查.回答}}"),
-            _node("reply", "reply", "回复", 0, 0, content="{{逐项.结果}}"), _node("end", "end", "结束", 0, 0),
-        ],
-        [
-            _edge("start", "loop"), _edge("loop", "par", "body"), _edge("par", "na", "a"), _edge("par", "nb", "b"),
-            _edge("na", "join"), _edge("nb", "join"), _edge("join", "loop"),
-            _edge("loop", "reply", "done"), _edge("reply", "end"),
-        ],
-    )
-    with_model(flow)
-    assert errors_of(flow) == []
-    app_id = make_app(client, team["dev"], world, flow=flow)
-    _, events = send(client, team["dev"], app_id, "合同一\n合同二")
-    assert events[-1]["type"] == "done"
-    assert len(model.prompts) == 4
-    answer = answer_of(events)
-    assert "合同一=>" in answer and "合同二=>" in answer and "---" in answer
+    assert not any(item["nodeId"] == "merge" and item["status"] == "done" for item in steps)
 
 
 # ---------- 5. 其它 ----------

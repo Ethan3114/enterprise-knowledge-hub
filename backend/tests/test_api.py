@@ -14,7 +14,7 @@ def test_app_store_lists_writing_scenarios(client: TestClient):
     response = client.get("/api/apps", headers={"X-Role": "user"})
     assert response.status_code == 200
     assert [item["id"] for item in response.json()] == [
-        "article", "weekly-report", "code-lookup", "site-log", "expense-check",
+        "article", "weekly-report", "code-lookup", "site-log", "expense-check", "clean-pdf",
     ]
 
 

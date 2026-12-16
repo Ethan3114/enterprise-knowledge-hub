@@ -7,6 +7,11 @@ test-results/
 *.log
 data/
 backend/.venv/
+standards/**/*.pdf
+standards/**/*.doc
+standards/**/*.docx
 __pycache__/
 .pytest_cache/
+cleaner-output/
+cleaner/.mineru-venv/
 

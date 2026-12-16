@@ -108,7 +108,7 @@ def put_draft(client: TestClient, app_id: str, **changes) -> dict:
 def test_builtin_apps_are_seeded_with_old_fields(client: TestClient):
     listed = client.get("/api/apps", headers=USER).json()
     assert [item["id"] for item in listed] == [
-        "article", "weekly-report", "code-lookup", "site-log", "expense-check",
+        "article", "weekly-report", "code-lookup", "site-log", "expense-check", "clean-pdf",
     ]
     assert all(item["status"] == "published" and item["builtin"] for item in listed)
     article = client.get("/api/apps/article", headers=ADMIN).json()
@@ -153,13 +153,13 @@ def test_create_app_validates_input(client: TestClient):
 
 def test_draft_apps_are_hidden_from_users_until_published(client: TestClient):
     created = make_app(client, "内部草稿")
-    published = ["article", "weekly-report", "code-lookup", "site-log", "expense-check"]
+    published = ["article", "weekly-report", "code-lookup", "site-log", "expense-check", "clean-pdf"]
     assert [item["id"] for item in client.get("/api/apps", headers=USER).json()] == published
     assert client.get(f"/api/apps/{created['id']}", headers=USER).status_code == 403
-    assert len(client.get("/api/apps", headers=ADMIN).json()) == 6
+    assert len(client.get("/api/apps", headers=ADMIN).json()) == 7
     patched = client.patch(f"/api/apps/{created['id']}", headers=ADMIN, json={"status": "published"})
     assert patched.json()["status"] == "published"
-    assert len(client.get("/api/apps", headers=USER).json()) == 6
+    assert len(client.get("/api/apps", headers=USER).json()) == 7
 
 
 def test_list_filters_by_scene_type_and_keyword(client: TestClient):
@@ -521,7 +521,7 @@ def test_workspace_reset_needs_admin_and_confirmation(client: TestClient):
     assert client.delete("/api/workspace?confirm=true", headers=ADMIN).status_code == 200
     apps = client.get("/api/apps", headers=ADMIN).json()
     assert [item["id"] for item in apps] == [
-        "article", "weekly-report", "code-lookup", "site-log", "expense-check",
+        "article", "weekly-report", "code-lookup", "site-log", "expense-check", "clean-pdf",
     ]
     assert apps[0]["name"] == "写文章"
 

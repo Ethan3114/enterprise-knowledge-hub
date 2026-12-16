@@ -710,10 +710,7 @@ ES-200 智能储能柜，215 kWh 大容量、1–8 台灵活并机……
 `,`
 +`).split(`
 `)),g=y.reduce((m,x)=>m.concat(...x),[]);return[y,g]}return[[],[]]},[e]);return k.useEffect(()=>{const p=(s==null?void 0:s.target)??Jm,y=(s==null?void 0:s.actInsideInputWithModifier)??!0;if(e!==null){const g=j=>{var C,b;if(o.current=j.ctrlKey||j.metaKey||j.shiftKey||j.altKey,(!o.current||o.current&&!y)&&yg(j))return!1;const E=t0(j.code,f);if(c.current.add(j[E]),e0(d,c.current,!1)){const M=((b=(C=j.composedPath)==null?void 0:C.call(j))==null?void 0:b[0])||j.target,S=(M==null?void 0:M.nodeName)==="BUTTON"||(M==null?void 0:M.nodeName)==="A";s.preventDefault!==!1&&(o.current||!S)&&j.preventDefault(),a(!0)}},m=j=>{const w=t0(j.code,f);e0(d,c.current,!0)?(a(!1),c.current.clear()):c.current.delete(j[w]),j.key==="Meta"&&c.current.clear(),o.current=!1},x=()=>{c.current.clear(),a(!1)};return p==null||p.addEventListener("keydown",g),p==null||p.addEventListener("keyup",m),window.addEventListener("blur",x),window.addEventListener("contextmenu",x),()=>{p==null||p.removeEventListener("keydown",g),p==null||p.removeEventListener("keyup",m),window.removeEventListener("blur",x),window.removeEventListener("contextmenu",x)}}},[e,a]),i}function e0(e,s,i){return e.filter(a=>i||a.length===s.size).some(a=>a.every(o=>s.has(o)))}function t0(e,s){return s.includes(e)?"code":"key"}const mb=()=>{const e=Ve();return k.useMemo(()=>({zoomIn:async s=>{const{panZoom:i}=e.getState();return i?i.scaleBy(1.2,s):!1},zoomOut:async s=>{const{panZoom:i}=e.getState();return i?i.scaleBy(1/1.2,s):!1},zoomTo:async(s,i)=>{const{panZoom:a}=e.getState();return a?a.scaleTo(s,i):!1},getZoom:()=>e.getState().transform[2],setViewport:async(s,i)=>{const{transform:[a,o,c],panZoom:d}=e.getState();return d?(await d.setViewport({x:s.x??a,y:s.y??o,zoom:s.zoom??c},i),!0):!1},getViewport:()=>{const[s,i,a]=e.getState().transform;return{x:s,y:i,zoom:a}},setCenter:async(s,i,a)=>e.getState().setCenter(s,i,a),fitBounds:async(s,i)=>{const{width:a,height:o,minZoom:c,maxZoom:d,panZoom:f}=e.getState(),p=mf(s,a,o,c,d,(i==null?void 0:i.padding)??.1);return f?(await f.setViewport(p,{duration:i==null?void 0:i.duration,ease:i==null?void 0:i.ease,interpolate:i==null?void 0:i.interpolate}),!0):!1},screenToFlowPosition:(s,i={})=>{const{transform:a,snapGrid:o,snapToGrid:c,domNode:d}=e.getState();if(!d)return s;const{x:f,y:p}=d.getBoundingClientRect(),y={x:s.x-f,y:s.y-p},g=i.snapGrid??o,m=i.snapToGrid??c;return Cl(y,a,m,g)},flowToScreenPosition:s=>{const{transform:i,domNode:a}=e.getState();if(!a)return s;const{x:o,y:c}=a.getBoundingClientRect(),d=Ks(s,i);return{x:d.x+o,y:d.y+c}}}),[])};function Hg(e,s){const i=[],a=new Map,o=[];for(const c of e)if(c.type==="add"){o.push(c);continue}else if(c.type==="remove"||c.type==="replace")a.set(c.id,[c]);else{const d=a.get(c.id);d?d.push(c):a.set(c.id,[c])}for(const c of s){const d=a.get(c.id);if(!d){i.push(c);continue}if(d[0].type==="remove")continue;if(d[0].type==="replace"){i.push({...d[0].item});continue}const f={...c};for(const p of d)xb(p,f);i.push(f)}return o.length&&o.forEach(c=>{c.index!==void 0?i.splice(c.index,0,{...c.item}):i.push({...c.item})}),i}function xb(e,s){switch(e.type){case"select":{s.selected=e.selected;break}case"position":{typeof e.position<"u"&&(s.position=e.position),typeof e.dragging<"u"&&(s.dragging=e.dragging);break}case"dimensions":{typeof e.dimensions<"u"&&(s.measured={...e.dimensions},e.setAttributes&&((e.setAttributes===!0||e.setAttributes==="width")&&(s.width=e.dimensions.width),(e.setAttributes===!0||e.setAttributes==="height")&&(s.height=e.dimensions.height))),typeof e.resizing=="boolean"&&(s.resizing=e.resizing);break}}}function Og(e,s){return Hg(e,s)}function Bg(e,s){return Hg(e,s)}function Or(e,s){return{id:e,type:"select",selected:s}}function Ls(e,s=new Set,i=!1){const a=[];for(const[o,c]of e){const d=s.has(o);!(c.selected===void 0&&!d)&&c.selected!==d&&(i&&(c.selected=d),a.push(Or(c.id,d)))}return a}function n0({items:e=[],lookup:s}){var o;const i=[],a=new Map(e.map(c=>[c.id,c]));for(const[c,d]of e.entries()){const f=s.get(d.id),p=((o=f==null?void 0:f.internals)==null?void 0:o.userNode)??f;p!==void 0&&p!==d&&i.push({id:d.id,item:d,type:"replace"}),p===void 0&&i.push({item:d,type:"add",index:c})}for(const[c]of s)a.get(c)===void 0&&i.push({id:c,type:"remove"});return i}function r0(e){return{id:e.id,type:"remove"}}const gb=hg();function Vg(e,s,i={}){return r4(e,s,{...i,onError:i.onError??gb})}const s0=e=>BS(e),yb=e=>ag(e);function Wg(e){return k.forwardRef(e)}const qg=typeof window<"u"?k.useLayoutEffect:k.useEffect;function i0(e){const[s,i]=k.useState(BigInt(0)),[a]=k.useState(()=>vb(()=>i(o=>o+BigInt(1))));return qg(()=>{const o=a.get();o.length&&(e(o),a.reset())},[s]),a}function vb(e){let s=[];return{get:()=>s,reset:()=>{s=[]},push:i=>{s.push(i),e()}}}const Ug=k.createContext(null);function jb({children:e}){const s=Ve(),i=k.useCallback(f=>{const{nodes:p=[],setNodes:y,hasDefaultNodes:g,onNodesChange:m,nodeLookup:x,fitViewQueued:j,onNodesChangeMiddlewareMap:w}=s.getState();let E=p;for(const b of f)E=typeof b=="function"?b(E):b;let C=n0({items:E,lookup:x});for(const b of w.values())C=b(C);g&&y(E),C.length>0?m==null||m(C):j&&window.requestAnimationFrame(()=>{const{fitViewQueued:b,nodes:M,setNodes:S}=s.getState();b&&S(M)})},[]),a=i0(i),o=k.useCallback(f=>{const{edges:p=[],setEdges:y,hasDefaultEdges:g,onEdgesChange:m,edgeLookup:x}=s.getState();let j=p;for(const w of f)j=typeof w=="function"?w(j):w;g?y(j):m&&m(n0({items:j,lookup:x}))},[]),c=i0(o),d=k.useMemo(()=>({nodeQueue:a,edgeQueue:c}),[]);return n.jsx(Ug.Provider,{value:d,children:e})}function wb(){const e=k.useContext(Ug);if(!e)throw new Error("useBatchContext must be used within a BatchProvider");return e}const kb=e=>!!e.panZoom;function Ga(){const e=mb(),s=Ve(),i=wb(),a=Te(kb),o=k.useMemo(()=>{const c=m=>s.getState().nodeLookup.get(m),d=m=>{i.nodeQueue.push(m)},f=m=>{i.edgeQueue.push(m)},p=m=>{var b,M;const{nodeLookup:x,nodeOrigin:j}=s.getState(),w=s0(m)?m:x.get(m.id),E=w.parentId?mg(w.position,w.measured,w.parentId,x,j):w.position,C={...w,position:E,width:((b=w.measured)==null?void 0:b.width)??w.width,height:((M=w.measured)==null?void 0:M.height)??w.height};return ul(C)},y=(m,x,j={replace:!1})=>{d(w=>w.map(E=>{if(E.id===m){const C=typeof x=="function"?x(E):x;return j.replace&&s0(C)?C:{...E,...C}}return E}))},g=(m,x,j={replace:!1})=>{f(w=>w.map(E=>{if(E.id===m){const C=typeof x=="function"?x(E):x;return j.replace&&yb(C)?C:{...E,...C}}return E}))};return{getNodes:()=>s.getState().nodes.map(m=>({...m})),getNode:m=>{var x;return(x=c(m))==null?void 0:x.internals.userNode},getInternalNode:c,getEdges:()=>{const{edges:m=[]}=s.getState();return m.map(x=>({...x}))},getEdge:m=>s.getState().edgeLookup.get(m),setNodes:d,setEdges:f,addNodes:m=>{const x=Array.isArray(m)?m:[m];i.nodeQueue.push(j=>[...j,...x])},addEdges:m=>{const x=Array.isArray(m)?m:[m];i.edgeQueue.push(j=>[...j,...x])},toObject:()=>{const{nodes:m=[],edges:x=[],transform:j}=s.getState(),[w,E,C]=j;return{nodes:m.map(b=>({...b})),edges:x.map(b=>({...b})),viewport:{x:w,y:E,zoom:C}}},deleteElements:async({nodes:m=[],edges:x=[]})=>{const{nodes:j,edges:w,onNodesDelete:E,onEdgesDelete:C,triggerNodeChanges:b,triggerEdgeChanges:M,onDelete:S,onBeforeDelete:z}=s.getState(),{nodes:A,edges:I}=await XS({nodesToRemove:m,edgesToRemove:x,nodes:j,edges:w,onBeforeDelete:z}),O=I.length>0,R=A.length>0;if(O){const V=I.map(r0);C==null||C(I),M(V)}if(R){const V=A.map(r0);E==null||E(A),b(V)}return(R||O)&&(S==null||S({nodes:A,edges:I})),{deletedNodes:A,deletedEdges:I}},getIntersectingNodes:(m,x=!0,j)=>{const w=Mm(m),E=w?m:p(m),C=j!==void 0;return E?(j||s.getState().nodes).filter(b=>{const M=s.getState().nodeLookup.get(b.id);if(M&&!w&&(b.id===m.id||!M.internals.positionAbsolute))return!1;const S=ul(C?b:M),z=_a(S,E);return x&&z>0||z>=S.width*S.height||z>=E.width*E.height}):[]},isNodeIntersecting:(m,x,j=!0)=>{const E=Mm(m)?m:p(m);if(!E)return!1;const C=_a(E,x);return j&&C>0||C>=x.width*x.height||C>=E.width*E.height},updateNode:y,updateNodeData:(m,x,j={replace:!1})=>{y(m,w=>{const E=typeof x=="function"?x(w):x;return j.replace?{...w,data:E}:{...w,data:{...w.data,...E}}},j)},updateEdge:g,updateEdgeData:(m,x,j={replace:!1})=>{g(m,w=>{const E=typeof x=="function"?x(w):x;return j.replace?{...w,data:E}:{...w,data:{...w.data,...E}}},j)},getNodesBounds:m=>{const{nodeLookup:x,nodeOrigin:j}=s.getState();return VS(m,{nodeLookup:x,nodeOrigin:j})},getHandleConnections:({type:m,id:x,nodeId:j})=>{var w;return Array.from(((w=s.getState().connectionLookup.get(`${j}-${m}${x?`-${x}`:""}`))==null?void 0:w.values())??[])},getNodeConnections:({type:m,handleId:x,nodeId:j})=>{var w;return Array.from(((w=s.getState().connectionLookup.get(`${j}${m?x?`-${m}-${x}`:`-${m}`:""}`))==null?void 0:w.values())??[])},fitView:async m=>{const x=s.getState().fitViewResolver??KS();return s.setState({fitViewQueued:!0,fitViewOptions:m,fitViewResolver:x}),i.nodeQueue.push(j=>[...j]),x.promise}}},[]);return k.useMemo(()=>({...o,...e,viewportInitialized:a}),[a])}const l0=e=>e.selected,Nb=typeof window<"u"?window:void 0;function Sb({deleteKeyCode:e,multiSelectionKeyCode:s}){const i=Ve(),{deleteElements:a}=Ga(),o=fl(e,{actInsideInputWithModifier:!1}),c=fl(s,{target:Nb});k.useEffect(()=>{if(o){const{edges:d,nodes:f}=i.getState();a({nodes:f.filter(l0),edges:d.filter(l0)}),i.setState({nodesSelectionActive:!1})}},[o]),k.useEffect(()=>{i.setState({multiSelectionActive:c})},[c])}function bb(e){const s=Ve();k.useEffect(()=>{const i=()=>{var o,c,d,f;if(!e.current||!(((c=(o=e.current).checkVisibility)==null?void 0:c.call(o))??!0))return!1;const a=xf(e.current);(a.height===0||a.width===0)&&((f=(d=s.getState()).onError)==null||f.call(d,"004",hn.error004())),s.setState({width:a.width||500,height:a.height||500})};if(e.current){i(),window.addEventListener("resize",i);const a=new ResizeObserver(()=>i());return a.observe(e.current),()=>{window.removeEventListener("resize",i),a&&e.current&&a.unobserve(e.current)}}},[])}const Za={position:"absolute",width:"100%",height:"100%",top:0,left:0},Cb=e=>({userSelectionActive:e.userSelectionActive,lib:e.lib,connectionInProgress:e.connection.inProgress});function Eb({onPaneContextMenu:e,zoomOnScroll:s=!0,zoomOnPinch:i=!0,panOnScroll:a=!1,panActivationKeyPressed:o,panOnScrollSpeed:c=.5,panOnScrollMode:d=Ur.Free,zoomOnDoubleClick:f=!0,panOnDrag:p=!0,defaultViewport:y,translateExtent:g,minZoom:m,maxZoom:x,zoomActivationKeyCode:j,preventScrolling:w=!0,children:E,noWheelClassName:C,noPanClassName:b,onViewportChange:M,isControlledViewport:S,paneClickDistance:z,selectionOnDrag:A}){const I=Ve(),O=k.useRef(null),{userSelectionActive:R,lib:V,connectionInProgress:te}=Te(Cb,Qe),G=fl(j),ne=k.useRef();bb(O);const Z=k.useCallback(P=>{M==null||M({x:P[0],y:P[1],zoom:P[2]}),S||I.setState({transform:P})},[M,S]);return k.useEffect(()=>{if(O.current){ne.current=T4({domNode:O.current,minZoom:m,maxZoom:x,translateExtent:g,viewport:y,onDraggingChange:U=>I.setState(F=>F.paneDragging===U?F:{paneDragging:U}),onPanZoomStart:(U,F)=>{const{onViewportChangeStart:D,onMoveStart:H}=I.getState();H==null||H(U,F),D==null||D(F)},onPanZoom:(U,F)=>{const{onViewportChange:D,onMove:H}=I.getState();H==null||H(U,F),D==null||D(F)},onPanZoomEnd:(U,F)=>{const{onViewportChangeEnd:D,onMoveEnd:H}=I.getState();H==null||H(U,F),D==null||D(F)}});const{x:P,y:W,zoom:q}=ne.current.getViewport();return I.setState({panZoom:ne.current,transform:[P,W,q],domNode:O.current.closest(".react-flow")}),()=>{var U;(U=ne.current)==null||U.destroy()}}},[]),k.useEffect(()=>{var P;(P=ne.current)==null||P.update({onPaneContextMenu:e,zoomOnScroll:s,zoomOnPinch:i,panOnScroll:a,panActivationKeyPressed:o,panOnScrollSpeed:c,panOnScrollMode:d,zoomOnDoubleClick:f,panOnDrag:p,zoomActivationKeyPressed:G,preventScrolling:w,noPanClassName:b,userSelectionActive:R,noWheelClassName:C,lib:V,onTransformChange:Z,connectionInProgress:te,selectionOnDrag:A,paneClickDistance:z})},[e,s,i,a,o,c,d,f,p,G,w,b,R,C,V,Z,te,A,z]),n.jsx("div",{className:"react-flow__renderer",ref:O,style:Za,children:E})}const _b=e=>({userSelectionActive:e.userSelectionActive,userSelectionRect:e.userSelectionRect});function Mb(){const{userSelectionActive:e,userSelectionRect:s}=Te(_b,Qe);return e&&s?n.jsx("div",{className:"react-flow__selection react-flow__container",style:{width:s.width,height:s.height,transform:`translate(${s.x}px, ${s.y}px)`}}):null}const fd=(e,s)=>i=>{i.target===s.current&&(e==null||e(i))},zb=e=>({userSelectionActive:e.userSelectionActive,elementsSelectable:e.elementsSelectable,dragging:e.paneDragging,panBy:e.panBy,autoPanSpeed:e.autoPanSpeed});function Pb({isSelecting:e,selectionKeyPressed:s,selectionMode:i=cl.Full,panOnDrag:a,autoPanOnSelection:o,paneClickDistance:c,selectionOnDrag:d,onSelectionStart:f,onSelectionEnd:p,onPaneClick:y,onPaneContextMenu:g,onPaneScroll:m,onPaneMouseEnter:x,onPaneMouseMove:j,onPaneMouseLeave:w,children:E}){const C=k.useRef(0),b=Ve(),{userSelectionActive:M,elementsSelectable:S,dragging:z,panBy:A,autoPanSpeed:I}=Te(zb,Qe),O=S&&(e||M),R=k.useRef(null),V=k.useRef(),te=k.useRef(new Set),G=k.useRef(new Set),ne=k.useRef(!1),Z=k.useRef(!1),P=k.useRef({x:0,y:0}),W=k.useRef(!1),q=Q=>{if(Z.current||ne.current||b.getState().connection.inProgress){Z.current=!1,ne.current=!1;return}y==null||y(Q),b.getState().resetSelectedElements(),b.setState({nodesSelectionActive:!1})},U=Q=>{if(Array.isArray(a)&&(a!=null&&a.includes(2))){Q.preventDefault();return}g==null||g(Q)},F=m?Q=>m(Q):void 0,D=Q=>{Z.current&&(Q.stopPropagation(),Z.current=!1)},H=Q=>{var $e,gt;if(Q.pointerType==="touch"&&a!==!1&&!s)return;const{domNode:ce,transform:xe}=b.getState();if(V.current=ce==null?void 0:ce.getBoundingClientRect(),!V.current)return;const ke=Q.target===R.current;if(!ke&&!!Q.target.closest(".nokey")||!e||!(d&&ke||s)||Q.button!==0||!Q.isPrimary)return;(gt=($e=Q.target)==null?void 0:$e.setPointerCapture)==null||gt.call($e,Q.pointerId),Z.current=!1;const{x:Ce,y:_e}=un(Q.nativeEvent,V.current),ze=Cl({x:Ce,y:_e},xe);b.setState({userSelectionRect:{width:0,height:0,startX:ze.x,startY:ze.y,x:Ce,y:_e}}),ke||(Q.stopPropagation(),Q.preventDefault())};function _(Q,ce){const{userSelectionRect:xe}=b.getState();if(!xe)return;const{transform:ke,nodeLookup:je,edgeLookup:Ne,connectionLookup:Ce,triggerNodeChanges:_e,triggerEdgeChanges:ze,defaultEdgeOptions:$e}=b.getState(),gt={x:xe.startX,y:xe.startY},{x:wt,y:ut}=Ks(gt,ke),dt={startX:gt.x,startY:gt.y,x:Q<wt?Q:wt,y:ce<ut?ce:ut,width:Math.abs(Q-wt),height:Math.abs(ce-ut)},_n=te.current,gn=G.current;te.current=new Set(hf(je,dt,ke,i===cl.Partial,!0).map(kt=>kt.id)),G.current=new Set;const yn=($e==null?void 0:$e.selectable)??!0;for(const kt of te.current){const Ot=Ce.get(kt);if(Ot)for(const{edgeId:zt}of Ot.values()){const Bt=Ne.get(zt);Bt&&(Bt.selectable??yn)&&G.current.add(zt)}}if(!zm(_n,te.current)){const kt=Ls(je,te.current,!0);_e(kt)}if(!zm(gn,G.current)){const kt=Ls(Ne,G.current);ze(kt)}b.setState({userSelectionRect:dt,userSelectionActive:!0,nodesSelectionActive:!1})}function L(){if(!o||!V.current)return;const[Q,ce]=pf(P.current,V.current,I);A({x:Q,y:ce}).then(xe=>{if(!Z.current||!xe){C.current=requestAnimationFrame(L);return}const{x:ke,y:je}=P.current;_(ke,je),C.current=requestAnimationFrame(L)})}const J=()=>{cancelAnimationFrame(C.current),C.current=0,W.current=!1};k.useEffect(()=>()=>J(),[]);const ee=Q=>{const{userSelectionRect:ce,transform:xe,resetSelectedElements:ke}=b.getState();if(!V.current||!ce)return;const{x:je,y:Ne}=un(Q.nativeEvent,V.current);P.current={x:je,y:Ne};const Ce=Ks({x:ce.startX,y:ce.startY},xe);if(!Z.current){const _e=s?0:c;if(Math.hypot(je-Ce.x,Ne-Ce.y)<=_e)return;ke(),f==null||f(Q)}Z.current=!0,W.current||(L(),W.current=!0),_(je,Ne)},oe=Q=>{var ce,xe;if(!O){Q.target===R.current&&b.getState().connection.inProgress&&(ne.current=!0);return}Q.button===0&&((xe=(ce=Q.target)==null?void 0:ce.releasePointerCapture)==null||xe.call(ce,Q.pointerId),!M&&Q.target===R.current&&b.getState().userSelectionRect&&(q==null||q(Q)),b.setState({userSelectionActive:!1,userSelectionRect:null}),Z.current&&(p==null||p(Q),b.setState({nodesSelectionActive:te.current.size>0})),J())},de=Q=>{var ce,xe;(xe=(ce=Q.target)==null?void 0:ce.releasePointerCapture)==null||xe.call(ce,Q.pointerId),J()},he=a===!0||Array.isArray(a)&&a.includes(0);return n.jsxs("div",{className:et(["react-flow__pane",{draggable:he,dragging:z,selection:e}]),onClick:O?void 0:fd(q,R),onContextMenu:fd(U,R),onWheel:fd(F,R),onPointerEnter:O?void 0:x,onPointerMove:O?ee:j,onPointerUp:oe,onPointerCancel:O?de:void 0,onPointerDownCapture:O?H:void 0,onClickCapture:O?D:void 0,onPointerLeave:w,ref:R,style:Za,children:[E,n.jsx(Mb,{})]})}function Ad({id:e,store:s,unselect:i=!1,nodeRef:a}){const{addSelectedNodes:o,unselectNodesAndEdges:c,multiSelectionActive:d,nodeLookup:f,onError:p}=s.getState(),y=f.get(e);if(!y){p==null||p("012",hn.error012(e));return}s.setState({nodesSelectionActive:!1}),y.selected?(i||y.selected&&d)&&(c({nodes:[y],edges:[]}),requestAnimationFrame(()=>{var g;return(g=a==null?void 0:a.current)==null?void 0:g.blur()})):o([e])}function Xg({nodeRef:e,disabled:s=!1,noDragClassName:i,handleSelector:a,nodeId:o,isSelectable:c,nodeClickDistance:d}){const f=Ve(),[p,y]=k.useState(!1),g=k.useRef();return k.useEffect(()=>{if(!s)return g.current=v4({getStoreItems:()=>f.getState(),onNodeMouseDown:m=>{Ad({id:m,store:f,nodeRef:e})},onDragStart:()=>{y(!0)},onDragStop:()=>{y(!1)}}),()=>{var m;(m=g.current)==null||m.destroy(),g.current=void 0}},[s,f,e]),k.useEffect(()=>{s||!e.current||!g.current||g.current.update({noDragClassName:i,handleSelector:a,domNode:e.current,isSelectable:c,nodeId:o,nodeClickDistance:d})},[i,a,s,c,e,o,d]),p}const Rb=e=>s=>s.selected&&(s.draggable||e&&typeof s.draggable>"u");function Yg(){const e=Ve();return k.useCallback(i=>{const{nodeExtent:a,snapToGrid:o,snapGrid:c,nodesDraggable:d,onError:f,updateNodePositions:p,nodeLookup:y,nodeOrigin:g}=e.getState(),m=new Map,x=Rb(d),j=o?c[0]:5,w=o?c[1]:5,E=i.direction.x*j*i.factor,C=i.direction.y*w*i.factor;for(const[,b]of y){if(!x(b))continue;let M={x:b.internals.positionAbsolute.x+E,y:b.internals.positionAbsolute.y+C};o&&(M=bl(M,c));const{position:S,positionAbsolute:z}=cg({nodeId:b.id,nextPosition:M,nodeLookup:y,nodeExtent:a,nodeOrigin:g,onError:f});b.position=S,b.internals.positionAbsolute=z,m.set(b.id,b)}p(m)},[])}const kf=k.createContext(null),Tb=kf.Provider;kf.Consumer;const Qg=()=>k.useContext(kf),Lb=e=>({connectOnClick:e.connectOnClick,noPanClassName:e.noPanClassName,rfId:e.rfId}),Kg=k.createContext(null);function Ab({children:e}){const s=Te(Lb,Qe);return n.jsx(Kg.Provider,{value:s,children:e})}function Ib(){const e=k.useContext(Kg);if(!e)throw new Error("useHandleConfig must be used within a HandleConfigProvider");return e}const $b={connectingFrom:!1,connectingTo:!1,clickConnecting:!1,isPossibleEndHandle:!0,connectionInProcess:!1,clickConnectionInProcess:!1,valid:!1},Db=(e,s,i)=>a=>{const{connectionClickStartHandle:o,connectionMode:c,connection:d}=a,{fromHandle:f,toHandle:p,isValid:y}=d;if(!f&&!o)return $b;const g=(p==null?void 0:p.nodeId)===e&&(p==null?void 0:p.id)===s&&(p==null?void 0:p.type)===i;return{connectingFrom:(f==null?void 0:f.nodeId)===e&&(f==null?void 0:f.id)===s&&(f==null?void 0:f.type)===i,connectingTo:g,clickConnecting:(o==null?void 0:o.nodeId)===e&&(o==null?void 0:o.id)===s&&(o==null?void 0:o.type)===i,isPossibleEndHandle:c===Ys.Strict?(f==null?void 0:f.type)!==i:e!==(f==null?void 0:f.nodeId)||s!==(f==null?void 0:f.id),connectionInProcess:!!f,clickConnectionInProcess:!!o,valid:g&&y}};function Fb({type:e="source",position:s=we.Top,isValidConnection:i,isConnectable:a=!0,isConnectableStart:o=!0,isConnectableEnd:c=!0,id:d,onConnect:f,children:p,className:y,onMouseDown:g,onTouchStart:m,...x},j){var W,q;const w=d||null,E=e==="target",C=Ve(),b=Qg(),{connectOnClick:M,noPanClassName:S,rfId:z}=Ib(),{connectingFrom:A,connectingTo:I,clickConnecting:O,isPossibleEndHandle:R,connectionInProcess:V,clickConnectionInProcess:te,valid:G}=Te(Db(b,w,e),Qe);b||(q=(W=C.getState()).onError)==null||q.call(W,"010",hn.error010());const ne=U=>{const{defaultEdgeOptions:F,onConnect:D,hasDefaultEdges:H}=C.getState(),_={...F,...U};if(H){const{edges:L,setEdges:J,onError:ee}=C.getState();J(Vg(_,L,{onError:ee}))}D==null||D(_),f==null||f(_)},Z=U=>{if(!b)return;const F=vg(U.nativeEvent);if(o&&(F&&U.button===0||!F)){const D=C.getState();Ld.onPointerDown(U.nativeEvent,{handleDomNode:U.currentTarget,autoPanOnConnect:D.autoPanOnConnect,connectionMode:D.connectionMode,connectionRadius:D.connectionRadius,domNode:D.domNode,nodeLookup:D.nodeLookup,lib:D.lib,isTarget:E,handleId:w,nodeId:b,flowId:D.rfId,panBy:D.panBy,cancelConnection:D.cancelConnection,onConnectStart:D.onConnectStart,onConnectEnd:(...H)=>{var _,L;return(L=(_=C.getState()).onConnectEnd)==null?void 0:L.call(_,...H)},updateConnection:D.updateConnection,onConnect:ne,isValidConnection:i||((...H)=>{var _,L;return((L=(_=C.getState()).isValidConnection)==null?void 0:L.call(_,...H))??!0}),getTransform:()=>C.getState().transform,getFromHandle:()=>C.getState().connection.fromHandle,autoPanSpeed:D.autoPanSpeed,dragThreshold:D.connectionDragThreshold})}F?g==null||g(U):m==null||m(U)},P=U=>{const{onClickConnectStart:F,onClickConnectEnd:D,connectionClickStartHandle:H,connectionMode:_,isValidConnection:L,lib:J,rfId:ee,nodeLookup:oe,connection:de}=C.getState();if(!b||!H&&!o)return;if(!H){F==null||F(U.nativeEvent,{nodeId:b,handleId:w,handleType:e}),C.setState({connectionClickStartHandle:{nodeId:b,type:e,id:w}});return}const he=gg(U.target),Q=i||L,{connection:ce,isValid:xe}=Ld.isValid(U.nativeEvent,{handle:{nodeId:b,id:w,type:e},connectionMode:_,fromNodeId:H.nodeId,fromHandleId:H.id||null,fromType:H.type,isValidConnection:Q,flowId:ee,doc:he,lib:J,nodeLookup:oe});xe&&ce&&ne(ce);const ke=structuredClone(de);delete ke.inProgress,ke.toPosition=ke.toHandle?ke.toHandle.position:null,D==null||D(U,ke),C.setState({connectionClickStartHandle:null})};return n.jsx("div",{"data-handleid":w,"data-nodeid":b,"data-handlepos":s,"data-id":`${z}-${b}-${w}-${e}`,className:et(["react-flow__handle",`react-flow__handle-${s}`,"nodrag",S,y,{source:!E,target:E,connectable:a,connectablestart:o,connectableend:c,clickconnecting:O,connectingfrom:A,connectingto:I,valid:G,connectionindicator:a&&(!V||R)&&(V||te?c:o)}]),onMouseDown:Z,onTouchStart:Z,onClick:M?P:void 0,ref:j,...x,children:p})}const Xr=k.memo(Wg(Fb));function Hb({data:e,isConnectable:s,sourcePosition:i=we.Bottom}){return n.jsxs(n.Fragment,{children:[e==null?void 0:e.label,n.jsx(Xr,{type:"source",position:i,isConnectable:s})]})}function Ob({data:e,isConnectable:s,targetPosition:i=we.Top,sourcePosition:a=we.Bottom}){return n.jsxs(n.Fragment,{children:[n.jsx(Xr,{type:"target",position:i,isConnectable:s}),e==null?void 0:e.label,n.jsx(Xr,{type:"source",position:a,isConnectable:s})]})}function Bb(){return null}function Vb({data:e,isConnectable:s,targetPosition:i=we.Top}){return n.jsxs(n.Fragment,{children:[n.jsx(Xr,{type:"target",position:i,isConnectable:s}),e==null?void 0:e.label]})}const Ma={ArrowUp:{x:0,y:-1},ArrowDown:{x:0,y:1},ArrowLeft:{x:-1,y:0},ArrowRight:{x:1,y:0}},o0={input:Hb,default:Ob,output:Vb,group:Bb};function Wb(e){var s,i,a,o;return e.internals.handleBounds===void 0?{width:e.width??e.initialWidth??((s=e.style)==null?void 0:s.width),height:e.height??e.initialHeight??((i=e.style)==null?void 0:i.height)}:{width:e.width??((a=e.style)==null?void 0:a.width),height:e.height??((o=e.style)==null?void 0:o.height)}}const qb=e=>{const{width:s,height:i,x:a,y:o}=Sl(e.nodeLookup,{filter:c=>!!c.selected});return{width:cn(s)?s:null,height:cn(i)?i:null,userSelectionActive:e.userSelectionActive,transformString:`translate(${e.transform[0]}px,${e.transform[1]}px) scale(${e.transform[2]}) translate(${a}px,${o}px)`}};function Ub({onSelectionContextMenu:e,noPanClassName:s,disableKeyboardA11y:i}){const a=Ve(),{width:o,height:c,transformString:d,userSelectionActive:f}=Te(qb,Qe),p=Yg(),y=k.useRef(null);k.useEffect(()=>{var j;i||(j=y.current)==null||j.focus({preventScroll:!0})},[i]);const g=!f&&o!==null&&c!==null;if(Xg({nodeRef:y,disabled:!g}),!g)return null;const m=e?j=>{const w=a.getState().nodes.filter(E=>E.selected);e(j,w)}:void 0,x=j=>{Object.prototype.hasOwnProperty.call(Ma,j.key)&&(j.preventDefault(),p({direction:Ma[j.key],factor:j.shiftKey?4:1}))};return n.jsx("div",{className:et(["react-flow__nodesselection","react-flow__container",s]),style:{transform:d},children:n.jsx("div",{ref:y,className:"react-flow__nodesselection-rect",onContextMenu:m,tabIndex:i?void 0:-1,onKeyDown:i?void 0:x,style:{width:o,height:c}})})}const a0=typeof window<"u"?window:void 0,Xb=e=>({nodesSelectionActive:e.nodesSelectionActive,userSelectionActive:e.userSelectionActive});function Gg({children:e,onPaneClick:s,onPaneMouseEnter:i,onPaneMouseMove:a,onPaneMouseLeave:o,onPaneContextMenu:c,onPaneScroll:d,paneClickDistance:f,deleteKeyCode:p,selectionKeyCode:y,selectionOnDrag:g,selectionMode:m,onSelectionStart:x,onSelectionEnd:j,multiSelectionKeyCode:w,panActivationKeyCode:E,zoomActivationKeyCode:C,elementsSelectable:b,zoomOnScroll:M,zoomOnPinch:S,panOnScroll:z,panOnScrollSpeed:A,panOnScrollMode:I,zoomOnDoubleClick:O,panOnDrag:R,autoPanOnSelection:V,defaultViewport:te,translateExtent:G,minZoom:ne,maxZoom:Z,preventScrolling:P,onSelectionContextMenu:W,noWheelClassName:q,noPanClassName:U,disableKeyboardA11y:F,onViewportChange:D,isControlledViewport:H}){const{nodesSelectionActive:_,userSelectionActive:L}=Te(Xb,Qe),J=fl(y,{target:a0}),ee=fl(E,{target:a0}),oe=ee||R,de=ee||z,he=g&&oe!==!0,Q=J||L||he;return Sb({deleteKeyCode:p,multiSelectionKeyCode:w}),n.jsx(Eb,{onPaneContextMenu:c,elementsSelectable:b,zoomOnScroll:M,zoomOnPinch:S,panOnScroll:de,panActivationKeyPressed:ee,panOnScrollSpeed:A,panOnScrollMode:I,zoomOnDoubleClick:O,panOnDrag:!J&&oe,defaultViewport:te,translateExtent:G,minZoom:ne,maxZoom:Z,zoomActivationKeyCode:C,preventScrolling:P,noWheelClassName:q,noPanClassName:U,onViewportChange:D,isControlledViewport:H,paneClickDistance:f,selectionOnDrag:he,children:n.jsxs(Pb,{onSelectionStart:x,onSelectionEnd:j,onPaneClick:s,onPaneMouseEnter:i,onPaneMouseMove:a,onPaneMouseLeave:o,onPaneContextMenu:c,onPaneScroll:d,panOnDrag:oe,autoPanOnSelection:V,isSelecting:!!Q,selectionMode:m,selectionKeyPressed:J,paneClickDistance:f,selectionOnDrag:he,children:[e,_&&n.jsx(Ub,{onSelectionContextMenu:W,noPanClassName:U,disableKeyboardA11y:F})]})})}Gg.displayName="FlowRenderer";const Yb=k.memo(Gg),Qb=e=>s=>e?hf(s.nodeLookup,{x:0,y:0,width:s.width,height:s.height},s.transform,!0).map(i=>i.id):Array.from(s.nodeLookup.keys());function Kb(e){return Te(k.useCallback(Qb(e),[e]),Qe)}const Gb=e=>e.updateNodeInternals;function Zb(){const e=Te(Gb),[s]=k.useState(()=>typeof ResizeObserver>"u"?null:new ResizeObserver(i=>{const a=new Map;i.forEach(o=>{const c=o.target.getAttribute("data-id");a.set(c,{id:c,nodeElement:o.target,force:!0})}),e(a)}));return k.useEffect(()=>()=>{s==null||s.disconnect()},[s]),s}function Jb({node:e,nodeType:s,hasDimensions:i,resizeObserver:a}){const o=Ve(),c=k.useRef(null),d=k.useRef(null),f=k.useRef(e.sourcePosition),p=k.useRef(e.targetPosition),y=k.useRef(s),g=i&&!!e.internals.handleBounds;return k.useEffect(()=>{c.current&&!e.hidden&&(!g||d.current!==c.current)&&(d.current&&(a==null||a.unobserve(d.current)),a==null||a.observe(c.current),d.current=c.current)},[g,e.hidden]),k.useEffect(()=>()=>{d.current&&(a==null||a.unobserve(d.current),d.current=null)},[]),k.useEffect(()=>{if(c.current){const m=y.current!==s,x=f.current!==e.sourcePosition,j=p.current!==e.targetPosition;(m||x||j)&&(y.current=s,f.current=e.sourcePosition,p.current=e.targetPosition,o.getState().updateNodeInternals(new Map([[e.id,{id:e.id,nodeElement:c.current,force:!0}]])))}},[e.id,s,e.sourcePosition,e.targetPosition]),c}function e3({id:e,onClick:s,onMouseEnter:i,onMouseMove:a,onMouseLeave:o,onContextMenu:c,onDoubleClick:d,nodesDraggable:f,elementsSelectable:p,nodesConnectable:y,nodesFocusable:g,resizeObserver:m,noDragClassName:x,noPanClassName:j,disableKeyboardA11y:w,rfId:E,nodeTypes:C,nodeClickDistance:b,onError:M}){const{node:S,internals:z,isParent:A}=Te(Q=>{const ce=Q.nodeLookup.get(e),xe=Q.parentLookup.has(e);return{node:ce,internals:ce.internals,isParent:xe}},Qe);let I=S.type||"default",O=(C==null?void 0:C[I])||o0[I];O===void 0&&(M==null||M("003",hn.error003(I)),I="default",O=(C==null?void 0:C.default)||o0.default);const R=!!(S.draggable||f&&typeof S.draggable>"u"),V=!!(S.selectable||p&&typeof S.selectable>"u"),te=!!(S.connectable||y&&typeof S.connectable>"u"),G=!!(S.focusable||g&&typeof S.focusable>"u"),ne=Ve(),Z=pg(S),P=Jb({node:S,nodeType:I,hasDimensions:Z,resizeObserver:m}),W=Xg({nodeRef:P,disabled:S.hidden||!R,noDragClassName:x,handleSelector:S.dragHandle,nodeId:e,isSelectable:V,nodeClickDistance:b}),q=Yg();if(S.hidden)return null;const U=xn(S),F=Wb(S),D=V||R||s||i||a||o,H=i?Q=>i(Q,{...z.userNode}):void 0,_=a?Q=>a(Q,{...z.userNode}):void 0,L=o?Q=>o(Q,{...z.userNode}):void 0,J=c?Q=>c(Q,{...z.userNode}):void 0,ee=d?Q=>d(Q,{...z.userNode}):void 0,oe=Q=>{const{selectNodesOnDrag:ce,nodeDragThreshold:xe}=ne.getState();V&&(!ce||!R||xe>0)&&Ad({id:e,store:ne,nodeRef:P}),s&&s(Q,{...z.userNode})},de=Q=>{if(!(yg(Q.nativeEvent)||w)){if(ig.includes(Q.key)&&V){const ce=Q.key==="Escape";Ad({id:e,store:ne,unselect:ce,nodeRef:P})}else if(R&&S.selected&&Object.prototype.hasOwnProperty.call(Ma,Q.key)){Q.preventDefault();const{ariaLabelConfig:ce}=ne.getState();ne.setState({ariaLiveMessage:ce["node.a11yDescription.ariaLiveMessage"]({direction:Q.key.replace("Arrow","").toLowerCase(),x:~~z.positionAbsolute.x,y:~~z.positionAbsolute.y})}),q({direction:Ma[Q.key],factor:Q.shiftKey?4:1})}}},he=()=>{var Ce;if(w||!((Ce=P.current)!=null&&Ce.matches(":focus-visible")))return;const{transform:Q,width:ce,height:xe,autoPanOnNodeFocus:ke,setCenter:je}=ne.getState();if(!ke)return;hf(new Map([[e,S]]),{x:0,y:0,width:ce,height:xe},Q,!0).length>0||je(S.position.x+U.width/2,S.position.y+U.height/2,{zoom:Q[2]})};return n.jsx("div",{className:et(["react-flow__node",`react-flow__node-${I}`,{[j]:R},S.className,{selected:S.selected,selectable:V,parent:A,draggable:R,dragging:W}]),ref:P,style:{zIndex:z.z,transform:`translate(${z.positionAbsolute.x}px,${z.positionAbsolute.y}px)`,pointerEvents:D?"all":"none",visibility:Z?"visible":"hidden",...S.style,...F},"data-id":e,"data-testid":`rf__node-${e}`,onMouseEnter:H,onMouseMove:_,onMouseLeave:L,onContextMenu:J,onClick:oe,onDoubleClick:ee,onKeyDown:G?de:void 0,tabIndex:G?0:void 0,onFocus:G?he:void 0,role:S.ariaRole??(G?"group":void 0),"aria-roledescription":"node","aria-describedby":w?void 0:`${$g}-${E}`,"aria-label":S.ariaLabel,...S.domAttributes,children:n.jsx(Tb,{value:e,children:n.jsx(O,{id:e,data:S.data,type:I,positionAbsoluteX:z.positionAbsolute.x,positionAbsoluteY:z.positionAbsolute.y,selected:S.selected??!1,selectable:V,draggable:R,deletable:S.deletable??!0,isConnectable:te,sourcePosition:S.sourcePosition,targetPosition:S.targetPosition,dragging:W,dragHandle:S.dragHandle,zIndex:z.z,parentId:S.parentId,...U})})})}var t3=k.memo(e3);const n3=e=>({nodesConnectable:e.nodesConnectable,nodesFocusable:e.nodesFocusable,elementsSelectable:e.elementsSelectable,onError:e.onError});function Zg(e){const{nodesConnectable:s,nodesFocusable:i,elementsSelectable:a,onError:o}=Te(n3,Qe),c=Kb(e.onlyRenderVisibleElements),d=Zb();return n.jsx("div",{className:"react-flow__nodes",style:Za,children:c.map(f=>n.jsx(t3,{id:f,nodeTypes:e.nodeTypes,nodeExtent:e.nodeExtent,onClick:e.onNodeClick,onMouseEnter:e.onNodeMouseEnter,onMouseMove:e.onNodeMouseMove,onMouseLeave:e.onNodeMouseLeave,onContextMenu:e.onNodeContextMenu,onDoubleClick:e.onNodeDoubleClick,noDragClassName:e.noDragClassName,noPanClassName:e.noPanClassName,rfId:e.rfId,disableKeyboardA11y:e.disableKeyboardA11y,resizeObserver:d,nodesDraggable:e.nodesDraggable??!0,nodesConnectable:s,nodesFocusable:i,elementsSelectable:a,nodeClickDistance:e.nodeClickDistance,onError:o},f))})}Zg.displayName="NodeRenderer";const r3=k.memo(Zg);function s3(e){return Te(k.useCallback(i=>{if(!e)return i.edges.map(o=>o.id);const a=[];if(i.width&&i.height)for(const o of i.edges){const c=i.nodeLookup.get(o.source),d=i.nodeLookup.get(o.target);c&&d&&e4({sourceNode:c,targetNode:d,width:i.width,height:i.height,transform:i.transform})&&a.push(o.id)}return a},[e]),Qe)}const i3=({color:e="none",strokeWidth:s=1})=>{const i={strokeWidth:s,...e&&{stroke:e}};return n.jsx("polyline",{className:"arrow",style:i,strokeLinecap:"round",fill:"none",strokeLinejoin:"round",points:"-5,-4 0,0 -5,4"})},l3=({color:e="none",strokeWidth:s=1})=>{const i={strokeWidth:s,...e&&{stroke:e,fill:e}};return n.jsx("polyline",{className:"arrowclosed",style:i,strokeLinecap:"round",strokeLinejoin:"round",points:"-5,-4 0,0 -5,4 -5,-4"})},c0={[Ca.Arrow]:i3,[Ca.ArrowClosed]:l3};function o3(e){const s=Ve();return k.useMemo(()=>{var o,c;return Object.prototype.hasOwnProperty.call(c0,e)?c0[e]:((c=(o=s.getState()).onError)==null||c.call(o,"009",hn.error009(e)),null)},[e])}const a3=({id:e,type:s,color:i,width:a=12.5,height:o=12.5,markerUnits:c="strokeWidth",strokeWidth:d,orient:f="auto-start-reverse"})=>{const p=o3(s);return p?n.jsx("marker",{className:"react-flow__arrowhead",id:e,markerWidth:`${a}`,markerHeight:`${o}`,viewBox:"-10 -10 20 20",markerUnits:c,orient:f,refX:"0",refY:"0",children:n.jsx(p,{color:i,strokeWidth:d})}):null},Jg=({defaultColor:e,rfId:s})=>{const i=Te(c=>c.edges),a=Te(c=>c.defaultEdgeOptions),o=k.useMemo(()=>a4(i,{id:s,defaultColor:e,defaultMarkerStart:a==null?void 0:a.markerStart,defaultMarkerEnd:a==null?void 0:a.markerEnd}),[i,a,s,e]);return o.length?n.jsx("svg",{className:"react-flow__marker","aria-hidden":"true",children:n.jsx("defs",{children:o.map(c=>n.jsx(a3,{id:c.id,type:c.type,color:c.color,width:c.width,height:c.height,markerUnits:c.markerUnits,strokeWidth:c.strokeWidth,orient:c.orient},c.id))})}):null};Jg.displayName="MarkerDefinitions";var c3=k.memo(Jg);function e1({x:e,y:s,label:i,labelStyle:a,labelShowBg:o=!0,labelBgStyle:c,labelBgPadding:d=[2,4],labelBgBorderRadius:f=2,children:p,className:y,...g}){const[m,x]=k.useState({x:1,y:0,width:0,height:0}),j=et(["react-flow__edge-textwrapper",y]),w=k.useRef(null);return k.useEffect(()=>{if(w.current){const E=w.current.getBBox();x({x:E.x,y:E.y,width:E.width,height:E.height})}},[i]),i?n.jsxs("g",{transform:`translate(${e-m.width/2} ${s-m.height/2})`,className:j,visibility:m.width?"visible":"hidden",...g,children:[o&&n.jsx("rect",{width:m.width+2*d[0],x:-d[0],y:-d[1],height:m.height+2*d[1],className:"react-flow__edge-textbg",style:c,rx:f,ry:f}),n.jsx("text",{className:"react-flow__edge-text",y:m.height/2,dy:"0.3em",ref:w,style:a,children:i}),p]}):null}e1.displayName="EdgeText";const u3=k.memo(e1);function Ja({path:e,labelX:s,labelY:i,label:a,labelStyle:o,labelShowBg:c,labelBgStyle:d,labelBgPadding:f,labelBgBorderRadius:p,interactionWidth:y=20,...g}){return n.jsxs(n.Fragment,{children:[n.jsx("path",{...g,d:e,fill:"none",className:et(["react-flow__edge-path",g.className])}),y?n.jsx("path",{d:e,fill:"none",strokeOpacity:0,strokeWidth:y,className:"react-flow__edge-interaction"}):null,a&&cn(s)&&cn(i)?n.jsx(u3,{x:s,y:i,label:a,labelStyle:o,labelShowBg:c,labelBgStyle:d,labelBgPadding:f,labelBgBorderRadius:p}):null]})}function u0({pos:e,x1:s,y1:i,x2:a,y2:o}){return e===we.Left||e===we.Right?[.5*(s+a),i]:[s,.5*(i+o)]}function t1({sourceX:e,sourceY:s,sourcePosition:i=we.Bottom,targetX:a,targetY:o,targetPosition:c=we.Top}){const[d,f]=u0({pos:i,x1:e,y1:s,x2:a,y2:o}),[p,y]=u0({pos:c,x1:a,y1:o,x2:e,y2:s}),[g,m,x,j]=jg({sourceX:e,sourceY:s,targetX:a,targetY:o,sourceControlX:d,sourceControlY:f,targetControlX:p,targetControlY:y});return[`M${e},${s} C${d},${f} ${p},${y} ${a},${o}`,g,m,x,j]}function n1(e){return k.memo(({id:s,sourceX:i,sourceY:a,targetX:o,targetY:c,sourcePosition:d,targetPosition:f,label:p,labelStyle:y,labelShowBg:g,labelBgStyle:m,labelBgPadding:x,labelBgBorderRadius:j,style:w,markerEnd:E,markerStart:C,interactionWidth:b})=>{const[M,S,z]=t1({sourceX:i,sourceY:a,sourcePosition:d,targetX:o,targetY:c,targetPosition:f}),A=e.isInternal?void 0:s;return n.jsx(Ja,{id:A,path:M,labelX:S,labelY:z,label:p,labelStyle:y,labelShowBg:g,labelBgStyle:m,labelBgPadding:x,labelBgBorderRadius:j,style:w,markerEnd:E,markerStart:C,interactionWidth:b})})}const d3=n1({isInternal:!1}),r1=n1({isInternal:!0});d3.displayName="SimpleBezierEdge";r1.displayName="SimpleBezierEdgeInternal";function s1(e){return k.memo(({id:s,sourceX:i,sourceY:a,targetX:o,targetY:c,label:d,labelStyle:f,labelShowBg:p,labelBgStyle:y,labelBgPadding:g,labelBgBorderRadius:m,style:x,sourcePosition:j=we.Bottom,targetPosition:w=we.Top,markerEnd:E,markerStart:C,pathOptions:b,interactionWidth:M})=>{const[S,z,A]=Pd({sourceX:i,sourceY:a,sourcePosition:j,targetX:o,targetY:c,targetPosition:w,borderRadius:b==null?void 0:b.borderRadius,offset:b==null?void 0:b.offset,stepPosition:b==null?void 0:b.stepPosition}),I=e.isInternal?void 0:s;return n.jsx(Ja,{id:I,path:S,labelX:z,labelY:A,label:d,labelStyle:f,labelShowBg:p,labelBgStyle:y,labelBgPadding:g,labelBgBorderRadius:m,style:x,markerEnd:E,markerStart:C,interactionWidth:M})})}const i1=s1({isInternal:!1}),l1=s1({isInternal:!0});i1.displayName="SmoothStepEdge";l1.displayName="SmoothStepEdgeInternal";function o1(e){return k.memo(({id:s,...i})=>{var o;const a=e.isInternal?void 0:s;return n.jsx(i1,{...i,id:a,pathOptions:k.useMemo(()=>{var c;return{borderRadius:0,offset:(c=i.pathOptions)==null?void 0:c.offset}},[(o=i.pathOptions)==null?void 0:o.offset])})})}const f3=o1({isInternal:!1}),a1=o1({isInternal:!0});f3.displayName="StepEdge";a1.displayName="StepEdgeInternal";function c1(e){return k.memo(({id:s,sourceX:i,sourceY:a,targetX:o,targetY:c,label:d,labelStyle:f,labelShowBg:p,labelBgStyle:y,labelBgPadding:g,labelBgBorderRadius:m,style:x,markerEnd:j,markerStart:w,interactionWidth:E})=>{const[C,b,M]=Ng({sourceX:i,sourceY:a,targetX:o,targetY:c}),S=e.isInternal?void 0:s;return n.jsx(Ja,{id:S,path:C,labelX:b,labelY:M,label:d,labelStyle:f,labelShowBg:p,labelBgStyle:y,labelBgPadding:g,labelBgBorderRadius:m,style:x,markerEnd:j,markerStart:w,interactionWidth:E})})}const h3=c1({isInternal:!1}),u1=c1({isInternal:!0});h3.displayName="StraightEdge";u1.displayName="StraightEdgeInternal";function d1(e){return k.memo(({id:s,sourceX:i,sourceY:a,targetX:o,targetY:c,sourcePosition:d=we.Bottom,targetPosition:f=we.Top,label:p,labelStyle:y,labelShowBg:g,labelBgStyle:m,labelBgPadding:x,labelBgBorderRadius:j,style:w,markerEnd:E,markerStart:C,pathOptions:b,interactionWidth:M})=>{const[S,z,A]=wg({sourceX:i,sourceY:a,sourcePosition:d,targetX:o,targetY:c,targetPosition:f,curvature:b==null?void 0:b.curvature}),I=e.isInternal?void 0:s;return n.jsx(Ja,{id:I,path:S,labelX:z,labelY:A,label:p,labelStyle:y,labelShowBg:g,labelBgStyle:m,labelBgPadding:x,labelBgBorderRadius:j,style:w,markerEnd:E,markerStart:C,interactionWidth:M})})}const p3=d1({isInternal:!1}),f1=d1({isInternal:!0});p3.displayName="BezierEdge";f1.displayName="BezierEdgeInternal";const d0={default:f1,straight:u1,step:a1,smoothstep:l1,simplebezier:r1},f0={sourceX:null,sourceY:null,targetX:null,targetY:null,sourcePosition:null,targetPosition:null,zIndex:void 0},m3=(e,s,i)=>i===we.Left?e-s:i===we.Right?e+s:e,x3=(e,s,i)=>i===we.Top?e-s:i===we.Bottom?e+s:e,h0="react-flow__edgeupdater";function p0({position:e,centerX:s,centerY:i,radius:a=10,onMouseDown:o,onMouseEnter:c,onMouseOut:d,type:f}){return n.jsx("circle",{onMouseDown:o,onMouseEnter:c,onMouseOut:d,className:et([h0,`${h0}-${f}`]),cx:m3(s,a,e),cy:x3(i,a,e),r:a,stroke:"transparent",fill:"transparent"})}function g3({isReconnectable:e,reconnectRadius:s,edge:i,sourceX:a,sourceY:o,targetX:c,targetY:d,sourcePosition:f,targetPosition:p,onReconnect:y,onReconnectStart:g,onReconnectEnd:m,setReconnecting:x,setUpdateHover:j}){const w=Ve(),E=(z,A)=>{if(z.button!==0)return;const{autoPanOnConnect:I,domNode:O,connectionMode:R,connectionRadius:V,lib:te,onConnectStart:G,cancelConnection:ne,nodeLookup:Z,rfId:P,panBy:W,updateConnection:q}=w.getState(),U=A.type==="target",F=(_,L)=>{x(!1),m==null||m(_,i,A.type,L)},D=_=>y==null?void 0:y(i,_),H=(_,L)=>{x(!0),g==null||g(z,i,A.type),G==null||G(_,L)};Ld.onPointerDown(z.nativeEvent,{autoPanOnConnect:I,connectionMode:R,connectionRadius:V,domNode:O,handleId:A.id,nodeId:A.nodeId,nodeLookup:Z,isTarget:U,edgeUpdaterType:A.type,lib:te,flowId:P,cancelConnection:ne,panBy:W,isValidConnection:(..._)=>{var L,J;return((J=(L=w.getState()).isValidConnection)==null?void 0:J.call(L,..._))??!0},onConnect:D,onConnectStart:H,onConnectEnd:(..._)=>{var L,J;return(J=(L=w.getState()).onConnectEnd)==null?void 0:J.call(L,..._)},onReconnectEnd:F,updateConnection:q,getTransform:()=>w.getState().transform,getFromHandle:()=>w.getState().connection.fromHandle,dragThreshold:w.getState().connectionDragThreshold,handleDomNode:z.currentTarget})},C=z=>E(z,{nodeId:i.target,id:i.targetHandle??null,type:"target"}),b=z=>E(z,{nodeId:i.source,id:i.sourceHandle??null,type:"source"}),M=()=>j(!0),S=()=>j(!1);return n.jsxs(n.Fragment,{children:[(e===!0||e==="source")&&n.jsx(p0,{position:f,centerX:a,centerY:o,radius:s,onMouseDown:C,onMouseEnter:M,onMouseOut:S,type:"source"}),(e===!0||e==="target")&&n.jsx(p0,{position:p,centerX:c,centerY:d,radius:s,onMouseDown:b,onMouseEnter:M,onMouseOut:S,type:"target"})]})}function y3({id:e,edgesFocusable:s,edgesReconnectable:i,elementsSelectable:a,onClick:o,onDoubleClick:c,onContextMenu:d,onMouseEnter:f,onMouseMove:p,onMouseLeave:y,reconnectRadius:g,onReconnect:m,onReconnectStart:x,onReconnectEnd:j,rfId:w,edgeTypes:E,noPanClassName:C,onError:b,disableKeyboardA11y:M}){let S=Te(je=>je.edgeLookup.get(e));const z=Te(je=>je.defaultEdgeOptions);S=z?{...z,...S}:S;let A=S.type||"default",I=(E==null?void 0:E[A])||d0[A];I===void 0&&(b==null||b("011",hn.error011(A)),A="default",I=(E==null?void 0:E.default)||d0.default);const O=!!(S.focusable||s&&typeof S.focusable>"u"),R=typeof m<"u"&&(S.reconnectable||i&&typeof S.reconnectable>"u"),V=!!(S.selectable||a&&typeof S.selectable>"u"),te=k.useRef(null),[G,ne]=k.useState(!1),[Z,P]=k.useState(!1),W=Ve(),{zIndex:q=S.zIndex,sourceX:U,sourceY:F,targetX:D,targetY:H,sourcePosition:_,targetPosition:L}=Te(k.useCallback(je=>{const Ne=je.nodeLookup.get(S.source),Ce=je.nodeLookup.get(S.target);if(!Ne||!Ce)return f0;const _e=o4({id:e,sourceNode:Ne,targetNode:Ce,sourceHandle:S.sourceHandle||null,targetHandle:S.targetHandle||null,connectionMode:je.connectionMode,onError:b}),ze=JS({selected:S.selected,zIndex:S.zIndex,sourceNode:Ne,targetNode:Ce,elevateOnSelect:je.elevateEdgesOnSelect,zIndexMode:je.zIndexMode});return{..._e||f0,zIndex:ze}},[S.source,S.target,S.sourceHandle,S.targetHandle,S.selected,S.zIndex,b]),Qe),J=k.useMemo(()=>S.markerStart?`url('#${Rd(S.markerStart,w)}')`:void 0,[S.markerStart,w]),ee=k.useMemo(()=>S.markerEnd?`url('#${Rd(S.markerEnd,w)}')`:void 0,[S.markerEnd,w]);if(S.hidden||U===null||F===null||D===null||H===null)return null;const oe=je=>{var ze;const{addSelectedEdges:Ne,unselectNodesAndEdges:Ce,multiSelectionActive:_e}=W.getState();V&&(W.setState({nodesSelectionActive:!1}),S.selected&&_e?(Ce({nodes:[],edges:[S]}),(ze=te.current)==null||ze.blur()):Ne([e])),o&&o(je,S)},de=c?je=>{c(je,{...S})}:void 0,he=d?je=>{d(je,{...S})}:void 0,Q=f?je=>{f(je,{...S})}:void 0,ce=p?je=>{p(je,{...S})}:void 0,xe=y?je=>{y(je,{...S})}:void 0,ke=je=>{var Ne;if(!M&&ig.includes(je.key)&&V){const{unselectNodesAndEdges:Ce,addSelectedEdges:_e}=W.getState();je.key==="Escape"?((Ne=te.current)==null||Ne.blur(),Ce({edges:[S]})):_e([e])}};return n.jsx("svg",{style:{zIndex:q},children:n.jsxs("g",{className:et(["react-flow__edge",`react-flow__edge-${A}`,S.className,C,{selected:S.selected,animated:S.animated,inactive:!V&&!o,updating:G,selectable:V}]),onClick:oe,onDoubleClick:de,onContextMenu:he,onMouseEnter:Q,onMouseMove:ce,onMouseLeave:xe,onKeyDown:O?ke:void 0,tabIndex:O?0:void 0,role:S.ariaRole??(O?"group":"img"),"aria-roledescription":"edge","data-id":e,"data-testid":`rf__edge-${e}`,"aria-label":S.ariaLabel===null?void 0:S.ariaLabel||`Edge from ${S.source} to ${S.target}`,"aria-describedby":O?`${Dg}-${w}`:void 0,ref:te,...S.domAttributes,children:[!Z&&n.jsx(I,{id:e,source:S.source,target:S.target,type:S.type,selected:S.selected,animated:S.animated,selectable:V,deletable:S.deletable??!0,label:S.label,labelStyle:S.labelStyle,labelShowBg:S.labelShowBg,labelBgStyle:S.labelBgStyle,labelBgPadding:S.labelBgPadding,labelBgBorderRadius:S.labelBgBorderRadius,sourceX:U,sourceY:F,targetX:D,targetY:H,sourcePosition:_,targetPosition:L,data:S.data,style:S.style,sourceHandleId:S.sourceHandle,targetHandleId:S.targetHandle,markerStart:J,markerEnd:ee,pathOptions:"pathOptions"in S?S.pathOptions:void 0,interactionWidth:S.interactionWidth}),R&&n.jsx(g3,{edge:S,isReconnectable:R,reconnectRadius:g,onReconnect:m,onReconnectStart:x,onReconnectEnd:j,sourceX:U,sourceY:F,targetX:D,targetY:H,sourcePosition:_,targetPosition:L,setUpdateHover:ne,setReconnecting:P})]})})}var v3=k.memo(y3);const j3=e=>({edgesFocusable:e.edgesFocusable,edgesReconnectable:e.edgesReconnectable,elementsSelectable:e.elementsSelectable,connectionMode:e.connectionMode,onError:e.onError});function h1({defaultMarkerColor:e,onlyRenderVisibleElements:s,rfId:i,edgeTypes:a,noPanClassName:o,onReconnect:c,onEdgeContextMenu:d,onEdgeMouseEnter:f,onEdgeMouseMove:p,onEdgeMouseLeave:y,onEdgeClick:g,reconnectRadius:m,onEdgeDoubleClick:x,onReconnectStart:j,onReconnectEnd:w,disableKeyboardA11y:E}){const{edgesFocusable:C,edgesReconnectable:b,elementsSelectable:M,onError:S}=Te(j3,Qe),z=s3(s);return n.jsxs("div",{className:"react-flow__edges",children:[n.jsx(c3,{defaultColor:e,rfId:i}),z.map(A=>n.jsx(v3,{id:A,edgesFocusable:C,edgesReconnectable:b,elementsSelectable:M,noPanClassName:o,onReconnect:c,onContextMenu:d,onMouseEnter:f,onMouseMove:p,onMouseLeave:y,onClick:g,reconnectRadius:m,onDoubleClick:x,onReconnectStart:j,onReconnectEnd:w,rfId:i,onError:S,edgeTypes:a,disableKeyboardA11y:E},A))]})}h1.displayName="EdgeRenderer";const w3=k.memo(h1),m0=e=>`translate(${e[0]}px,${e[1]}px) scale(${e[2]})`;function k3({children:e}){const s=Ve(),i=k.useRef(null),[a]=k.useState(()=>s.getState().transform);return qg(()=>{let o=null;const c=()=>{const d=s.getState().transform;o&&d[0]===o[0]&&d[1]===o[1]&&d[2]===o[2]||(o=d,i.current&&(i.current.style.transform=m0(d)))};return c(),s.subscribe(c)},[s]),n.jsx("div",{ref:i,className:"react-flow__viewport xyflow__viewport react-flow__container",style:{transform:m0(a)},children:e})}function N3(e){const s=Ga(),i=k.useRef(!1);k.useEffect(()=>{!i.current&&s.viewportInitialized&&e&&(setTimeout(()=>e(s),1),i.current=!0)},[e,s.viewportInitialized])}const S3=e=>{var s;return(s=e.panZoom)==null?void 0:s.syncViewport};function b3(e){const s=Te(S3),i=Ve();return k.useEffect(()=>{e&&(s==null||s(e),i.setState({transform:[e.x,e.y,e.zoom]}))},[e,s]),null}function C3(e){return e.connection.inProgress?{...e.connection,to:Cl(e.connection.to,e.transform)}:{...e.connection}}function E3(e){return C3}function _3(e){const s=E3();return Te(s,Qe)}const M3=e=>({nodesConnectable:e.nodesConnectable,isValid:e.connection.isValid,inProgress:e.connection.inProgress,width:e.width,height:e.height});function z3({containerStyle:e,style:s,type:i,component:a}){const{nodesConnectable:o,width:c,height:d,isValid:f,inProgress:p}=Te(M3,Qe);return!(c&&o&&p)?null:n.jsx("svg",{style:e,width:c,height:d,className:"react-flow__connectionline react-flow__container",children:n.jsx("g",{className:et(["react-flow__connection",xg(f)]),children:n.jsx(p1,{style:s,type:i,CustomComponent:a,isValid:f})})})}const p1=({style:e,type:s=vr.Bezier,CustomComponent:i,isValid:a})=>{const{inProgress:o,from:c,fromNode:d,fromHandle:f,fromPosition:p,to:y,toNode:g,toHandle:m,toPosition:x,pointer:j}=_3();if(!o)return;if(i)return n.jsx(i,{connectionLineType:s,connectionLineStyle:e,fromNode:d,fromHandle:f,fromX:c.x,fromY:c.y,toX:y.x,toY:y.y,fromPosition:p,toPosition:x,connectionStatus:xg(a),toNode:g,toHandle:m,pointer:j});let w="";const E={sourceX:c.x,sourceY:c.y,sourcePosition:p,targetX:y.x,targetY:y.y,targetPosition:x};switch(s){case vr.Bezier:[w]=wg(E);break;case vr.SimpleBezier:[w]=t1(E);break;case vr.Step:[w]=Pd({...E,borderRadius:0});break;case vr.SmoothStep:[w]=Pd(E);break;default:[w]=Ng(E)}return n.jsx("path",{d:w,fill:"none",className:"react-flow__connection-path",style:e})};p1.displayName="ConnectionLine";const P3={};function x0(e=P3){k.useRef(e),Ve(),k.useEffect(()=>{},[e])}function R3(){Ve(),k.useRef(!1),k.useEffect(()=>{},[])}function m1({nodeTypes:e,edgeTypes:s,onInit:i,onNodeClick:a,onEdgeClick:o,onNodeDoubleClick:c,onEdgeDoubleClick:d,onNodeMouseEnter:f,onNodeMouseMove:p,onNodeMouseLeave:y,onNodeContextMenu:g,onSelectionContextMenu:m,onSelectionStart:x,onSelectionEnd:j,connectionLineType:w,connectionLineStyle:E,connectionLineComponent:C,connectionLineContainerStyle:b,selectionKeyCode:M,selectionOnDrag:S,selectionMode:z,multiSelectionKeyCode:A,panActivationKeyCode:I,zoomActivationKeyCode:O,deleteKeyCode:R,onlyRenderVisibleElements:V,elementsSelectable:te,defaultViewport:G,translateExtent:ne,minZoom:Z,maxZoom:P,preventScrolling:W,defaultMarkerColor:q,zoomOnScroll:U,zoomOnPinch:F,panOnScroll:D,panOnScrollSpeed:H,panOnScrollMode:_,zoomOnDoubleClick:L,panOnDrag:J,autoPanOnSelection:ee,onPaneClick:oe,onPaneMouseEnter:de,onPaneMouseMove:he,onPaneMouseLeave:Q,onPaneScroll:ce,onPaneContextMenu:xe,paneClickDistance:ke,nodeClickDistance:je,onEdgeContextMenu:Ne,onEdgeMouseEnter:Ce,onEdgeMouseMove:_e,onEdgeMouseLeave:ze,reconnectRadius:$e,onReconnect:gt,onReconnectStart:wt,onReconnectEnd:ut,noDragClassName:dt,noWheelClassName:_n,noPanClassName:gn,disableKeyboardA11y:yn,nodeExtent:kt,rfId:Ot,viewport:zt,onViewportChange:Bt,nodesDraggable:rs}){return x0(e),x0(s),R3(),N3(i),b3(zt),n.jsx(Yb,{onPaneClick:oe,onPaneMouseEnter:de,onPaneMouseMove:he,onPaneMouseLeave:Q,onPaneContextMenu:xe,onPaneScroll:ce,paneClickDistance:ke,deleteKeyCode:R,selectionKeyCode:M,selectionOnDrag:S,selectionMode:z,onSelectionStart:x,onSelectionEnd:j,multiSelectionKeyCode:A,panActivationKeyCode:I,zoomActivationKeyCode:O,elementsSelectable:te,zoomOnScroll:U,zoomOnPinch:F,zoomOnDoubleClick:L,panOnScroll:D,panOnScrollSpeed:H,panOnScrollMode:_,panOnDrag:J,autoPanOnSelection:ee,defaultViewport:G,translateExtent:ne,minZoom:Z,maxZoom:P,onSelectionContextMenu:m,preventScrolling:W,noDragClassName:dt,noWheelClassName:_n,noPanClassName:gn,disableKeyboardA11y:yn,onViewportChange:Bt,isControlledViewport:!!zt,children:n.jsxs(k3,{children:[n.jsx(w3,{edgeTypes:s,onEdgeClick:o,onEdgeDoubleClick:d,onReconnect:gt,onReconnectStart:wt,onReconnectEnd:ut,onlyRenderVisibleElements:V,onEdgeContextMenu:Ne,onEdgeMouseEnter:Ce,onEdgeMouseMove:_e,onEdgeMouseLeave:ze,reconnectRadius:$e,defaultMarkerColor:q,noPanClassName:gn,disableKeyboardA11y:yn,rfId:Ot}),n.jsx(z3,{style:E,type:w,component:C,containerStyle:b}),n.jsx("div",{className:"react-flow__edgelabel-renderer"}),n.jsx(r3,{nodeTypes:e,onNodeClick:a,onNodeDoubleClick:c,onNodeMouseEnter:f,onNodeMouseMove:p,onNodeMouseLeave:y,onNodeContextMenu:g,nodeClickDistance:je,onlyRenderVisibleElements:V,noPanClassName:gn,noDragClassName:dt,disableKeyboardA11y:yn,nodeExtent:kt,rfId:Ot,nodesDraggable:rs}),n.jsx("div",{className:"react-flow__viewport-portal"})]})})}m1.displayName="GraphView";const T3=k.memo(m1),L3=hg(),g0=({nodes:e,edges:s,defaultNodes:i,defaultEdges:a,width:o,height:c,fitView:d,fitViewOptions:f,minZoom:p=.5,maxZoom:y=2,nodeOrigin:g,nodeExtent:m,zIndexMode:x="basic"}={})=>{const j=new Map,w=new Map,E=new Map,C=new Map,b=a??s??[],M=i??e??[],S=g??[0,0],z=m??al;Cg(E,C,b);const{nodesInitialized:A}=Td(M,j,w,{nodeOrigin:S,nodeExtent:z,zIndexMode:x});let I=[0,0,1];if(d&&o&&c){const O=Sl(j,{filter:G=>!!((G.width||G.initialWidth)&&(G.height||G.initialHeight))}),{x:R,y:V,zoom:te}=mf(O,o,c,p,y,(f==null?void 0:f.padding)??.1);I=[R,V,te]}return{rfId:"1",width:o??0,height:c??0,transform:I,nodes:M,nodesInitialized:A,nodeLookup:j,parentLookup:w,edges:b,edgeLookup:C,connectionLookup:E,onNodesChange:null,onEdgesChange:null,hasDefaultNodes:i!==void 0,hasDefaultEdges:a!==void 0,panZoom:null,minZoom:p,maxZoom:y,translateExtent:al,nodeExtent:z,nodesSelectionActive:!1,userSelectionActive:!1,userSelectionRect:null,connectionMode:Ys.Strict,domNode:null,paneDragging:!1,noPanClassName:"nopan",nodeOrigin:S,nodeDragThreshold:1,connectionDragThreshold:1,snapGrid:[15,15],snapToGrid:!1,nodesDraggable:!0,nodesConnectable:!0,nodesFocusable:!0,edgesFocusable:!0,edgesReconnectable:!0,elementsSelectable:!0,elevateNodesOnSelect:!0,elevateEdgesOnSelect:!0,selectNodesOnDrag:!0,multiSelectionActive:!1,fitViewQueued:d??!1,fitViewOptions:f,fitViewResolver:null,connection:{...og},connectionClickStartHandle:null,connectOnClick:!0,ariaLiveMessage:"",autoPanOnConnect:!0,autoPanOnNodeDrag:!0,autoPanOnNodeFocus:!0,autoPanSpeed:15,connectionRadius:20,onError:L3,isValidConnection:void 0,onSelectionChangeHandlers:[],lib:"react",debug:!1,ariaLabelConfig:lg,zIndexMode:x,defaultEdgeOptions:void 0,onNodesChangeMiddlewareMap:new Map,onEdgesChangeMiddlewareMap:new Map,onNodesDelete:void 0,onEdgesDelete:void 0,onDelete:void 0,onBeforeDelete:void 0,onViewportChangeStart:void 0,onViewportChange:void 0,onViewportChangeEnd:void 0,onNodeDragStart:void 0,onNodeDrag:void 0,onNodeDragStop:void 0,onSelectionDragStart:void 0,onSelectionDrag:void 0,onSelectionDragStop:void 0,onMoveStart:void 0,onMove:void 0,onMoveEnd:void 0,onConnect:void 0,onConnectStart:void 0,onConnectEnd:void 0,onClickConnectStart:void 0,onClickConnectEnd:void 0}},A3=({nodes:e,edges:s,defaultNodes:i,defaultEdges:a,width:o,height:c,fitView:d,fitViewOptions:f,minZoom:p,maxZoom:y,nodeOrigin:g,nodeExtent:m,zIndexMode:x})=>K4((j,w)=>{async function E(){const{nodeLookup:C,panZoom:b,fitViewOptions:M,fitViewResolver:S,width:z,height:A,minZoom:I,maxZoom:O}=w();b&&(await US({nodes:C,width:z,height:A,panZoom:b,minZoom:I,maxZoom:O},M),S==null||S.resolve(!0),j({fitViewResolver:null}))}return{...g0({nodes:e,edges:s,width:o,height:c,fitView:d,fitViewOptions:f,minZoom:p,maxZoom:y,nodeOrigin:g,nodeExtent:m,defaultNodes:i,defaultEdges:a,zIndexMode:x}),setNodes:C=>{const{nodeLookup:b,parentLookup:M,nodeOrigin:S,nodeExtent:z,elevateNodesOnSelect:A,fitViewQueued:I,zIndexMode:O,nodesSelectionActive:R}=w(),{nodesInitialized:V,hasSelectedNodes:te}=Td(C,b,M,{nodeOrigin:S,nodeExtent:z,elevateNodesOnSelect:A,checkEquality:!0,zIndexMode:O}),G=R&&te;I&&V?(E(),j({nodes:C,nodesInitialized:V,fitViewQueued:!1,fitViewOptions:void 0,nodesSelectionActive:G})):j({nodes:C,nodesInitialized:V,nodesSelectionActive:G})},setEdges:C=>{const{connectionLookup:b,edgeLookup:M}=w();Cg(b,M,C),j({edges:C})},setDefaultNodesAndEdges:(C,b)=>{if(C){const{setNodes:M}=w();M(C),j({hasDefaultNodes:!0})}if(b){const{setEdges:M}=w();M(b),j({hasDefaultEdges:!0})}},updateNodeInternals:C=>{const{triggerNodeChanges:b,nodeLookup:M,parentLookup:S,domNode:z,nodeOrigin:A,nodeExtent:I,debug:O,fitViewQueued:R,zIndexMode:V}=w(),{changes:te,updatedInternals:G}=m4(C,M,S,z,A,I,V);G&&(d4(M,S,{nodeOrigin:A,nodeExtent:I,zIndexMode:V}),R?(E(),j({fitViewQueued:!1,fitViewOptions:void 0})):j({}),(te==null?void 0:te.length)>0&&(O&&console.log("React Flow: trigger node changes",te),b==null||b(te)))},updateNodePositions:(C,b=!1)=>{const M=[];let S=[];const{nodeLookup:z,triggerNodeChanges:A,connection:I,updateConnection:O,onNodesChangeMiddlewareMap:R}=w();for(const[V,te]of C){const G=z.get(V),ne=!!(G!=null&&G.expandParent&&(G!=null&&G.parentId)&&(te!=null&&te.position)),Z={id:V,type:"position",position:ne?{x:Math.max(0,te.position.x),y:Math.max(0,te.position.y)}:te.position,dragging:b};if(G&&I.inProgress&&I.fromNode.id===G.id){const P=ts(G,I.fromHandle,we.Left,!0);O({...I,from:P})}ne&&G.parentId&&M.push({id:V,parentId:G.parentId,rect:{...te.internals.positionAbsolute,width:te.measured.width??0,height:te.measured.height??0}}),S.push(Z)}if(M.length>0){const{parentLookup:V,nodeOrigin:te}=w(),G=wf(M,z,V,te);S.push(...G)}for(const V of R.values())S=V(S);A(S)},triggerNodeChanges:C=>{const{onNodesChange:b,setNodes:M,nodes:S,hasDefaultNodes:z,debug:A}=w();if(C!=null&&C.length){if(z){const I=Og(C,S);M(I)}A&&console.log("React Flow: trigger node changes",C),b==null||b(C)}},triggerEdgeChanges:C=>{const{onEdgesChange:b,setEdges:M,edges:S,hasDefaultEdges:z,debug:A}=w();if(C!=null&&C.length){if(z){const I=Bg(C,S);M(I)}A&&console.log("React Flow: trigger edge changes",C),b==null||b(C)}},addSelectedNodes:C=>{const{multiSelectionActive:b,edgeLookup:M,nodeLookup:S,triggerNodeChanges:z,triggerEdgeChanges:A}=w();if(b){const I=C.map(O=>Or(O,!0));z(I);return}z(Ls(S,new Set([...C]),!0)),A(Ls(M))},addSelectedEdges:C=>{const{multiSelectionActive:b,edgeLookup:M,nodeLookup:S,triggerNodeChanges:z,triggerEdgeChanges:A}=w();if(b){const I=C.map(O=>Or(O,!0));A(I);return}A(Ls(M,new Set([...C]))),z(Ls(S,new Set,!0))},unselectNodesAndEdges:({nodes:C,edges:b}={})=>{const{edges:M,nodes:S,nodeLookup:z,triggerNodeChanges:A,triggerEdgeChanges:I}=w(),O=C||S,R=b||M,V=[];for(const G of O){if(!G.selected)continue;const ne=z.get(G.id);ne&&(ne.selected=!1),V.push(Or(G.id,!1))}const te=[];for(const G of R)G.selected&&te.push(Or(G.id,!1));A(V),I(te)},setMinZoom:C=>{const{panZoom:b,maxZoom:M}=w();b==null||b.setScaleExtent([C,M]),j({minZoom:C})},setMaxZoom:C=>{const{panZoom:b,minZoom:M}=w();b==null||b.setScaleExtent([M,C]),j({maxZoom:C})},setTranslateExtent:C=>{var b;(b=w().panZoom)==null||b.setTranslateExtent(C),j({translateExtent:C})},resetSelectedElements:()=>{const{edges:C,nodes:b,triggerNodeChanges:M,triggerEdgeChanges:S,elementsSelectable:z}=w();if(!z)return;const A=b.reduce((O,R)=>R.selected?[...O,Or(R.id,!1)]:O,[]),I=C.reduce((O,R)=>R.selected?[...O,Or(R.id,!1)]:O,[]);M(A),S(I)},setNodeExtent:C=>{const{nodes:b,nodeLookup:M,parentLookup:S,nodeOrigin:z,elevateNodesOnSelect:A,nodeExtent:I,zIndexMode:O}=w();C[0][0]===I[0][0]&&C[0][1]===I[0][1]&&C[1][0]===I[1][0]&&C[1][1]===I[1][1]||(Td(b,M,S,{nodeOrigin:z,nodeExtent:C,elevateNodesOnSelect:A,checkEquality:!1,zIndexMode:O}),j({nodeExtent:C}))},panBy:C=>{const{transform:b,width:M,height:S,panZoom:z,translateExtent:A}=w();return x4({delta:C,panZoom:z,transform:b,translateExtent:A,width:M,height:S})},setCenter:async(C,b,M)=>{const{width:S,height:z,maxZoom:A,panZoom:I}=w();if(!I)return!1;const O=typeof(M==null?void 0:M.zoom)<"u"?M.zoom:A;return await I.setViewport({x:S/2-C*O,y:z/2-b*O,zoom:O},{duration:M==null?void 0:M.duration,ease:M==null?void 0:M.ease,interpolate:M==null?void 0:M.interpolate}),!0},cancelConnection:()=>{j({connection:{...og}})},updateConnection:C=>{j({connection:C})},reset:()=>j({...g0()})}},Object.is);function x1({initialNodes:e,initialEdges:s,defaultNodes:i,defaultEdges:a,initialWidth:o,initialHeight:c,initialMinZoom:d,initialMaxZoom:f,initialFitViewOptions:p,fitView:y,nodeOrigin:g,nodeExtent:m,zIndexMode:x,children:j}){const[w]=k.useState(()=>A3({nodes:e,edges:s,defaultNodes:i,defaultEdges:a,width:o,height:c,fitView:y,minZoom:d,maxZoom:f,fitViewOptions:p,nodeOrigin:g,nodeExtent:m,zIndexMode:x}));return n.jsx(G4,{value:w,children:n.jsx(jb,{children:n.jsx(Ab,{children:j})})})}function I3({children:e,nodes:s,edges:i,defaultNodes:a,defaultEdges:o,width:c,height:d,fitView:f,fitViewOptions:p,minZoom:y,maxZoom:g,nodeOrigin:m,nodeExtent:x,zIndexMode:j}){return k.useContext(Ka)?n.jsx(n.Fragment,{children:e}):n.jsx(x1,{initialNodes:s,initialEdges:i,defaultNodes:a,defaultEdges:o,initialWidth:c,initialHeight:d,fitView:f,initialFitViewOptions:p,initialMinZoom:y,initialMaxZoom:g,nodeOrigin:m,nodeExtent:x,zIndexMode:j,children:e})}const $3={width:"100%",height:"100%",overflow:"hidden",position:"relative",zIndex:0};function D3({nodes:e,edges:s,defaultNodes:i,defaultEdges:a,className:o,nodeTypes:c,edgeTypes:d,onNodeClick:f,onEdgeClick:p,onInit:y,onMove:g,onMoveStart:m,onMoveEnd:x,onConnect:j,onConnectStart:w,onConnectEnd:E,onClickConnectStart:C,onClickConnectEnd:b,onNodeMouseEnter:M,onNodeMouseMove:S,onNodeMouseLeave:z,onNodeContextMenu:A,onNodeDoubleClick:I,onNodeDragStart:O,onNodeDrag:R,onNodeDragStop:V,onNodesDelete:te,onEdgesDelete:G,onDelete:ne,onSelectionChange:Z,onSelectionDragStart:P,onSelectionDrag:W,onSelectionDragStop:q,onSelectionContextMenu:U,onSelectionStart:F,onSelectionEnd:D,onBeforeDelete:H,connectionMode:_,connectionLineType:L=vr.Bezier,connectionLineStyle:J,connectionLineComponent:ee,connectionLineContainerStyle:oe,deleteKeyCode:de="Backspace",selectionKeyCode:he="Shift",selectionOnDrag:Q=!1,selectionMode:ce=cl.Full,panActivationKeyCode:xe="Space",multiSelectionKeyCode:ke=dl()?"Meta":"Control",zoomActivationKeyCode:je=dl()?"Meta":"Control",snapToGrid:Ne,snapGrid:Ce,onlyRenderVisibleElements:_e=!1,selectNodesOnDrag:ze,nodesDraggable:$e,autoPanOnNodeFocus:gt,nodesConnectable:wt,nodesFocusable:ut,nodeOrigin:dt=Fg,edgesFocusable:_n,edgesReconnectable:gn,elementsSelectable:yn=!0,defaultViewport:kt=ub,minZoom:Ot=.5,maxZoom:zt=2,translateExtent:Bt=al,preventScrolling:rs=!0,nodeExtent:Mn,defaultMarkerColor:wr="#b1b1b7",zoomOnScroll:ec=!0,zoomOnPinch:El=!0,panOnScroll:_l=!1,panOnScrollSpeed:tc=.5,panOnScrollMode:ni=Ur.Free,zoomOnDoubleClick:ri=!0,panOnDrag:si=!0,onPaneClick:ii,onPaneMouseEnter:li,onPaneMouseMove:Qn,onPaneMouseLeave:Kn,onPaneScroll:Ml,onPaneContextMenu:zl,paneClickDistance:Pl=1,nodeClickDistance:Rl=0,children:Tl,onReconnect:oi,onReconnectStart:Ll,onReconnectEnd:kr,onEdgeContextMenu:ai,onEdgeDoubleClick:Nr,onEdgeMouseEnter:nc,onEdgeMouseMove:Sr,onEdgeMouseLeave:ss,reconnectRadius:is=10,onNodesChange:ci,onEdgesChange:rc,noDragClassName:sc="nodrag",noWheelClassName:ic="nowheel",noPanClassName:vn="nopan",fitView:ui,fitViewOptions:di,connectOnClick:lc,attributionPosition:Al,proOptions:Il,defaultEdgeOptions:$l,elevateNodesOnSelect:Dl=!0,elevateEdgesOnSelect:oc=!1,disableKeyboardA11y:Fl=!1,autoPanOnConnect:Ue,autoPanOnNodeDrag:ac,autoPanOnSelection:fi=!0,autoPanSpeed:Hl,connectionRadius:ls,isValidConnection:cc,onError:Ol,style:os,id:Pt,nodeDragThreshold:uc,connectionDragThreshold:Rt,viewport:dc,onViewportChange:fc,width:hc,height:as,colorMode:cs="light",debug:br,onScroll:zn,ariaLabelConfig:pc,zIndexMode:Bl="basic",...hi},Vl){const Cr=Pt||"1",Er=pb(cs),mc=k.useCallback(us=>{us.currentTarget.scrollTo({top:0,left:0,behavior:"instant"}),zn==null||zn(us)},[zn]);return n.jsx("div",{"data-testid":"rf__wrapper",...hi,onScroll:mc,style:{...os,...$3},ref:Vl,className:et(["react-flow",o,Er]),id:Pt,role:"application",children:n.jsxs(I3,{nodes:e,edges:s,width:hc,height:as,fitView:ui,fitViewOptions:di,minZoom:Ot,maxZoom:zt,nodeOrigin:dt,nodeExtent:Mn,zIndexMode:Bl,children:[n.jsx(hb,{nodes:e,edges:s,defaultNodes:i,defaultEdges:a,onConnect:j,onConnectStart:w,onConnectEnd:E,onClickConnectStart:C,onClickConnectEnd:b,nodesDraggable:$e,autoPanOnNodeFocus:gt,nodesConnectable:wt,nodesFocusable:ut,edgesFocusable:_n,edgesReconnectable:gn,elementsSelectable:yn,elevateNodesOnSelect:Dl,elevateEdgesOnSelect:oc,minZoom:Ot,maxZoom:zt,nodeExtent:Mn,onNodesChange:ci,onEdgesChange:rc,snapToGrid:Ne,snapGrid:Ce,connectionMode:_,translateExtent:Bt,connectOnClick:lc,defaultEdgeOptions:$l,fitView:ui,fitViewOptions:di,onNodesDelete:te,onEdgesDelete:G,onDelete:ne,onNodeDragStart:O,onNodeDrag:R,onNodeDragStop:V,onSelectionDrag:W,onSelectionDragStart:P,onSelectionDragStop:q,onMove:g,onMoveStart:m,onMoveEnd:x,noPanClassName:vn,nodeOrigin:dt,rfId:Cr,autoPanOnConnect:Ue,autoPanOnNodeDrag:ac,autoPanSpeed:Hl,onError:Ol,connectionRadius:ls,isValidConnection:cc,selectNodesOnDrag:ze,nodeDragThreshold:uc,connectionDragThreshold:Rt,onBeforeDelete:H,debug:br,ariaLabelConfig:pc,zIndexMode:Bl}),n.jsx(T3,{onInit:y,onNodeClick:f,onEdgeClick:p,onNodeMouseEnter:M,onNodeMouseMove:S,onNodeMouseLeave:z,onNodeContextMenu:A,onNodeDoubleClick:I,nodeTypes:c,edgeTypes:d,connectionLineType:L,connectionLineStyle:J,connectionLineComponent:ee,connectionLineContainerStyle:oe,selectionKeyCode:he,selectionOnDrag:Q,selectionMode:ce,deleteKeyCode:de,multiSelectionKeyCode:ke,panActivationKeyCode:xe,zoomActivationKeyCode:je,onlyRenderVisibleElements:_e,defaultViewport:kt,translateExtent:Bt,minZoom:Ot,maxZoom:zt,preventScrolling:rs,zoomOnScroll:ec,zoomOnPinch:El,zoomOnDoubleClick:ri,panOnScroll:_l,panOnScrollSpeed:tc,panOnScrollMode:ni,panOnDrag:si,autoPanOnSelection:fi,onPaneClick:ii,onPaneMouseEnter:li,onPaneMouseMove:Qn,onPaneMouseLeave:Kn,onPaneScroll:Ml,onPaneContextMenu:zl,paneClickDistance:Pl,nodeClickDistance:Rl,onSelectionContextMenu:U,onSelectionStart:F,onSelectionEnd:D,onReconnect:oi,onReconnectStart:Ll,onReconnectEnd:kr,onEdgeContextMenu:ai,onEdgeDoubleClick:Nr,onEdgeMouseEnter:nc,onEdgeMouseMove:Sr,onEdgeMouseLeave:ss,reconnectRadius:is,defaultMarkerColor:wr,noDragClassName:sc,noWheelClassName:ic,noPanClassName:vn,rfId:Cr,disableKeyboardA11y:Fl,nodeExtent:Mn,viewport:dc,onViewportChange:fc,nodesDraggable:$e}),n.jsx(cb,{onSelectionChange:Z}),Tl,n.jsx(sb,{proOptions:Il,position:Al}),n.jsx(rb,{rfId:Cr,disableKeyboardA11y:Fl})]})})}var F3=Wg(D3);function H3(e){const[s,i]=k.useState(e),a=k.useCallback(o=>i(c=>Og(o,c)),[]);return[s,i,a]}function O3(e){const[s,i]=k.useState(e),a=k.useCallback(o=>i(c=>Bg(o,c)),[]);return[s,i,a]}function B3({dimensions:e,lineWidth:s,variant:i,className:a}){return n.jsx("path",{strokeWidth:s,d:`M${e[0]/2} 0 V${e[1]} M0 ${e[1]/2} H${e[0]}`,className:et(["react-flow__background-pattern",i,a])})}function V3({radius:e,className:s}){return n.jsx("circle",{cx:e,cy:e,r:e,className:et(["react-flow__background-pattern","dots",s])})}var Bn;(function(e){e.Lines="lines",e.Dots="dots",e.Cross="cross"})(Bn||(Bn={}));const W3={[Bn.Dots]:1,[Bn.Lines]:1,[Bn.Cross]:6},q3=e=>({transform:e.transform,patternId:`pattern-${e.rfId}`});function g1({id:e,variant:s=Bn.Dots,gap:i=20,size:a,lineWidth:o=1,offset:c=0,color:d,bgColor:f,style:p,className:y,patternClassName:g}){const m=k.useRef(null),{transform:x,patternId:j}=Te(q3,Qe),w=a||W3[s],E=s===Bn.Dots,C=s===Bn.Cross,b=Array.isArray(i)?i:[i,i],M=[b[0]*x[2]||1,b[1]*x[2]||1],S=w*x[2],z=Array.isArray(c)?c:[c,c],A=C?[S,S]:M,I=[z[0]*x[2]+A[0]/2,z[1]*x[2]+A[1]/2],O=`${j}${e||""}`;return n.jsxs("svg",{className:et(["react-flow__background",y]),style:{...p,...Za,"--xy-background-color-props":f,"--xy-background-pattern-color-props":d},ref:m,"data-testid":"rf__background",children:[n.jsx("pattern",{id:O,x:x[0]%M[0],y:x[1]%M[1],width:M[0],height:M[1],patternUnits:"userSpaceOnUse",patternTransform:`translate(-${I[0]},-${I[1]})`,children:E?n.jsx(V3,{radius:S/2,className:g}):n.jsx(B3,{dimensions:A,lineWidth:o,variant:s,className:g})}),n.jsx("rect",{x:"0",y:"0",width:"100%",height:"100%",fill:`url(#${O})`})]})}g1.displayName="Background";const U3=k.memo(g1);function X3(){return n.jsx("svg",{xmlns:"http://www.w3.org/2000/svg",viewBox:"0 0 32 32",children:n.jsx("path",{d:"M32 18.133H18.133V32h-4.266V18.133H0v-4.266h13.867V0h4.266v13.867H32z"})})}function Y3(){return n.jsx("svg",{xmlns:"http://www.w3.org/2000/svg",viewBox:"0 0 32 5",children:n.jsx("path",{d:"M0 0h32v4.2H0z"})})}function Q3(){return n.jsx("svg",{xmlns:"http://www.w3.org/2000/svg",viewBox:"0 0 32 30",children:n.jsx("path",{d:"M3.692 4.63c0-.53.4-.938.939-.938h5.215V0H4.708C2.13 0 0 2.054 0 4.63v5.216h3.692V4.631zM27.354 0h-5.2v3.692h5.17c.53 0 .984.4.984.939v5.215H32V4.631A4.624 4.624 0 0027.354 0zm.954 24.83c0 .532-.4.94-.939.94h-5.215v3.768h5.215c2.577 0 4.631-2.13 4.631-4.707v-5.139h-3.692v5.139zm-23.677.94c-.531 0-.939-.4-.939-.94v-5.138H0v5.139c0 2.577 2.13 4.707 4.708 4.707h5.138V25.77H4.631z"})})}function K3(){return n.jsx("svg",{xmlns:"http://www.w3.org/2000/svg",viewBox:"0 0 25 32",children:n.jsx("path",{d:"M21.333 10.667H19.81V7.619C19.81 3.429 16.38 0 12.19 0 8 0 4.571 3.429 4.571 7.619v3.048H3.048A3.056 3.056 0 000 13.714v15.238A3.056 3.056 0 003.048 32h18.285a3.056 3.056 0 003.048-3.048V13.714a3.056 3.056 0 00-3.048-3.047zM12.19 24.533a3.056 3.056 0 01-3.047-3.047 3.056 3.056 0 013.047-3.048 3.056 3.056 0 013.048 3.048 3.056 3.056 0 01-3.048 3.047zm4.724-13.866H7.467V7.619c0-2.59 2.133-4.724 4.723-4.724 2.591 0 4.724 2.133 4.724 4.724v3.048z"})})}function G3(){return n.jsx("svg",{xmlns:"http://www.w3.org/2000/svg",viewBox:"0 0 25 32",children:n.jsx("path",{d:"M21.333 10.667H19.81V7.619C19.81 3.429 16.38 0 12.19 0c-4.114 1.828-1.37 2.133.305 2.438 1.676.305 4.42 2.59 4.42 5.181v3.048H3.047A3.056 3.056 0 000 13.714v15.238A3.056 3.056 0 003.048 32h18.285a3.056 3.056 0 003.048-3.048V13.714a3.056 3.056 0 00-3.048-3.047zM12.19 24.533a3.056 3.056 0 01-3.047-3.047 3.056 3.056 0 013.047-3.048 3.056 3.056 0 013.048 3.048 3.056 3.056 0 01-3.048 3.047z"})})}function na({children:e,className:s,...i}){return n.jsx("button",{type:"button",className:et(["react-flow__controls-button",s]),...i,children:e})}const Z3=e=>({isInteractive:e.nodesDraggable||e.nodesConnectable||e.elementsSelectable,minZoomReached:e.transform[2]<=e.minZoom,maxZoomReached:e.transform[2]>=e.maxZoom,ariaLabelConfig:e.ariaLabelConfig});function y1({style:e,showZoom:s=!0,showFitView:i=!0,showInteractive:a=!0,fitViewOptions:o,onZoomIn:c,onZoomOut:d,onFitView:f,onInteractiveChange:p,className:y,children:g,position:m="bottom-left",orientation:x="vertical","aria-label":j}){const w=Ve(),{isInteractive:E,minZoomReached:C,maxZoomReached:b,ariaLabelConfig:M}=Te(Z3,Qe),{zoomIn:S,zoomOut:z,fitView:A}=Ga(),I=()=>{S(),c==null||c()},O=()=>{z(),d==null||d()},R=()=>{A(o),f==null||f()},V=()=>{w.setState({nodesDraggable:!E,nodesConnectable:!E,elementsSelectable:!E}),p==null||p(!E)},te=x==="horizontal"?"horizontal":"vertical";return n.jsxs(Zs,{className:et(["react-flow__controls",te,y]),position:m,style:e,"data-testid":"rf__controls","aria-label":j??M["controls.ariaLabel"],children:[s&&n.jsxs(n.Fragment,{children:[n.jsx(na,{onClick:I,className:"react-flow__controls-zoomin",title:M["controls.zoomIn.ariaLabel"],"aria-label":M["controls.zoomIn.ariaLabel"],disabled:b,children:n.jsx(X3,{})}),n.jsx(na,{onClick:O,className:"react-flow__controls-zoomout",title:M["controls.zoomOut.ariaLabel"],"aria-label":M["controls.zoomOut.ariaLabel"],disabled:C,children:n.jsx(Y3,{})})]}),i&&n.jsx(na,{className:"react-flow__controls-fitview",onClick:R,title:M["controls.fitView.ariaLabel"],"aria-label":M["controls.fitView.ariaLabel"],children:n.jsx(Q3,{})}),a&&n.jsx(na,{className:"react-flow__controls-interactive",onClick:V,title:M["controls.interactive.ariaLabel"],"aria-label":M["controls.interactive.ariaLabel"],children:E?n.jsx(G3,{}):n.jsx(K3,{})}),g]})}y1.displayName="Controls";const J3=k.memo(y1);function eC({id:e,x:s,y:i,width:a,height:o,style:c,color:d,strokeColor:f,strokeWidth:p,className:y,borderRadius:g,shapeRendering:m,selected:x,onClick:j}){const{background:w,backgroundColor:E}=c||{},C=d||w||E;return n.jsx("rect",{className:et(["react-flow__minimap-node",{selected:x},y]),x:s,y:i,rx:g,ry:g,width:a,height:o,style:{fill:C,stroke:f,strokeWidth:p},shapeRendering:m,onClick:j?b=>j(b,e):void 0})}const tC=k.memo(eC),nC=e=>e.nodes.map(s=>s.id),hd=e=>e instanceof Function?e:()=>e;function rC({nodeStrokeColor:e,nodeColor:s,nodeClassName:i="",nodeBorderRadius:a=5,nodeStrokeWidth:o,nodeComponent:c=tC,onClick:d}){const f=Te(nC,Qe),p=hd(s),y=hd(e),g=hd(i),m=typeof window>"u"||window.chrome?"crispEdges":"geometricPrecision";return n.jsx(n.Fragment,{children:f.map(x=>n.jsx(iC,{id:x,nodeColorFunc:p,nodeStrokeColorFunc:y,nodeClassNameFunc:g,nodeBorderRadius:a,nodeStrokeWidth:o,NodeComponent:c,onClick:d,shapeRendering:m},x))})}function sC({id:e,nodeColorFunc:s,nodeStrokeColorFunc:i,nodeClassNameFunc:a,nodeBorderRadius:o,nodeStrokeWidth:c,shapeRendering:d,NodeComponent:f,onClick:p}){const{node:y,x:g,y:m,width:x,height:j}=Te(w=>{const E=w.nodeLookup.get(e);if(!E)return{node:void 0,x:0,y:0,width:0,height:0};const C=E.internals.userNode,{x:b,y:M}=E.internals.positionAbsolute,{width:S,height:z}=xn(C);return{node:C,x:b,y:M,width:S,height:z}},Qe);return!y||y.hidden||!pg(y)?null:n.jsx(f,{x:g,y:m,width:x,height:j,style:y.style,selected:!!y.selected,className:a(y),color:s(y),borderRadius:o,strokeColor:i(y),strokeWidth:c,shapeRendering:d,onClick:p,id:y.id})}const iC=k.memo(sC);var lC=k.memo(rC);const oC=200,aC=150,cC=e=>!e.hidden,uC=e=>{const s={x:-e.transform[0]/e.transform[2],y:-e.transform[1]/e.transform[2],width:e.width/e.transform[2],height:e.height/e.transform[2]};let i=!1;for(const a of e.nodeLookup.values())if(!a.hidden){i=!0;break}return{viewBB:s,boundingRect:i?dg(Sl(e.nodeLookup,{filter:cC}),s):s,rfId:e.rfId,panZoom:e.panZoom,translateExtent:e.translateExtent,flowWidth:e.width,flowHeight:e.height,ariaLabelConfig:e.ariaLabelConfig}},y0=(e,s)=>e.x===s.x&&e.y===s.y&&e.width===s.width&&e.height===s.height,dC=(e,s)=>y0(e.viewBB,s.viewBB)&&y0(e.boundingRect,s.boundingRect)&&e.rfId===s.rfId&&e.panZoom===s.panZoom&&e.translateExtent===s.translateExtent&&e.flowWidth===s.flowWidth&&e.flowHeight===s.flowHeight&&e.ariaLabelConfig===s.ariaLabelConfig,fC="react-flow__minimap-desc";function v1({style:e,className:s,nodeStrokeColor:i,nodeColor:a,nodeClassName:o="",nodeBorderRadius:c=5,nodeStrokeWidth:d,nodeComponent:f,bgColor:p,maskColor:y,maskStrokeColor:g,maskStrokeWidth:m,position:x="bottom-right",onClick:j,onNodeClick:w,pannable:E=!1,zoomable:C=!1,ariaLabel:b,inversePan:M,zoomStep:S=1,offsetScale:z=5}){const A=Ve(),I=k.useRef(null),{boundingRect:O,panZoom:R,viewBB:V,rfId:te,translateExtent:G,flowWidth:ne,flowHeight:Z,ariaLabelConfig:P}=Te(uC,dC),W=(e==null?void 0:e.width)??oC,q=(e==null?void 0:e.height)??aC,U=O.width/W,F=O.height/q,D=Math.max(U,F),H=D*W,_=D*q,L=z*D,J=O.x-(H-O.width)/2-L,ee=O.y-(_-O.height)/2-L,oe=H+L*2,de=_+L*2,he=`${fC}-${te}`,Q=k.useRef(0),ce=k.useRef();Q.current=D,k.useEffect(()=>{const Ce=A.getState().panZoom;if(I.current&&Ce)return ce.current=b4({domNode:I.current,panZoom:Ce,getTransform:()=>A.getState().transform,getViewScale:()=>Q.current}),()=>{var _e;(_e=ce.current)==null||_e.destroy()}},[R]),k.useEffect(()=>{var Ce;(Ce=ce.current)==null||Ce.update({translateExtent:G,width:ne,height:Z,inversePan:M,pannable:E,zoomStep:S,zoomable:C})},[E,C,M,S,G,ne,Z]);const xe=j?Ce=>{var $e;const[_e,ze]=(($e=ce.current)==null?void 0:$e.pointer(Ce))||[0,0];j(Ce,{x:_e,y:ze})}:void 0,ke=k.useCallback((Ce,_e)=>{const ze=A.getState().nodeLookup.get(_e).internals.userNode;w==null||w(Ce,ze)},[w]),je=w?ke:void 0,Ne=b??P["minimap.ariaLabel"];return n.jsx(Zs,{position:x,style:{...e,"--xy-minimap-background-color-props":typeof p=="string"?p:void 0,"--xy-minimap-mask-background-color-props":typeof y=="string"?y:void 0,"--xy-minimap-mask-stroke-color-props":typeof g=="string"?g:void 0,"--xy-minimap-mask-stroke-width-props":typeof m=="number"?m*D:void 0,"--xy-minimap-node-background-color-props":typeof a=="string"?a:void 0,"--xy-minimap-node-stroke-color-props":typeof i=="string"?i:void 0,"--xy-minimap-node-stroke-width-props":typeof d=="number"?d:void 0},className:et(["react-flow__minimap",s]),"data-testid":"rf__minimap",children:n.jsxs("svg",{width:W,height:q,viewBox:`${J} ${ee} ${oe} ${de}`,className:"react-flow__minimap-svg",role:"img","aria-labelledby":he,ref:I,onClick:xe,children:[Ne&&n.jsx("title",{id:he,children:Ne}),n.jsx(lC,{onClick:je,nodeColor:a,nodeStrokeColor:i,nodeBorderRadius:c,nodeClassName:o,nodeStrokeWidth:d,nodeComponent:f}),n.jsx("path",{className:"react-flow__minimap-mask",d:`M${J-L},${ee-L}h${oe+L*2}v${de+L*2}h${-oe-L*2}z
-        M${V.x},${V.y}h${V.width}v${V.height}h${-V.width}z`,fillRule:"evenodd",pointerEvents:"none"})]})})}v1.displayName="MiniMap";const hC=k.memo(v1),pC=e=>s=>e?`${Math.max(1/s.transform[2],1)}`:void 0,mC={[Gs.Line]:"right",[Gs.Handle]:"bottom-right"};function xC({nodeId:e,position:s,variant:i=Gs.Handle,className:a,style:o=void 0,children:c,color:d,minWidth:f=10,minHeight:p=10,maxWidth:y=Number.MAX_VALUE,maxHeight:g=Number.MAX_VALUE,keepAspectRatio:m=!1,resizeDirection:x,autoScale:j=!0,shouldResize:w,onResizeStart:E,onResize:C,onResizeEnd:b}){const M=Qg(),S=typeof e=="string"?e:M,z=Ve(),A=k.useRef(null),I=i===Gs.Handle,O=Te(k.useCallback(pC(I&&j),[I,j]),Qe),R=k.useRef(null),V=s??mC[i];k.useEffect(()=>{if(!(!A.current||!S))return R.current||(R.current=D4({domNode:A.current,nodeId:S,getStoreItems:()=>{const{nodeLookup:G,transform:ne,snapGrid:Z,snapToGrid:P,nodeOrigin:W,domNode:q}=z.getState();return{nodeLookup:G,transform:ne,snapGrid:Z,snapToGrid:P,nodeOrigin:W,paneDomNode:q}},onChange:(G,ne)=>{const{triggerNodeChanges:Z,nodeLookup:P,parentLookup:W,nodeOrigin:q}=z.getState(),U=[],F={x:G.x,y:G.y},D=P.get(S);if(D&&D.expandParent&&D.parentId){const H=D.origin??q,_=G.width??D.measured.width??0,L=G.height??D.measured.height??0,J={id:D.id,parentId:D.parentId,rect:{width:_,height:L,...mg({x:G.x??D.position.x,y:G.y??D.position.y},{width:_,height:L},D.parentId,P,H)}},ee=wf([J],P,W,q);U.push(...ee),F.x=G.x?Math.max(H[0]*_,G.x):void 0,F.y=G.y?Math.max(H[1]*L,G.y):void 0}if(F.x!==void 0&&F.y!==void 0){const H={id:S,type:"position",position:{...F}};U.push(H)}if(G.width!==void 0&&G.height!==void 0){const _={id:S,type:"dimensions",resizing:!0,setAttributes:x?x==="horizontal"?"width":"height":!0,dimensions:{width:G.width,height:G.height}};U.push(_)}for(const H of ne){const _={...H,type:"position"};U.push(_)}Z(U)},onEnd:({width:G,height:ne})=>{const Z={id:S,type:"dimensions",resizing:!1,dimensions:{width:G,height:ne}};z.getState().triggerNodeChanges([Z])}})),R.current.update({controlPosition:V,boundaries:{minWidth:f,minHeight:p,maxWidth:y,maxHeight:g},keepAspectRatio:m,resizeDirection:x,onResizeStart:E,onResize:C,onResizeEnd:b,shouldResize:w}),()=>{var G;(G=R.current)==null||G.destroy()}},[V,f,p,y,g,m,E,C,b,w]);const te=V.split("-");return n.jsx("div",{className:et(["react-flow__resize-control","nodrag",...te,i,a]),ref:A,style:{...o,scale:O,...d&&{[I?"backgroundColor":"borderColor"]:d}},children:c})}k.memo(xC);const Id=[{kind:"start",name:"流程开始",icon:nj,color:"#3370ff",cat:"基础",desc:"用户输入的问题和文件",dev:"todo"},{kind:"answer",name:"指定回复",icon:Ej,color:"#12b76a",cat:"基础",desc:"向用户输出固定或拼接的内容",dev:"todo"},{kind:"llm",name:"AI 对话",icon:yl,color:"#7a5af8",cat:"AI 能力",desc:"调用大模型生成回复",dev:"partial"},{kind:"classify",name:"问题分类",icon:Hj,color:"#7a5af8",cat:"AI 能力",desc:"按语义把问题分到不同分支",dev:"todo"},{kind:"extract",name:"文本内容提取",icon:G2,color:"#7a5af8",cat:"AI 能力",desc:"从文本中抽取结构化字段",dev:"todo"},{kind:"rewrite",name:"问题优化",icon:Ha,color:"#7a5af8",cat:"AI 能力",desc:"结合上下文补全和改写问题",dev:"todo"},{kind:"agent",name:"工具调用",icon:jl,color:"#0e9384",cat:"AI 能力",desc:"让模型自主选择并调用工具",dev:"todo"},{kind:"kb",name:"知识库搜索",icon:nl,color:"#12b76a",cat:"知识",desc:"语义 / 全文 / 混合检索",dev:"ready"},{kind:"doc_parse",name:"文档解析",icon:fj,color:"#12b76a",cat:"知识",desc:"读取用户上传文件的文本",dev:"ready"},{kind:"ifelse",name:"判断器",icon:gj,color:"#f79009",cat:"逻辑",desc:"按条件进入不同分支",dev:"todo"},{kind:"loop",name:"循环",icon:Aj,color:"#f79009",cat:"逻辑",desc:"对数组逐项执行子流程",dev:"todo"},{kind:"parallel",name:"并行",icon:Aj,color:"#f79009",cat:"逻辑",desc:"几件不同的事同时做，例如同时查两个知识库。最多 5 支，人为拆路",dev:"ready"},{kind:"join",name:"汇合",icon:lj,color:"#f79009",cat:"逻辑",desc:"等各支做完，把结果拼起来再往下走",dev:"ready"},{kind:"var",name:"变量更新",icon:Uj,color:"#f79009",cat:"逻辑",desc:"修改全局或节点变量",dev:"todo"},{kind:"template",name:"文本拼接",icon:lj,color:"#f79009",cat:"逻辑",desc:"用模板组合多个变量",dev:"todo"},{kind:"code",name:"代码运行",icon:ex,color:"#f79009",cat:"逻辑",desc:"沙箱执行 JS / Python",dev:"todo"},{kind:"form",name:"表单输入",icon:ax,color:"#dd2590",cat:"交互",desc:"暂停流程，让用户填写表单",dev:"todo"},{kind:"choice",name:"用户选择",icon:Nj,color:"#dd2590",cat:"交互",desc:"暂停流程，让用户确认或选择",dev:"todo"},{kind:"http",name:"HTTP 请求",icon:ti,color:"#3370ff",cat:"外部",desc:"调用业务系统接口",dev:"todo"},{kind:"tool",name:"工具",icon:Lj,color:"#3370ff",cat:"外部",desc:"使用工具库中的工具",dev:"todo"},{kind:"subapp",name:"子应用",icon:Pj,color:"#3370ff",cat:"外部",desc:"调用另一个已发布应用",dev:"todo"},{kind:"export",name:"导出文件",icon:Ia,color:"#3370ff",cat:"外部",desc:"按模板生成 Word / PDF / Excel",dev:"todo"},{kind:"sys",name:"系统配置",icon:Jd,color:"#667085",cat:"基础",desc:"开场白、全局变量、文件上传",dev:"partial"}],hl=Object.fromEntries(Id.map(e=>[e.kind,e])),gC={idle:"var(--border)",running:"#3370ff",success:"#12b76a",waiting:"#dd2590",skipped:"var(--border)"};function yC({s:e}){return e==="running"?n.jsx(jr,{size:15,className:"spin",color:"#3370ff"}):e==="success"?n.jsx(fn,{size:15,color:"#12b76a"}):e==="waiting"?n.jsx(nx,{size:15,color:"#dd2590"}):null}const vC=k.memo(function({data:s,selected:i}){const a=hl[s.kind],o=a.icon,c=s.status??"idle",d=s.kind==="start"||s.kind==="sys";return n.jsxs("div",{style:{width:248,background:"#fff",borderRadius:12,padding:"10px 12px 12px",border:`1.5px solid ${i?"var(--primary)":gC[c]}`,boxShadow:i?"0 0 0 3px var(--primary-50), var(--shadow)":"var(--shadow)",opacity:c==="skipped"?.45:1,transition:"border-color .2s, opacity .2s"},children:[d?null:n.jsx(Xr,{type:"target",position:we.Left,style:{top:22}}),n.jsxs("div",{className:"row",style:{gap:8},children:[n.jsx("span",{className:"avatar-tile sm",style:{background:a.color,width:24,height:24},children:n.jsx(o,{size:13})}),n.jsx("strong",{style:{fontSize:13},className:"grow ellipsis",children:s.title}),s.ms&&c==="success"?n.jsxs("span",{className:"faint",style:{fontSize:11},children:[s.ms,"ms"]}):null,n.jsx(yC,{s:c})]}),s.lines.length?n.jsx("div",{style:{marginTop:8,display:"flex",flexDirection:"column",gap:4},children:s.lines.map(f=>n.jsx("div",{className:"ellipsis",style:{fontSize:12,color:"var(--text-3)",background:"var(--bg-soft)",borderRadius:6,padding:"3px 8px"},children:f},f))}):null,s.branches?n.jsx("div",{style:{marginTop:8,display:"flex",flexDirection:"column",gap:4},children:s.branches.map((f,p)=>n.jsxs("div",{style:{position:"relative",fontSize:12,padding:"4px 8px",border:"1px solid var(--border)",borderRadius:6,marginRight:-12,borderRight:0,borderTopRightRadius:0,borderBottomRightRadius:0},children:[n.jsx("span",{style:{color:a.color,fontWeight:600,marginRight:6},children:s.kind==="ifelse"?p===0?"IF":"ELSE":`#${p+1}`}),f,n.jsx(Xr,{type:"source",id:`b${p}`,position:we.Right,style:{right:-5}})]},f))}):s.kind!=="sys"&&s.kind!=="answer"?n.jsx(Xr,{type:"source",position:we.Right,style:{top:22}}):null]})}),jC={flow:vC};function Ae(e,s,i,a,o,c=[],d){return{id:e,type:"flow",position:{x:i,y:a},data:{kind:s,title:o,lines:c,branches:d}}}function Ie(e,s,i){return{id:`${e}-${i??"o"}-${s}`,source:e,target:s,sourceHandle:i}}const wC={nodes:[Ae("sys","sys",0,-170,"系统配置",["开场白 · 全局变量 2 个","允许上传参考资料"]),Ae("start","start",0,40,"流程开始",["用户问题","上传文件"]),Ae("form","form",320,20,"收集报告需求",["报告主题 · 读者 · 篇幅","是否联网补充"]),Ae("kb","kb",640,-70,"检索行业研究库",["行业研究库 · 混合检索","引用上限 8000 · Rerank"]),Ae("web","tool",640,130,"联网搜索最新动态",["工具：联网搜索","近 90 天"]),Ae("outline","llm",960,20,"生成大纲",["Qwen3-Max · 温度 0.3","引用：知识库 + 联网"]),Ae("confirm","choice",1280,20,"确认大纲",[],["确认，开始撰写","修改后重新生成"]),Ae("loop","loop",1600,-60,"逐章撰写",["遍历：大纲.章节列表","并行 3 · 内含 AI 对话"]),Ae("merge","template",1920,-60,"合并全文与引用",["模板：报告正文 + 参考文献"]),Ae("export","export",2240,-60,"导出 Word",["模板：公司研究报告 v2","格式：docx"]),Ae("answer","answer",2560,-60,"输出报告",["{{合并全文}} + 下载链接"])],edges:[Ie("start","form"),Ie("form","kb"),Ie("form","web"),Ie("kb","outline"),Ie("web","outline"),Ie("outline","confirm"),Ie("confirm","loop","b0"),Ie("confirm","outline","b1"),Ie("loop","merge"),Ie("merge","export"),Ie("export","answer")]},kC={nodes:[Ae("sys","sys",0,-170,"系统配置",["必须上传文件 · PDF / DOCX"]),Ae("start","start",0,40,"流程开始",["用户问题","上传文件"]),Ae("parse","doc_parse",320,40,"解析合同文本",["OCR：自动","保留条款编号"]),Ae("extract","extract",640,40,"提取合同要素",["合同类型 · 甲乙方","金额 · 期限 · 付款方式"]),Ae("cls","classify",960,20,"识别合同类型",[],["采购合同","销售合同","服务 / 技术合同","其他"]),Ae("kb1","kb",1280,-140,"检索采购条款库",["法务条款库 · 标签：采购"]),Ae("kb2","kb",1280,40,"检索销售条款库",["法务条款库 · 标签：销售"]),Ae("kb3","kb",1280,220,"检索服务条款库",["法务条款库 · 标签：服务"]),Ae("other","answer",1280,400,"暂不支持",["该类型请发起人工审校"]),Ae("review","llm",1600,40,"逐条比对与风险分级",["DeepSeek-R1 · JSON 输出","高 / 中 / 低 + 修改建议"]),Ae("if","ifelse",1920,40,"存在高风险条款？",[],["高风险数量 > 0","否则"]),Ae("notify","tool",2240,-60,"通知法务负责人",["工具：飞书消息通知","法务部 · 王律"]),Ae("out1","answer",2560,-60,"输出风险报告",["风险清单 + 修改建议"]),Ae("out2","answer",2240,160,"输出审校结论",["未发现高风险条款"])],edges:[Ie("start","parse"),Ie("parse","extract"),Ie("extract","cls"),Ie("cls","kb1","b0"),Ie("cls","kb2","b1"),Ie("cls","kb3","b2"),Ie("cls","other","b3"),Ie("kb1","review"),Ie("kb2","review"),Ie("kb3","review"),Ie("review","if"),Ie("if","notify","b0"),Ie("if","out2","b1"),Ie("notify","out1")]},NC={nodes:[Ae("start","start",0,40,"流程开始",["用户问题"]),Ae("form","form",320,40,"选择项目与周期",["项目 · 起止日期"]),Ae("http","http",640,-40,"拉取项目进度",["GET /pm/projects/{id}/tasks"]),Ae("sql","tool",640,130,"查询经营数据",["工具：经营数据查询","只读 BI 数仓"]),Ae("code","code",960,40,"计算环比与延期",["Python · 输出 metrics"]),Ae("llm","llm",1280,40,"撰写周报",["Qwen3-Max","模板：PMO 周报"]),Ae("answer","answer",1600,40,"输出周报",["{{撰写周报.回复}}"])],edges:[Ie("start","form"),Ie("form","http"),Ie("form","sql"),Ie("http","code"),Ie("sql","code"),Ie("code","llm"),Ie("llm","answer")]};function SC(e){const s=e==="app-contract"?kC:e==="app-weekly"?NC:wC;return{nodes:s.nodes.map(i=>({...i,data:{...i.data}})),edges:s.edges.map(i=>({...i}))}}const v0={start:'用户问题 = "帮我写一份储能行业竞争格局报告"',form:'{ 主题: "2026 年储能行业竞争格局", 读者: "公司管理层", 篇幅: "约 6000 字", 联网: true }',kb:"召回 14 条 → Rerank 保留 8 条（最高 0.92）",tool:"返回 6 条结果（来源：能源局、高工储能、上市公司公告）",llm:"生成 1,860 tokens",choice:"用户选择：确认，开始撰写",loop:"4 / 4 章完成（并行 3）",template:"正文 6,240 字 · 参考文献 14 条",export:"2026储能行业竞争格局.docx（312 KB）",answer:"已输出",doc_parse:"解析 18 页 · 42 个条款",extract:'{ 类型: "采购", 甲方: "知枢储能", 金额: "¥ 3,860,000", 期限: "2026-11 ~ 2027-10" }',classify:"命中分支：采购合同（置信度 0.96）",ifelse:"高风险数量 = 2 → IF",http:"200 OK · 37 条任务",code:"{ 完成率: 0.82, 延期: 3 }"},bC=["classify","ifelse","choice"],CC=["form","choice"];function EC(e,s){const i=new Map(e.map(g=>[g.id,g])),a=new Map,o=s.filter(g=>{const m=i.get(g.source);return!m||!bC.includes(m.data.kind)||g.sourceHandle==="b0"}),c=new Set(["start"]);let d=!0;for(;d;){d=!1;for(const g of o)c.has(g.source)&&!c.has(g.target)&&(c.add(g.target),d=!0)}const f=o.filter(g=>c.has(g.source)&&c.has(g.target));for(const g of c)a.set(g,0);for(const g of f)a.set(g.target,(a.get(g.target)??0)+1);const p=[];let y=[...c].filter(g=>a.get(g)===0);for(;y.length;){p.push(y);const g=[];for(const m of y)for(const x of f.filter(j=>j.source===m))a.set(x.target,(a.get(x.target)??0)-1),a.get(x.target)===0&&g.push(x.target);y=g}return p}function _C({onAdd:e,onClose:s}){const[i,a]=k.useState(""),o=[...new Set(Id.filter(c=>c.kind!=="sys").map(c=>c.cat))];return n.jsxs("div",{className:"card",style:{width:260,maxHeight:"calc(100vh - 160px)",overflow:"auto",boxShadow:"var(--shadow-lg)",padding:12},children:[n.jsxs("div",{className:"row",style:{marginBottom:8},children:[n.jsx("strong",{className:"grow",children:"节点库"}),n.jsx("button",{className:"btn ghost sm icon","aria-label":"关闭节点库",onClick:s,children:n.jsx(Yn,{size:14})})]}),n.jsxs("div",{className:"search-box",style:{marginBottom:8},children:[n.jsx(qn,{size:14}),n.jsx("input",{className:"input sm",placeholder:"搜索节点",value:i,onChange:c=>a(c.target.value)})]}),o.map(c=>{const d=Id.filter(f=>f.cat===c&&f.kind!=="sys"&&(!i||f.name.includes(i)));return d.length?n.jsxs("div",{style:{marginBottom:8},children:[n.jsx("div",{className:"faint",style:{margin:"6px 4px"},children:c}),d.map(f=>n.jsxs("div",{draggable:!0,onDragStart:p=>{p.dataTransfer.setData("application/zs-node",f.kind),p.dataTransfer.effectAllowed="move"},onClick:()=>e(f.kind),className:"sub-link",style:{cursor:"grab",alignItems:"flex-start"},title:"点击添加或拖到画布",children:[n.jsx("span",{className:"avatar-tile sm",style:{background:f.color,width:22,height:22},children:n.jsx(f.icon,{size:12})}),n.jsxs("div",{className:"grow",children:[n.jsxs("div",{style:{fontSize:13},children:[f.name,n.jsx(De,{s:f.dev})]}),n.jsx("div",{className:"faint",style:{fontSize:11},children:f.desc})]})]},f.kind))]},c):null})]})}function Hr({value:e}){return n.jsxs("select",{className:"select sm",defaultValue:e,children:[n.jsx("option",{children:e}),n.jsx("option",{children:"{{流程开始.用户问题}}"}),n.jsx("option",{children:"{{收集报告需求.主题}}"}),n.jsx("option",{children:"{{检索行业研究库.引用内容}}"}),n.jsx("option",{children:"{{全局变量.用户部门}}"})]})}function MC({node:e,onChange:s,onDelete:i}){const a=hl[e.data.kind],o=e.data.kind,[c,d]=k.useState(8e3),[f,p]=k.useState(.4);return n.jsxs("div",{style:{display:"flex",flexDirection:"column",height:"100%"},children:[n.jsxs("div",{className:"row",style:{padding:"14px 16px",borderBottom:"1px solid var(--border)"},children:[n.jsx("span",{className:"avatar-tile sm",style:{background:a.color},children:n.jsx(a.icon,{size:14})}),n.jsx("input",{className:"input sm grow",style:{fontWeight:600,border:"1px solid transparent"},value:e.data.title,onChange:y=>s({title:y.target.value}),"aria-label":"节点名称"}),n.jsx(De,{s:a.dev})]}),n.jsxs("div",{style:{flex:1,overflow:"auto",padding:16},children:[n.jsx("p",{className:"faint",style:{marginBottom:14},children:a.desc}),o==="sys"?n.jsxs(n.Fragment,{children:[n.jsx(ae,{label:"开场白",children:n.jsx("textarea",{className:"textarea",style:{minHeight:60},defaultValue:"告诉我报告主题、读者和篇幅，我会先给出大纲供你确认。"})}),n.jsx(ae,{label:"全局变量",hint:"对话开始前由用户或 API 传入",children:n.jsx("table",{className:"table",style:{fontSize:12},children:n.jsxs("tbody",{children:[n.jsxs("tr",{children:[n.jsx("td",{className:"mono",children:"user_dept"}),n.jsx("td",{children:"用户部门"}),n.jsx("td",{children:n.jsx(le,{children:"系统注入"})})]}),n.jsxs("tr",{children:[n.jsx("td",{className:"mono",children:"style"}),n.jsx("td",{children:"行文风格"}),n.jsx("td",{children:n.jsx(le,{children:"下拉"})})]})]})})}),n.jsxs("div",{className:"col",style:{gap:10},children:[n.jsxs("div",{className:"row",children:[n.jsx("span",{className:"grow",children:"允许上传文件"}),n.jsx(Pe,{on:!0,onChange:()=>{},label:"上传"})]}),n.jsxs("div",{className:"row",children:[n.jsx("span",{className:"grow",children:"猜你想问"}),n.jsx(Pe,{on:!0,onChange:()=>{},label:"猜你想问"})]}),n.jsxs("div",{className:"row",children:[n.jsx("span",{className:"grow",children:"语音输入"}),n.jsx(Pe,{on:!1,onChange:()=>{},label:"语音"})]})]})]}):null,o==="start"?n.jsx(ae,{label:"输出",children:n.jsxs("div",{className:"col",children:[n.jsx(le,{children:"用户问题 · string"}),n.jsx(le,{children:"上传文件 · file[]"}),n.jsx(le,{children:"对话历史 · messages"})]})}):null,o==="form"?n.jsx(ae,{label:"表单字段",hint:"流程会暂停，等待用户提交",children:n.jsxs("table",{className:"table",style:{fontSize:12},children:[n.jsx("thead",{children:n.jsxs("tr",{children:[n.jsx("th",{children:"字段"}),n.jsx("th",{children:"类型"}),n.jsx("th",{children:"必填"})]})}),n.jsxs("tbody",{children:[n.jsxs("tr",{children:[n.jsx("td",{children:"报告主题"}),n.jsx("td",{children:"单行文本"}),n.jsx("td",{children:"是"})]}),n.jsxs("tr",{children:[n.jsx("td",{children:"读者"}),n.jsx("td",{children:"下拉：管理层 / 业务部门 / 客户"}),n.jsx("td",{children:"是"})]}),n.jsxs("tr",{children:[n.jsx("td",{children:"篇幅"}),n.jsx("td",{children:"下拉：3000 / 6000 / 10000 字"}),n.jsx("td",{children:"是"})]}),n.jsxs("tr",{children:[n.jsx("td",{children:"联网补充"}),n.jsx("td",{children:"开关"}),n.jsx("td",{children:"否"})]})]})]})}):null,o==="kb"?n.jsxs(n.Fragment,{children:[n.jsx(ae,{label:"知识库",children:n.jsxs("div",{className:"row wrap",children:[Oa.slice(2,4).map(y=>n.jsx(le,{tone:"blue",children:y.name},y.id)),n.jsxs("button",{className:"btn sm",children:[n.jsx(ot,{size:12}),"选择"]})]})}),n.jsx(ae,{label:"检索问题",children:n.jsx(Hr,{value:"{{收集报告需求.主题}}"})}),n.jsx(ae,{label:"检索模式",children:n.jsxs("div",{className:"seg",children:[n.jsx("button",{children:"语义"}),n.jsx("button",{children:"全文"}),n.jsx("button",{className:"active",children:"混合"})]})}),n.jsx(ae,{label:"引用上限",hint:"tokens",children:n.jsx(rt,{value:c,min:1e3,max:2e4,step:1e3,onChange:d})}),n.jsx(ae,{label:"最低相关度",children:n.jsx(rt,{value:f,min:0,max:1,step:.05,onChange:p})}),n.jsxs("div",{className:"row form-item",children:[n.jsx("span",{className:"grow",children:"结果重排"}),n.jsx(Pe,{on:!0,onChange:()=>{},label:"重排"})]}),n.jsx(ae,{label:"元数据过滤",hint:"按导入时抽取的元数据",children:n.jsx("input",{className:"input sm",defaultValue:"发布时间 ≥ 2025-01-01"})})]}):null,o==="llm"||o==="classify"||o==="extract"||o==="rewrite"||o==="agent"?n.jsx(ae,{label:"模型",children:n.jsx("select",{className:"select sm",children:Kr.filter(y=>y.type==="LLM").map(y=>n.jsx("option",{children:y.name},y.name))})}):null,o==="llm"?n.jsxs(n.Fragment,{children:[n.jsx(ae,{label:"系统提示词",children:n.jsx(rf,{rows:7,vars:["主题","读者","篇幅"],value:`你是资深行业分析师。基于引用资料，为「{{主题}}」写一份面向「{{读者}}」的报告大纲：
-- 4–6 个一级章节，每章 2–4 个要点
-- 每个要点标注依据的资料编号
-- 输出 JSON：{"chapters":[{"title":"","points":[]}]}`})}),n.jsx(ae,{label:"知识库引用",children:n.jsx(Hr,{value:"{{检索行业研究库.引用内容}}"})}),n.jsx(ae,{label:"携带历史",hint:"轮",children:n.jsx(rt,{value:6,min:0,max:20,onChange:()=>{}})}),n.jsxs("div",{className:"row",children:[n.jsx("span",{className:"grow",children:"流式输出给用户"}),n.jsx(Pe,{on:!1,onChange:()=>{},label:"流式"})]})]}):null,o==="classify"?n.jsxs(n.Fragment,{children:[n.jsx(ae,{label:"分类依据",children:n.jsx(Hr,{value:"{{提取合同要素.合同类型}}"})}),n.jsx(ae,{label:"分类",hint:"每个分类对应一个输出分支",children:n.jsx(qs,{items:e.data.branches??[],placeholder:"新增分类"})}),n.jsx(ae,{label:"背景知识",children:n.jsx("textarea",{className:"textarea",style:{minHeight:60},defaultValue:"技术开发、维保、咨询类合同都归入「服务 / 技术合同」。"})})]}):null,o==="extract"?n.jsx(ae,{label:"提取字段",children:n.jsxs("table",{className:"table",style:{fontSize:12},children:[n.jsx("thead",{children:n.jsxs("tr",{children:[n.jsx("th",{children:"字段"}),n.jsx("th",{children:"说明"}),n.jsx("th",{children:"类型"})]})}),n.jsx("tbody",{children:[["合同类型","采购/销售/服务/其他","string"],["甲方","","string"],["乙方","","string"],["合同金额","含税总价","number"],["期限","起止日期","string"]].map(([y,g,m])=>n.jsxs("tr",{children:[n.jsx("td",{children:y}),n.jsx("td",{className:"faint",children:g}),n.jsx("td",{children:n.jsx(le,{children:m})})]},y))})]})}):null,o==="ifelse"?n.jsxs(ae,{label:"条件",children:[n.jsxs("div",{className:"row",children:[n.jsx(Hr,{value:"{{逐条比对.高风险数量}}"}),n.jsxs("select",{className:"select sm",style:{width:80},children:[n.jsx("option",{children:">"}),n.jsx("option",{children:"="}),n.jsx("option",{children:"包含"})]}),n.jsx("input",{className:"input sm",style:{width:60},defaultValue:"0"})]}),n.jsxs("button",{className:"btn sm ghost",style:{marginTop:6},children:[n.jsx(ot,{size:12}),"添加条件（且 / 或）"]})]}):null,o==="choice"?n.jsxs(n.Fragment,{children:[n.jsx(ae,{label:"展示给用户的内容",children:n.jsx(Hr,{value:"{{生成大纲.回复}}"})}),n.jsx(ae,{label:"选项",hint:"每个选项对应一个分支",children:n.jsx(qs,{items:e.data.branches??[],placeholder:"新增选项"})}),n.jsxs("div",{className:"row",children:[n.jsx("span",{className:"grow",children:"允许用户补充说明"}),n.jsx(Pe,{on:!0,onChange:()=>{},label:"补充说明"})]})]}):null,o==="loop"?n.jsxs(n.Fragment,{children:[n.jsx(ae,{label:"循环数组",children:n.jsx(Hr,{value:"{{生成大纲.chapters}}"})}),n.jsx(ae,{label:"并行数",children:n.jsx(rt,{value:3,min:1,max:10,onChange:()=>{}})}),n.jsx(ae,{label:"子流程",children:n.jsxs("div",{className:"card pad",style:{background:"var(--bg-soft)",fontSize:13},children:["知识库搜索（按章节标题）→ AI 对话（撰写本章，800–1500 字）",n.jsx("br",{}),n.jsx("button",{className:"btn sm",style:{marginTop:8},children:"编辑子流程"})]})})]}):null,o==="template"||o==="answer"?n.jsx(ae,{label:o==="answer"?"回复内容":"模板",children:n.jsx("textarea",{className:"textarea mono",style:{minHeight:120},defaultValue:o==="answer"?`{{合并全文与引用.结果}}
+        M${V.x},${V.y}h${V.width}v${V.height}h${-V.width}z`,fillRule:"evenodd",pointerEvents:"none"})]})})}v1.displayName="MiniMap";const hC=k.memo(v1),pC=e=>s=>e?`${Math.max(1/s.transform[2],1)}`:void 0,mC={[Gs.Line]:"right",[Gs.Handle]:"bottom-right"};function xC({nodeId:e,position:s,variant:i=Gs.Handle,className:a,style:o=void 0,children:c,color:d,minWidth:f=10,minHeight:p=10,maxWidth:y=Number.MAX_VALUE,maxHeight:g=Number.MAX_VALUE,keepAspectRatio:m=!1,resizeDirection:x,autoScale:j=!0,shouldResize:w,onResizeStart:E,onResize:C,onResizeEnd:b}){const M=Qg(),S=typeof e=="string"?e:M,z=Ve(),A=k.useRef(null),I=i===Gs.Handle,O=Te(k.useCallback(pC(I&&j),[I,j]),Qe),R=k.useRef(null),V=s??mC[i];k.useEffect(()=>{if(!(!A.current||!S))return R.current||(R.current=D4({domNode:A.current,nodeId:S,getStoreItems:()=>{const{nodeLookup:G,transform:ne,snapGrid:Z,snapToGrid:P,nodeOrigin:W,domNode:q}=z.getState();return{nodeLookup:G,transform:ne,snapGrid:Z,snapToGrid:P,nodeOrigin:W,paneDomNode:q}},onChange:(G,ne)=>{const{triggerNodeChanges:Z,nodeLookup:P,parentLookup:W,nodeOrigin:q}=z.getState(),U=[],F={x:G.x,y:G.y},D=P.get(S);if(D&&D.expandParent&&D.parentId){const H=D.origin??q,_=G.width??D.measured.width??0,L=G.height??D.measured.height??0,J={id:D.id,parentId:D.parentId,rect:{width:_,height:L,...mg({x:G.x??D.position.x,y:G.y??D.position.y},{width:_,height:L},D.parentId,P,H)}},ee=wf([J],P,W,q);U.push(...ee),F.x=G.x?Math.max(H[0]*_,G.x):void 0,F.y=G.y?Math.max(H[1]*L,G.y):void 0}if(F.x!==void 0&&F.y!==void 0){const H={id:S,type:"position",position:{...F}};U.push(H)}if(G.width!==void 0&&G.height!==void 0){const _={id:S,type:"dimensions",resizing:!0,setAttributes:x?x==="horizontal"?"width":"height":!0,dimensions:{width:G.width,height:G.height}};U.push(_)}for(const H of ne){const _={...H,type:"position"};U.push(_)}Z(U)},onEnd:({width:G,height:ne})=>{const Z={id:S,type:"dimensions",resizing:!1,dimensions:{width:G,height:ne}};z.getState().triggerNodeChanges([Z])}})),R.current.update({controlPosition:V,boundaries:{minWidth:f,minHeight:p,maxWidth:y,maxHeight:g},keepAspectRatio:m,resizeDirection:x,onResizeStart:E,onResize:C,onResizeEnd:b,shouldResize:w}),()=>{var G;(G=R.current)==null||G.destroy()}},[V,f,p,y,g,m,E,C,b,w]);const te=V.split("-");return n.jsx("div",{className:et(["react-flow__resize-control","nodrag",...te,i,a]),ref:A,style:{...o,scale:O,...d&&{[I?"backgroundColor":"borderColor"]:d}},children:c})}k.memo(xC);const Id=[{kind:"start",name:"流程开始",icon:nj,color:"#3370ff",cat:"基础",desc:"用户输入的问题和文件",dev:"todo"},{kind:"note",name:"便签",icon:nj,color:"#f79009",cat:"基础",desc:"写在画布上的说明",dev:"todo"},{kind:"answer",name:"指定回复",icon:Ej,color:"#12b76a",cat:"基础",desc:"向用户输出固定或拼接的内容",dev:"todo"},{kind:"llm",name:"AI 对话",icon:yl,color:"#7a5af8",cat:"AI 能力",desc:"调用大模型生成回复",dev:"partial"},{kind:"classify",name:"问题分类",icon:Hj,color:"#7a5af8",cat:"AI 能力",desc:"按语义把问题分到不同分支",dev:"todo"},{kind:"extract",name:"文本内容提取",icon:G2,color:"#7a5af8",cat:"AI 能力",desc:"从文本中抽取结构化字段",dev:"todo"},{kind:"rewrite",name:"问题优化",icon:Ha,color:"#7a5af8",cat:"AI 能力",desc:"结合上下文补全和改写问题",dev:"todo"},{kind:"agent",name:"工具调用",icon:jl,color:"#0e9384",cat:"AI 能力",desc:"让模型自主选择并调用工具",dev:"todo"},{kind:"kb",name:"知识库搜索",icon:nl,color:"#12b76a",cat:"知识",desc:"语义 / 全文 / 混合检索",dev:"ready"},{kind:"doc_parse",name:"文档解析",icon:fj,color:"#12b76a",cat:"知识",desc:"读取用户上传文件的文本",dev:"ready"},{kind:"ifelse",name:"判断器",icon:gj,color:"#f79009",cat:"逻辑",desc:"按条件进入不同分支",dev:"todo"},{kind:"loop",name:"循环",icon:Aj,color:"#f79009",cat:"逻辑",desc:"对数组逐项执行子流程",dev:"todo"},{kind:"var",name:"变量更新",icon:Uj,color:"#f79009",cat:"逻辑",desc:"修改全局或节点变量",dev:"todo"},{kind:"template",name:"文本拼接",icon:lj,color:"#f79009",cat:"逻辑",desc:"用模板组合多个变量",dev:"todo"},{kind:"code",name:"代码运行",icon:ex,color:"#f79009",cat:"逻辑",desc:"沙箱执行 JS / Python",dev:"todo"},{kind:"form",name:"表单输入",icon:ax,color:"#dd2590",cat:"交互",desc:"暂停流程，让用户填写表单",dev:"todo"},{kind:"choice",name:"用户选择",icon:Nj,color:"#dd2590",cat:"交互",desc:"暂停流程，让用户确认或选择",dev:"todo"},{kind:"http",name:"HTTP 请求",icon:ti,color:"#3370ff",cat:"外部",desc:"调用业务系统接口",dev:"todo"},{kind:"tool",name:"工具",icon:Lj,color:"#3370ff",cat:"外部",desc:"使用工具库中的工具",dev:"todo"},{kind:"subapp",name:"子应用",icon:Pj,color:"#3370ff",cat:"外部",desc:"调用另一个已发布应用",dev:"todo"},{kind:"export",name:"导出文件",icon:Ia,color:"#3370ff",cat:"外部",desc:"按模板生成 Word / PDF / Excel",dev:"todo"},{kind:"sys",name:"系统配置",icon:Jd,color:"#667085",cat:"基础",desc:"开场白、全局变量、文件上传",dev:"partial"}],hl=Object.fromEntries(Id.map(e=>[e.kind,e])),gC={idle:"var(--border)",running:"#3370ff",success:"#12b76a",waiting:"#dd2590",skipped:"var(--border)"};function yC({s:e}){return e==="running"?n.jsx(jr,{size:15,className:"spin",color:"#3370ff"}):e==="success"?n.jsx(fn,{size:15,color:"#12b76a"}):e==="waiting"?n.jsx(nx,{size:15,color:"#dd2590"}):null}const vC=k.memo(function({data:s,selected:i}){const a=hl[s.kind],o=a.icon,c=s.status??"idle",d=s.kind==="start"||s.kind==="sys";return n.jsxs("div",{style:{width:248,background:"#fff",borderRadius:12,padding:"10px 12px 12px",border:`1.5px solid ${i?"var(--primary)":gC[c]}`,boxShadow:i?"0 0 0 3px var(--primary-50), var(--shadow)":"var(--shadow)",opacity:c==="skipped"?.45:1,transition:"border-color .2s, opacity .2s"},children:[d?null:n.jsx(Xr,{type:"target",position:we.Left,style:{top:22}}),n.jsxs("div",{className:"row",style:{gap:8},children:[n.jsx("span",{className:"avatar-tile sm",style:{background:a.color,width:24,height:24},children:n.jsx(o,{size:13})}),n.jsx("strong",{style:{fontSize:13},className:"grow ellipsis",children:s.title}),s.ms&&c==="success"?n.jsxs("span",{className:"faint",style:{fontSize:11},children:[s.ms,"ms"]}):null,n.jsx(yC,{s:c})]}),s.lines.length?n.jsx("div",{style:{marginTop:8,display:"flex",flexDirection:"column",gap:4},children:s.lines.map(f=>n.jsx("div",{className:"ellipsis",style:{fontSize:12,color:"var(--text-3)",background:"var(--bg-soft)",borderRadius:6,padding:"3px 8px"},children:f},f))}):null,s.branches?n.jsx("div",{style:{marginTop:8,display:"flex",flexDirection:"column",gap:4},children:s.branches.map((f,p)=>n.jsxs("div",{style:{position:"relative",fontSize:12,padding:"4px 8px",border:"1px solid var(--border)",borderRadius:6,marginRight:-12,borderRight:0,borderTopRightRadius:0,borderBottomRightRadius:0},children:[n.jsx("span",{style:{color:a.color,fontWeight:600,marginRight:6},children:s.kind==="ifelse"?p===0?"IF":"ELSE":`#${p+1}`}),f,n.jsx(Xr,{type:"source",id:`b${p}`,position:we.Right,style:{right:-5}})]},f))}):s.kind!=="sys"?n.jsx(Xr,{type:"source",position:we.Right,style:{top:22}}):null]})}),jC={flow:vC};function Ae(e,s,i,a,o,c=[],d){return{id:e,type:"flow",position:{x:i,y:a},data:{kind:s,title:o,lines:c,branches:d}}}function Ie(e,s,i){return{id:`${e}-${i??"o"}-${s}`,source:e,target:s,sourceHandle:i}}const wC={nodes:[Ae("sys","sys",0,-170,"系统配置",["开场白 · 全局变量 2 个","允许上传参考资料"]),Ae("start","start",0,40,"流程开始",["用户问题","上传文件"]),Ae("form","form",320,20,"收集报告需求",["报告主题 · 读者 · 篇幅","是否联网补充"]),Ae("kb","kb",640,-70,"检索行业研究库",["行业研究库 · 混合检索","引用上限 8000 · Rerank"]),Ae("web","tool",640,130,"联网搜索最新动态",["工具：联网搜索","近 90 天"]),Ae("outline","llm",960,20,"生成大纲",["Qwen3-Max · 温度 0.3","引用：知识库 + 联网"]),Ae("confirm","choice",1280,20,"确认大纲",[],["确认，开始撰写","修改后重新生成"]),Ae("loop","loop",1600,-60,"逐章撰写",["遍历：大纲.章节列表","并行 3 · 内含 AI 对话"]),Ae("merge","template",1920,-60,"合并全文与引用",["模板：报告正文 + 参考文献"]),Ae("export","export",2240,-60,"导出 Word",["模板：公司研究报告 v2","格式：docx"]),Ae("answer","answer",2560,-60,"输出报告",["{{合并全文}} + 下载链接"])],edges:[Ie("start","form"),Ie("form","kb"),Ie("form","web"),Ie("kb","outline"),Ie("web","outline"),Ie("outline","confirm"),Ie("confirm","loop","b0"),Ie("confirm","outline","b1"),Ie("loop","merge"),Ie("merge","export"),Ie("export","answer")]},kC={nodes:[Ae("sys","sys",0,-170,"系统配置",["必须上传文件 · PDF / DOCX"]),Ae("start","start",0,40,"流程开始",["用户问题","上传文件"]),Ae("parse","doc_parse",320,40,"解析合同文本",["OCR：自动","保留条款编号"]),Ae("extract","extract",640,40,"提取合同要素",["合同类型 · 甲乙方","金额 · 期限 · 付款方式"]),Ae("cls","classify",960,20,"识别合同类型",[],["采购合同","销售合同","服务 / 技术合同","其他"]),Ae("kb1","kb",1280,-140,"检索采购条款库",["法务条款库 · 标签：采购"]),Ae("kb2","kb",1280,40,"检索销售条款库",["法务条款库 · 标签：销售"]),Ae("kb3","kb",1280,220,"检索服务条款库",["法务条款库 · 标签：服务"]),Ae("other","answer",1280,400,"暂不支持",["该类型请发起人工审校"]),Ae("review","llm",1600,40,"逐条比对与风险分级",["DeepSeek-R1 · JSON 输出","高 / 中 / 低 + 修改建议"]),Ae("if","ifelse",1920,40,"存在高风险条款？",[],["高风险数量 > 0","否则"]),Ae("notify","tool",2240,-60,"通知法务负责人",["工具：飞书消息通知","法务部 · 王律"]),Ae("out1","answer",2560,-60,"输出风险报告",["风险清单 + 修改建议"]),Ae("out2","answer",2240,160,"输出审校结论",["未发现高风险条款"])],edges:[Ie("start","parse"),Ie("parse","extract"),Ie("extract","cls"),Ie("cls","kb1","b0"),Ie("cls","kb2","b1"),Ie("cls","kb3","b2"),Ie("cls","other","b3"),Ie("kb1","review"),Ie("kb2","review"),Ie("kb3","review"),Ie("review","if"),Ie("if","notify","b0"),Ie("if","out2","b1"),Ie("notify","out1")]},NC={nodes:[Ae("start","start",0,40,"流程开始",["用户问题"]),Ae("form","form",320,40,"选择项目与周期",["项目 · 起止日期"]),Ae("http","http",640,-40,"拉取项目进度",["GET /pm/projects/{id}/tasks"]),Ae("sql","tool",640,130,"查询经营数据",["工具：经营数据查询","只读 BI 数仓"]),Ae("code","code",960,40,"计算环比与延期",["Python · 输出 metrics"]),Ae("llm","llm",1280,40,"撰写周报",["Qwen3-Max","模板：PMO 周报"]),Ae("answer","answer",1600,40,"输出周报",["{{撰写周报.回复}}"])],edges:[Ie("start","form"),Ie("form","http"),Ie("form","sql"),Ie("http","code"),Ie("sql","code"),Ie("code","llm"),Ie("llm","answer")]};function SC(e){const s=e==="app-contract"?kC:e==="app-weekly"?NC:wC;return{nodes:s.nodes.map(i=>({...i,data:{...i.data}})),edges:s.edges.map(i=>({...i}))}}const v0={start:'用户问题 = "帮我写一份储能行业竞争格局报告"',form:'{ 主题: "2026 年储能行业竞争格局", 读者: "公司管理层", 篇幅: "约 6000 字", 联网: true }',kb:"召回 14 条 → Rerank 保留 8 条（最高 0.92）",tool:"返回 6 条结果（来源：能源局、高工储能、上市公司公告）",llm:"生成 1,860 tokens",choice:"用户选择：确认，开始撰写",loop:"4 / 4 章完成（并行 3）",template:"正文 6,240 字 · 参考文献 14 条",export:"2026储能行业竞争格局.docx（312 KB）",answer:"已输出",doc_parse:"解析 18 页 · 42 个条款",extract:'{ 类型: "采购", 甲方: "知枢储能", 金额: "¥ 3,860,000", 期限: "2026-11 ~ 2027-10" }',classify:"命中分支：采购合同（置信度 0.96）",ifelse:"高风险数量 = 2 → IF",http:"200 OK · 37 条任务",code:"{ 完成率: 0.82, 延期: 3 }"},bC=["classify","ifelse","choice"],CC=["form","choice"];function EC(e,s){const i=new Map(e.map(g=>[g.id,g])),a=new Map,o=s.filter(g=>{const m=i.get(g.source);return!m||!bC.includes(m.data.kind)||g.sourceHandle==="b0"}),c=new Set(["start"]);let d=!0;for(;d;){d=!1;for(const g of o)c.has(g.source)&&!c.has(g.target)&&(c.add(g.target),d=!0)}const f=o.filter(g=>c.has(g.source)&&c.has(g.target));for(const g of c)a.set(g,0);for(const g of f)a.set(g.target,(a.get(g.target)??0)+1);const p=[];let y=[...c].filter(g=>a.get(g)===0);for(;y.length;){p.push(y);const g=[];for(const m of y)for(const x of f.filter(j=>j.source===m))a.set(x.target,(a.get(x.target)??0)-1),a.get(x.target)===0&&g.push(x.target);y=g}return p}function _C({onAdd:e,onClose:s}){const[i,a]=k.useState(""),o=[...new Set(Id.filter(c=>c.kind!=="sys").map(c=>c.cat))];return n.jsxs("div",{className:"card",style:{width:260,maxHeight:"calc(100vh - 160px)",overflow:"auto",boxShadow:"var(--shadow-lg)",padding:12},children:[n.jsxs("div",{className:"row",style:{marginBottom:8},children:[n.jsx("strong",{className:"grow",children:"节点库"}),n.jsx("button",{className:"btn ghost sm icon","aria-label":"关闭节点库",onClick:s,children:n.jsx(Yn,{size:14})})]}),n.jsxs("div",{className:"search-box",style:{marginBottom:8},children:[n.jsx(qn,{size:14}),n.jsx("input",{className:"input sm",placeholder:"搜索节点",value:i,onChange:c=>a(c.target.value)})]}),o.map(c=>{const d=Id.filter(f=>f.cat===c&&f.kind!=="sys"&&(!i||f.name.includes(i)));return d.length?n.jsxs("div",{style:{marginBottom:8},children:[n.jsx("div",{className:"faint",style:{margin:"6px 4px"},children:c}),d.map(f=>n.jsxs("div",{draggable:!0,onDragStart:p=>{p.dataTransfer.setData("application/zs-node",f.kind),p.dataTransfer.effectAllowed="move"},onClick:()=>e(f.kind),className:"sub-link",style:{cursor:"grab",alignItems:"flex-start"},title:"点击添加或拖到画布",children:[n.jsx("span",{className:"avatar-tile sm",style:{background:f.color,width:22,height:22},children:n.jsx(f.icon,{size:12})}),n.jsxs("div",{className:"grow",children:[n.jsxs("div",{style:{fontSize:13},children:[f.name,n.jsx(De,{s:f.dev})]}),n.jsx("div",{className:"faint",style:{fontSize:11},children:f.desc})]})]},f.kind))]},c):null})]})}function Hr({value:e}){return n.jsxs("select",{className:"select sm",defaultValue:e,children:[n.jsx("option",{children:e}),n.jsx("option",{children:"{{流程开始.用户问题}}"}),n.jsx("option",{children:"{{收集报告需求.主题}}"}),n.jsx("option",{children:"{{检索行业研究库.引用内容}}"}),n.jsx("option",{children:"{{全局变量.用户部门}}"})]})}function MC({node:e,onChange:s,onDelete:i}){const a=hl[e.data.kind],o=e.data.kind,[c,d]=k.useState(8e3),[f,p]=k.useState(.4);return n.jsxs("div",{style:{display:"flex",flexDirection:"column",height:"100%"},children:[n.jsxs("div",{className:"row",style:{padding:"14px 16px",borderBottom:"1px solid var(--border)"},children:[n.jsx("span",{className:"avatar-tile sm",style:{background:a.color},children:n.jsx(a.icon,{size:14})}),n.jsx("input",{className:"input sm grow",style:{fontWeight:600,border:"1px solid transparent"},value:e.data.title,onChange:y=>s({title:y.target.value}),"aria-label":"节点名称"}),n.jsx(De,{s:a.dev})]}),n.jsxs("div",{style:{flex:1,overflow:"auto",padding:16},children:[n.jsx("p",{className:"faint",style:{marginBottom:14},children:a.desc}),o==="sys"?n.jsxs(n.Fragment,{children:[n.jsx(ae,{label:"开场白",children:n.jsx("textarea",{className:"textarea",style:{minHeight:60},defaultValue:"告诉我报告主题、读者和篇幅，我会先给出大纲供你确认。"})}),n.jsx(ae,{label:"全局变量",hint:"对话开始前由用户或 API 传入",children:n.jsx("table",{className:"table",style:{fontSize:12},children:n.jsxs("tbody",{children:[n.jsxs("tr",{children:[n.jsx("td",{className:"mono",children:"user_dept"}),n.jsx("td",{children:"用户部门"}),n.jsx("td",{children:n.jsx(le,{children:"系统注入"})})]}),n.jsxs("tr",{children:[n.jsx("td",{className:"mono",children:"style"}),n.jsx("td",{children:"行文风格"}),n.jsx("td",{children:n.jsx(le,{children:"下拉"})})]})]})})}),n.jsxs("div",{className:"col",style:{gap:10},children:[n.jsxs("div",{className:"row",children:[n.jsx("span",{className:"grow",children:"允许上传文件"}),n.jsx(Pe,{on:!0,onChange:()=>{},label:"上传"})]}),n.jsxs("div",{className:"row",children:[n.jsx("span",{className:"grow",children:"猜你想问"}),n.jsx(Pe,{on:!0,onChange:()=>{},label:"猜你想问"})]}),n.jsxs("div",{className:"row",children:[n.jsx("span",{className:"grow",children:"语音输入"}),n.jsx(Pe,{on:!1,onChange:()=>{},label:"语音"})]})]})]}):null,o==="note"?n.jsx(window.HubNotePanel,{node:e}):o==="start"?n.jsx(window.HubStartPanel,{node:e}):null,o==="form"?n.jsx(ae,{label:"表单字段",hint:"流程会暂停，等待用户提交",children:n.jsxs("table",{className:"table",style:{fontSize:12},children:[n.jsx("thead",{children:n.jsxs("tr",{children:[n.jsx("th",{children:"字段"}),n.jsx("th",{children:"类型"}),n.jsx("th",{children:"必填"})]})}),n.jsxs("tbody",{children:[n.jsxs("tr",{children:[n.jsx("td",{children:"报告主题"}),n.jsx("td",{children:"单行文本"}),n.jsx("td",{children:"是"})]}),n.jsxs("tr",{children:[n.jsx("td",{children:"读者"}),n.jsx("td",{children:"下拉：管理层 / 业务部门 / 客户"}),n.jsx("td",{children:"是"})]}),n.jsxs("tr",{children:[n.jsx("td",{children:"篇幅"}),n.jsx("td",{children:"下拉：3000 / 6000 / 10000 字"}),n.jsx("td",{children:"是"})]}),n.jsxs("tr",{children:[n.jsx("td",{children:"联网补充"}),n.jsx("td",{children:"开关"}),n.jsx("td",{children:"否"})]})]})]})}):null,o==="kb"?n.jsxs(n.Fragment,{children:[n.jsx(ae,{label:"知识库",children:n.jsxs("div",{className:"row wrap",children:[Oa.slice(2,4).map(y=>n.jsx(le,{tone:"blue",children:y.name},y.id)),n.jsxs("button",{className:"btn sm",children:[n.jsx(ot,{size:12}),"选择"]})]})}),n.jsx(ae,{label:"检索问题",children:n.jsx(Hr,{value:"{{收集报告需求.主题}}"})}),n.jsx(ae,{label:"检索模式",children:n.jsxs("div",{className:"seg",children:[n.jsx("button",{children:"语义"}),n.jsx("button",{children:"全文"}),n.jsx("button",{className:"active",children:"混合"})]})}),n.jsx(ae,{label:"引用上限",hint:"tokens",children:n.jsx(rt,{value:c,min:1e3,max:2e4,step:1e3,onChange:d})}),n.jsx(ae,{label:"最低相关度",children:n.jsx(rt,{value:f,min:0,max:1,step:.05,onChange:p})}),n.jsxs("div",{className:"row form-item",children:[n.jsx("span",{className:"grow",children:"结果重排"}),n.jsx(Pe,{on:!0,onChange:()=>{},label:"重排"})]}),n.jsx(ae,{label:"元数据过滤",hint:"按导入时抽取的元数据",children:n.jsx("input",{className:"input sm",defaultValue:"发布时间 ≥ 2025-01-01"})})]}):null,o==="classify"||o==="extract"||o==="rewrite"||o==="agent"?n.jsx(ae,{label:"模型",children:n.jsx("select",{className:"select sm",children:Kr.filter(y=>y.type==="LLM").map(y=>n.jsx("option",{children:y.name},y.name))})}):null,o==="llm"?n.jsx(window.HubLlmPanel,{node:e}):null,o==="classify"?n.jsxs(n.Fragment,{children:[n.jsx(ae,{label:"分类依据",children:n.jsx(Hr,{value:"{{提取合同要素.合同类型}}"})}),n.jsx(ae,{label:"分类",hint:"每个分类对应一个输出分支",children:n.jsx(qs,{items:e.data.branches??[],placeholder:"新增分类"})}),n.jsx(ae,{label:"背景知识",children:n.jsx("textarea",{className:"textarea",style:{minHeight:60},defaultValue:"技术开发、维保、咨询类合同都归入「服务 / 技术合同」。"})})]}):null,o==="extract"?n.jsx(ae,{label:"提取字段",children:n.jsxs("table",{className:"table",style:{fontSize:12},children:[n.jsx("thead",{children:n.jsxs("tr",{children:[n.jsx("th",{children:"字段"}),n.jsx("th",{children:"说明"}),n.jsx("th",{children:"类型"})]})}),n.jsx("tbody",{children:[["合同类型","采购/销售/服务/其他","string"],["甲方","","string"],["乙方","","string"],["合同金额","含税总价","number"],["期限","起止日期","string"]].map(([y,g,m])=>n.jsxs("tr",{children:[n.jsx("td",{children:y}),n.jsx("td",{className:"faint",children:g}),n.jsx("td",{children:n.jsx(le,{children:m})})]},y))})]})}):null,o==="ifelse"?n.jsxs(ae,{label:"条件",children:[n.jsxs("div",{className:"row",children:[n.jsx(Hr,{value:"{{逐条比对.高风险数量}}"}),n.jsxs("select",{className:"select sm",style:{width:80},children:[n.jsx("option",{children:">"}),n.jsx("option",{children:"="}),n.jsx("option",{children:"包含"})]}),n.jsx("input",{className:"input sm",style:{width:60},defaultValue:"0"})]}),n.jsxs("button",{className:"btn sm ghost",style:{marginTop:6},children:[n.jsx(ot,{size:12}),"添加条件（且 / 或）"]})]}):null,o==="choice"?n.jsxs(n.Fragment,{children:[n.jsx(ae,{label:"展示给用户的内容",children:n.jsx(Hr,{value:"{{生成大纲.回复}}"})}),n.jsx(ae,{label:"选项",hint:"每个选项对应一个分支",children:n.jsx(qs,{items:e.data.branches??[],placeholder:"新增选项"})}),n.jsxs("div",{className:"row",children:[n.jsx("span",{className:"grow",children:"允许用户补充说明"}),n.jsx(Pe,{on:!0,onChange:()=>{},label:"补充说明"})]})]}):null,o==="loop"?n.jsxs(n.Fragment,{children:[n.jsx(ae,{label:"循环数组",children:n.jsx(Hr,{value:"{{生成大纲.chapters}}"})}),n.jsx(ae,{label:"并行数",children:n.jsx(rt,{value:3,min:1,max:10,onChange:()=>{}})}),n.jsx(ae,{label:"子流程",children:n.jsxs("div",{className:"card pad",style:{background:"var(--bg-soft)",fontSize:13},children:["知识库搜索（按章节标题）→ AI 对话（撰写本章，800–1500 字）",n.jsx("br",{}),n.jsx("button",{className:"btn sm",style:{marginTop:8},children:"编辑子流程"})]})})]}):null,o==="template"||o==="answer"?n.jsx(ae,{label:o==="answer"?"回复内容":"模板",children:n.jsx("textarea",{className:"textarea mono",style:{minHeight:120},defaultValue:o==="answer"?`{{合并全文与引用.结果}}
 
 📎 [下载 Word]({{导出 Word.文件链接}})`:`# {{主题}}
 
@@ -729,7 +726,7 @@ ES-200 智能储能柜，215 kWh 大容量、1–8 台灵活并机……
     return {
         "completion": round(done / len(tasks), 2),
         "delayed": len(delayed),
-    }`})}):null,o==="http"?n.jsxs(n.Fragment,{children:[n.jsx(ae,{label:"请求",children:n.jsxs("div",{className:"row",children:[n.jsxs("select",{className:"select sm",style:{width:90},children:[n.jsx("option",{children:"GET"}),n.jsx("option",{children:"POST"})]}),n.jsx("input",{className:"input sm mono",defaultValue:"https://pm.example.com/api/projects/{{项目}}/tasks"})]})}),n.jsx(ae,{label:"Headers",children:n.jsx("input",{className:"input sm mono",defaultValue:"Authorization: Bearer {{密钥.PM_TOKEN}}"})}),n.jsx(ae,{label:"超时与重试",children:n.jsxs("div",{className:"row",children:[n.jsx("input",{className:"input sm",defaultValue:"10s"}),n.jsx("input",{className:"input sm",defaultValue:"重试 2 次"})]})})]}):null,o==="tool"||o==="agent"?n.jsx(ae,{label:"工具",children:n.jsx("select",{className:"select sm",children:ya.map(y=>n.jsxs("option",{children:[y.name," · ",y.kind]},y.id))})}):null,o==="export"?n.jsxs(n.Fragment,{children:[n.jsx(ae,{label:"文档模板",children:n.jsxs("select",{className:"select sm",children:[n.jsx("option",{children:"公司研究报告 v2（封面 + 目录 + 页眉）"}),n.jsx("option",{children:"通用 Word"})]})}),n.jsx(ae,{label:"格式",children:n.jsxs("div",{className:"seg",children:[n.jsx("button",{className:"active",children:"Word"}),n.jsx("button",{children:"PDF"}),n.jsx("button",{children:"Markdown"})]})})]}):null,o==="doc_parse"?n.jsxs(n.Fragment,{children:[n.jsx(ae,{label:"文件",children:n.jsx(Hr,{value:"{{流程开始.上传文件}}"})}),n.jsxs("div",{className:"row form-item",children:[n.jsx("span",{className:"grow",children:"扫描件 OCR"}),n.jsx(Pe,{on:!0,onChange:()=>{},label:"OCR"})]}),n.jsxs("div",{className:"row",children:[n.jsx("span",{className:"grow",children:"保留表格结构"}),n.jsx(Pe,{on:!0,onChange:()=>{},label:"表格"})]})]}):null,n.jsx("div",{className:"divider"}),n.jsx("div",{className:"faint",style:{marginBottom:6},children:"输出变量"}),n.jsx("div",{className:"row wrap",style:{gap:4},children:(o==="kb"?["引用内容","引用数量"]:o==="llm"?["回复","tokens"]:o==="extract"?["合同类型","甲方","金额"]:["结果"]).map(y=>n.jsx(le,{children:y},y))}),n.jsxs("div",{className:"row",style:{marginTop:10},children:[n.jsx("span",{className:"grow",children:"失败时"}),n.jsxs("select",{className:"select sm",style:{width:150},children:[n.jsx("option",{children:"终止流程并提示"}),n.jsx("option",{children:"重试 2 次"}),n.jsx("option",{children:"走异常分支"})]})]})]}),o!=="start"&&o!=="sys"?n.jsxs(n.Fragment,{children:[window.__hubNodeHint?window.__hubNodeHint(e):null,n.jsxs("div",{className:"row",style:{padding:12,borderTop:"1px solid var(--border)"},children:[n.jsxs("button",{className:"btn sm",children:[n.jsx(Hs,{size:13}),"复制"]}),n.jsxs("button",{className:"btn sm",onClick:()=>window.__hubTryStep&&window.__hubTryStep(e),children:"试这一步"}),n.jsxs("button",{className:"btn sm danger",onClick:i,children:[n.jsx(xa,{size:13}),"删除节点"]})]})]}):null]})}function zC({app:e,nodes:s,trace:i,running:a,waitingKind:o,onStart:c,onResume:d,onClose:f,onPick:p,finished:y}){const g=Zt(),m=new Map(s.map(x=>[x.id,x]));return n.jsxs("div",{style:{display:"flex",flexDirection:"column",height:"100%"},children:[n.jsxs("div",{className:"row",style:{padding:"14px 16px",borderBottom:"1px solid var(--border)"},children:[n.jsx(G0,{size:16,color:"var(--primary)"}),n.jsx("strong",{children:"调试运行"}),n.jsx("button",{className:"btn sm",onClick:()=>window.__hubRuns&&window.__hubRuns(e),children:"运行记录"}),n.jsx("span",{className:"grow"}),n.jsx(le,{tone:"orange",children:"草稿"}),n.jsx("button",{className:"btn ghost sm icon","aria-label":"关闭调试",onClick:f,children:n.jsx(Yn,{size:14})})]}),n.jsxs("div",{style:{flex:1,overflow:"auto",padding:16},children:[n.jsx(ae,{label:"用户问题",children:n.jsx("textarea",{className:"textarea",style:{minHeight:60},defaultValue:e.id==="app-contract"?"帮我审一下这份采购合同":e.id==="app-weekly"?"生成储能二期项目本周周报":"帮我写一份储能行业竞争格局报告"})}),e.id==="app-contract"?n.jsx("div",{className:"row",style:{marginBottom:12},children:n.jsx(le,{tone:"blue",children:"📎 年度框架采购合同-华东.pdf"})}):null,n.jsxs("button",{className:"btn primary",style:{width:"100%"},disabled:a&&!y,onClick:c,children:[a&&!y?n.jsx(jr,{size:15,className:"spin"}):n.jsx(Zd,{size:15}),y?"重新运行":"运行"]}),i.length?n.jsx("div",{className:"section-title",style:{fontSize:13},children:"执行过程"}):null,n.jsx("div",{className:"col",style:{gap:6},children:i.map(x=>{const j=m.get(x.id);if(!j)return null;const w=hl[j.data.kind];return n.jsxs("div",{className:"chunk-card",style:{padding:"8px 10px",cursor:"pointer"},onClick:()=>p(x.id),children:[n.jsxs("div",{className:"row",style:{gap:6},children:[n.jsx("span",{className:"avatar-tile sm",style:{background:w.color,width:20,height:20},children:n.jsx(w.icon,{size:11})}),n.jsx("span",{className:"grow",style:{fontSize:13},children:j.data.title}),x.status==="running"?n.jsx(jr,{size:14,className:"spin",color:"#3370ff"}):x.status==="waiting"?n.jsx(nx,{size:14,color:"#dd2590"}):n.jsxs(n.Fragment,{children:[n.jsxs("span",{className:"faint",children:[x.ms,"ms"]}),n.jsx(fn,{size:14,color:"#12b76a"})]})]}),x.status==="success"&&v0[j.data.kind]?n.jsx("div",{className:"mono faint",style:{marginTop:4,whiteSpace:"pre-wrap",fontSize:11},children:e.id!=="app-report"&&(j.data.kind==="start"||j.data.kind==="form")?"已完成":v0[j.data.kind]}):null]},x.id)})}),o==="form"?n.jsxs("div",{className:"card pad",style:{marginTop:12,borderColor:"#fcceee",background:"var(--pink-50)"},children:[n.jsx("strong",{style:{fontSize:13},children:"流程等待用户填写表单"}),n.jsxs("div",{className:"col",style:{gap:8,marginTop:10},children:[n.jsx("input",{className:"input sm",defaultValue:e.id==="app-weekly"?"储能二期 · 10-21 ~ 10-27":"2026 年储能行业竞争格局"}),e.id!=="app-weekly"?n.jsxs("div",{className:"row",children:[n.jsx("select",{className:"select sm",children:n.jsx("option",{children:"公司管理层"})}),n.jsx("select",{className:"select sm",children:n.jsx("option",{children:"约 6000 字"})})]}):null,n.jsx("button",{className:"btn primary sm",onClick:d,children:"提交"})]})]}):null,o==="choice"?n.jsxs("div",{className:"card pad",style:{marginTop:12,borderColor:"#fcceee",background:"var(--pink-50)"},children:[n.jsx("strong",{style:{fontSize:13},children:"流程等待用户确认大纲"}),n.jsxs("ol",{style:{fontSize:13,paddingLeft:18,margin:"8px 0",color:"var(--text-2)"},children:[n.jsx("li",{children:"行业概况与 2026 年装机预测"}),n.jsx("li",{children:"竞争格局：集成商、电芯厂、新进入者"}),n.jsx("li",{children:"价格与毛利趋势"}),n.jsx("li",{children:"对公司的机会与建议"})]}),n.jsxs("div",{className:"row",children:[n.jsx("button",{className:"btn primary sm",onClick:d,children:"确认，开始撰写"}),n.jsx("button",{className:"btn sm",children:"修改后重新生成"})]})]}):null,y?n.jsxs("div",{className:"card pad",style:{marginTop:12,borderColor:"#d1fadf",background:"var(--green-50)"},children:[n.jsxs("div",{className:"row",children:[n.jsx(fn,{size:16,color:"#12b76a"}),n.jsx("strong",{className:"grow",children:"运行完成"}),n.jsxs("span",{className:"faint",children:["共 ",i.length," 个节点 · ",(i.reduce((x,j)=>x+(j.ms??0),0)/1e3).toFixed(1),"s"]})]}),n.jsx("button",{className:"btn sm",style:{marginTop:10},onClick:()=>g(`/chat/${e.id}`),children:"在业务端完整体验"})]}):null]})]})}function PC({app:e}){window.__hubFlowApp=e;k.useEffect(()=>{let alive=1;window.__hubLoadCanvas&&window.__hubLoadCanvas(e.id).then(view=>{if(alive&&view&&view.nodes&&view.nodes.length){o(view.nodes);f(view.edges)}});return()=>{alive=0}},[e.id]);const s=Je(),i=k.useMemo(()=>SC(e.id),[e.id]),[a,o,c]=H3(i.nodes),[d,f,p]=O3(i.edges),[y,g]=k.useState(!0),[m,x]=k.useState(null),[j,w]=k.useState(!1),[E,C]=k.useState([]),[b,M]=k.useState(!1),[S,z]=k.useState(-1),[A,I]=k.useState(),[O,R]=k.useState(!1),V=k.useRef([]),te=k.useRef(null),{screenToFlowPosition:G,setCenter:ne}=Ga(),Z=k.useCallback((_,L)=>{o(J=>J.map(ee=>_.includes(ee.id)?{...ee,data:{...ee.data,...L}}:ee))},[o]),P=k.useCallback(_=>f(L=>Vg({..._,id:`${_.source}-${_.sourceHandle??"o"}-${_.target}`},L)),[f]),W=k.useCallback((_,L)=>{var Q;const J=hl[_],ee=(Q=te.current)==null?void 0:Q.getBoundingClientRect(),oe=L??G({x:((ee==null?void 0:ee.left)??0)+((ee==null?void 0:ee.width)??800)/2,y:((ee==null?void 0:ee.top)??0)+((ee==null?void 0:ee.height)??600)/2}),de=`${_}-${Date.now()}`,he=_==="classify"?["分类 1","分类 2"]:_==="ifelse"?["条件成立","否则"]:_==="choice"?["选项 1","选项 2"]:void 0;o(ce=>[...ce.map(xe=>({...xe,selected:!1})),{id:de,type:"flow",position:oe,selected:!0,data:{kind:_,title:J.name,lines:[J.desc],branches:he}}]),x(de),w(!1)},[G,o]),q=_=>{_.preventDefault();const L=_.dataTransfer.getData("application/zs-node");L&&W(L,G({x:_.clientX-120,y:_.clientY-20}))},U=()=>{V.current=EC(a,d);const _=new Set(V.current.flat());o(L=>L.map(J=>({...J,data:{...J.data,status:J.data.kind==="sys"||_.has(J.id)?"idle":"skipped",ms:void 0}}))),f(L=>L.map(J=>({...J,animated:!1,style:void 0}))),C([]),R(!1),I(void 0),M(!0),z(0)};k.useEffect(()=>{if(!b||S<0||A)return;const _=V.current[S];if(!_){R(!0);return}Z(_,{status:"running"}),C(J=>[...J,..._.map(ee=>({id:ee,status:"running"}))]),f(J=>J.map(ee=>_.includes(ee.target)&&V.current.slice(0,S).flat().includes(ee.source)?{...ee,animated:!0,style:{stroke:"#3370ff",strokeWidth:2}}:ee));const L=window.setTimeout(()=>{const J=a.find(oe=>_.includes(oe.id)&&CC.includes(oe.data.kind));if(J){Z([J.id],{status:"waiting"}),C(oe=>oe.map(de=>de.id===J.id?{...de,status:"waiting"}:de)),I(J.data.kind);return}const ee=Object.fromEntries(_.map(oe=>[oe,200+Math.round(Math.random()*1600)]));o(oe=>oe.map(de=>_.includes(de.id)?{...de,data:{...de.data,status:"success",ms:ee[de.id]}}:de)),C(oe=>oe.map(de=>_.includes(de.id)?{...de,status:"success",ms:ee[de.id]}:de)),z(oe=>oe+1)},750);return()=>window.clearTimeout(L)},[b,S,A,Z,f,o]);const F=()=>{const _=V.current[S];o(L=>L.map(J=>_.includes(J.id)?{...J,data:{...J.data,status:"success",ms:4200}}:J)),C(L=>L.map(J=>_.includes(J.id)?{...J,status:"success",ms:4200}:J)),I(void 0),z(L=>L+1)},D=()=>{w(!1),M(!1),z(-1),I(void 0),o(_=>_.map(L=>({...L,data:{...L.data,status:void 0,ms:void 0}}))),f(_=>_.map(L=>({...L,animated:!1,style:void 0})))},H=a.find(_=>_.id===m);return n.jsxs("div",{style:{flex:1,display:"flex",minHeight:0},children:[n.jsx("div",{ref:te,style:{flex:1,position:"relative",background:"#f7f8fa"},onDragOver:_=>{_.preventDefault(),_.dataTransfer.dropEffect="move"},onDrop:q,children:n.jsxs(F3,{nodes:a,edges:d,nodeTypes:jC,onNodesChange:c,onEdgesChange:p,onConnect:P,onNodeClick:(_,L)=>{x(L.id),b||w(!1)},onPaneClick:()=>x(null),defaultViewport:{x:330,y:200,zoom:.72},minZoom:.2,maxZoom:1.6,deleteKeyCode:["Backspace","Delete"],defaultEdgeOptions:{style:{strokeWidth:1.6,stroke:"#a4b0c4"}},children:[n.jsx(U3,{variant:Bn.Dots,gap:18,size:1.2,color:"#d0d5dd"}),n.jsx(hC,{pannable:!0,zoomable:!0,style:{width:160,height:100},nodeColor:_=>hl[_.data.kind].color}),n.jsx(J3,{showInteractive:!1,position:"bottom-center",orientation:"horizontal"}),n.jsx(Zs,{position:"top-left",children:y?n.jsx(_C,{onAdd:_=>W(_),onClose:()=>g(!1)}):n.jsxs("button",{className:"btn",style:{boxShadow:"var(--shadow)"},onClick:()=>g(!0),children:[n.jsx(ot,{size:15}),"添加节点"]})}),n.jsx(Zs,{position:"top-right",children:n.jsxs("div",{className:"row",children:[n.jsxs("span",{className:"faint",style:{background:"#fff",padding:"4px 10px",borderRadius:6,border:"1px solid var(--border)"},children:[a.length," 个节点 · ",d.length," 条连线"]}),n.jsxs("button",{className:"btn",style:{boxShadow:"var(--shadow)"},onClick:()=>{const _=a.find(L=>L.data.kind==="sys");_?(x(_.id),w(!1),ne(_.position.x+124,_.position.y+40,{zoom:1,duration:400})):s("当前流程未配置系统节点")},children:[n.jsx(Jd,{size:14}),"系统配置"]}),n.jsxs("button",{className:"btn primary",style:{boxShadow:"var(--shadow)"},onClick:()=>{w(!0),x(null)},children:[n.jsx(G0,{size:14}),"运行调试"]})]})})]})}),j||H?n.jsx("aside",{style:{width:380,flex:"none",borderLeft:"1px solid var(--border)",background:"#fff"},children:j?n.jsx(zC,{app:e,nodes:a,trace:E,running:b,finished:O,waitingKind:A,onStart:U,onResume:F,onClose:D,onPick:_=>{const L=a.find(J=>J.id===_);L&&ne(L.position.x+124,L.position.y+40,{zoom:.9,duration:400})}}):H?n.jsx(MC,{node:H,onChange:_=>Z([H.id],_),onDelete:()=>{o(_=>_.filter(L=>L.id!==H.id)),f(_=>_.filter(L=>L.source!==H.id&&L.target!==H.id)),x(null),s("节点已删除")}},H.id):null}):null]})}function RC({app:e}){return n.jsx(x1,{children:n.jsx(PC,{app:e})})}const TC={"app-marketing":[{key:"product",label:"产品 / 活动",type:"单行文本",required:!0},{key:"selling_points",label:"核心卖点",type:"多行文本",required:!0},{key:"channels",label:"发布渠道",type:"多选",required:!0},{key:"tone",label:"语气",type:"下拉",required:!1}],"app-minutes":[{key:"transcript",label:"会议转写稿",type:"多行文本",required:!0},{key:"meeting_type",label:"会议类型",type:"下拉",required:!1}]};function LC({app:e}){const s=TC[e.id]??[];return n.jsxs("div",{style:{flex:1,display:"flex",minHeight:0},children:[n.jsxs("div",{style:{width:560,flex:"none",overflow:"auto",padding:"4px 24px 24px",borderRight:"1px solid var(--border)"},children:[n.jsxs(Qt,{icon:n.jsx(yl,{size:16}),title:"AI 配置",children:[n.jsx("div",{className:"field-label",children:"对话模型"}),n.jsx(Ex,{value:e.model}),n.jsxs("div",{className:"field-label",style:{marginTop:14},children:["提示词",n.jsxs("span",{className:"hint",children:["可用 ","{{变量}}"," 引用表单输入"]})]}),n.jsx(rf,{vars:s.map(i=>i.key).concat(["当前时间","用户部门"]),value:(window.__hubPrompts&&window.__hubPrompts[e.id]!=null)?window.__hubPrompts[e.id]:e.id==="app-policy"?`# 角色
+    }`})}):null,o==="http"?n.jsxs(n.Fragment,{children:[n.jsx(ae,{label:"请求",children:n.jsxs("div",{className:"row",children:[n.jsxs("select",{className:"select sm",style:{width:90},children:[n.jsx("option",{children:"GET"}),n.jsx("option",{children:"POST"})]}),n.jsx("input",{className:"input sm mono",defaultValue:"https://pm.example.com/api/projects/{{项目}}/tasks"})]})}),n.jsx(ae,{label:"Headers",children:n.jsx("input",{className:"input sm mono",defaultValue:"Authorization: Bearer {{密钥.PM_TOKEN}}"})}),n.jsx(ae,{label:"超时与重试",children:n.jsxs("div",{className:"row",children:[n.jsx("input",{className:"input sm",defaultValue:"10s"}),n.jsx("input",{className:"input sm",defaultValue:"重试 2 次"})]})})]}):null,o==="tool"||o==="agent"?n.jsx(ae,{label:"工具",children:n.jsx("select",{className:"select sm",children:ya.map(y=>n.jsxs("option",{children:[y.name," · ",y.kind]},y.id))})}):null,o==="export"?n.jsxs(n.Fragment,{children:[n.jsx(ae,{label:"文档模板",children:n.jsxs("select",{className:"select sm",children:[n.jsx("option",{children:"公司研究报告 v2（封面 + 目录 + 页眉）"}),n.jsx("option",{children:"通用 Word"})]})}),n.jsx(ae,{label:"格式",children:n.jsxs("div",{className:"seg",children:[n.jsx("button",{className:"active",children:"Word"}),n.jsx("button",{children:"PDF"}),n.jsx("button",{children:"Markdown"})]})})]}):null,o==="doc_parse"?n.jsxs(n.Fragment,{children:[n.jsx(ae,{label:"文件",children:n.jsx(Hr,{value:"{{流程开始.上传文件}}"})}),n.jsxs("div",{className:"row form-item",children:[n.jsx("span",{className:"grow",children:"扫描件 OCR"}),n.jsx(Pe,{on:!0,onChange:()=>{},label:"OCR"})]}),n.jsxs("div",{className:"row",children:[n.jsx("span",{className:"grow",children:"保留表格结构"}),n.jsx(Pe,{on:!0,onChange:()=>{},label:"表格"})]})]}):null,n.jsx("div",{className:"divider"}),n.jsx("div",{className:"faint",style:{marginBottom:6},children:"输出变量"}),n.jsx("div",{className:"row wrap",style:{gap:4},children:(o==="kb"?["引用内容","引用数量"]:o==="llm"?["text","reasoning_content","usage"]:o==="extract"?["合同类型","甲方","金额"]:["结果"]).map(y=>n.jsx(le,{children:y},y))}),n.jsxs("div",{className:"row",style:{marginTop:10},children:[n.jsx("span",{className:"grow",children:"失败时"}),n.jsxs("select",{className:"select sm",style:{width:150},children:[n.jsx("option",{children:"终止流程并提示"}),n.jsx("option",{children:"重试 2 次"}),n.jsx("option",{children:"走异常分支"})]})]})]}),o!=="start"&&o!=="sys"?n.jsxs(n.Fragment,{children:[window.__hubNodeHint?window.__hubNodeHint(e):null,n.jsxs("div",{className:"row",style:{padding:12,borderTop:"1px solid var(--border)"},children:[n.jsxs("button",{className:"btn sm",children:[n.jsx(Hs,{size:13}),"复制"]}),n.jsxs("button",{className:"btn sm",onClick:()=>window.__hubTryStep&&window.__hubTryStep(e),children:"试这一步"}),n.jsxs("button",{className:"btn sm danger",onClick:i,children:[n.jsx(xa,{size:13}),"删除节点"]})]})]}):null]})}function zC({app:e,nodes:s,trace:i,running:a,waitingKind:o,onStart:c,onResume:d,onClose:f,onPick:p,finished:y}){const g=Zt(),m=new Map(s.map(x=>[x.id,x]));return n.jsxs("div",{style:{display:"flex",flexDirection:"column",height:"100%"},children:[n.jsxs("div",{className:"row",style:{padding:"14px 16px",borderBottom:"1px solid var(--border)"},children:[n.jsx(G0,{size:16,color:"var(--primary)"}),n.jsx("strong",{children:"调试运行"}),n.jsx("button",{className:"btn sm",onClick:()=>window.__hubRuns&&window.__hubRuns(e),children:"运行记录"}),n.jsx("span",{className:"grow"}),n.jsx(le,{tone:"orange",children:"草稿"}),n.jsx("button",{className:"btn ghost sm icon","aria-label":"关闭调试",onClick:f,children:n.jsx(Yn,{size:14})})]}),n.jsxs("div",{style:{flex:1,overflow:"auto",padding:16},children:[n.jsx(ae,{label:"用户问题",children:n.jsx("textarea",{className:"textarea",style:{minHeight:60},defaultValue:e.id==="app-contract"?"帮我审一下这份采购合同":e.id==="app-weekly"?"生成储能二期项目本周周报":"帮我写一份储能行业竞争格局报告"})}),e.id==="app-contract"?n.jsx("div",{className:"row",style:{marginBottom:12},children:n.jsx(le,{tone:"blue",children:"📎 年度框架采购合同-华东.pdf"})}):null,n.jsxs("button",{className:"btn primary",style:{width:"100%"},disabled:a&&!y,onClick:c,children:[a&&!y?n.jsx(jr,{size:15,className:"spin"}):n.jsx(Zd,{size:15}),y?"重新运行":"运行"]}),i.length?n.jsx("div",{className:"section-title",style:{fontSize:13},children:"执行过程"}):null,n.jsx("div",{className:"col",style:{gap:6},children:i.map(x=>{const j=m.get(x.id);if(!j)return null;const w=hl[j.data.kind];return n.jsxs("div",{className:"chunk-card",style:{padding:"8px 10px",cursor:"pointer"},onClick:()=>p(x.id),children:[n.jsxs("div",{className:"row",style:{gap:6},children:[n.jsx("span",{className:"avatar-tile sm",style:{background:w.color,width:20,height:20},children:n.jsx(w.icon,{size:11})}),n.jsx("span",{className:"grow",style:{fontSize:13},children:j.data.title}),x.status==="running"?n.jsx(jr,{size:14,className:"spin",color:"#3370ff"}):x.status==="waiting"?n.jsx(nx,{size:14,color:"#dd2590"}):n.jsxs(n.Fragment,{children:[n.jsxs("span",{className:"faint",children:[x.ms,"ms"]}),n.jsx(fn,{size:14,color:"#12b76a"})]})]}),x.status==="success"&&v0[j.data.kind]?n.jsx("div",{className:"mono faint",style:{marginTop:4,whiteSpace:"pre-wrap",fontSize:11},children:e.id!=="app-report"&&(j.data.kind==="start"||j.data.kind==="form")?"已完成":v0[j.data.kind]}):null]},x.id)})}),o==="form"?n.jsxs("div",{className:"card pad",style:{marginTop:12,borderColor:"#fcceee",background:"var(--pink-50)"},children:[n.jsx("strong",{style:{fontSize:13},children:"流程等待用户填写表单"}),n.jsxs("div",{className:"col",style:{gap:8,marginTop:10},children:[n.jsx("input",{className:"input sm",defaultValue:e.id==="app-weekly"?"储能二期 · 10-21 ~ 10-27":"2026 年储能行业竞争格局"}),e.id!=="app-weekly"?n.jsxs("div",{className:"row",children:[n.jsx("select",{className:"select sm",children:n.jsx("option",{children:"公司管理层"})}),n.jsx("select",{className:"select sm",children:n.jsx("option",{children:"约 6000 字"})})]}):null,n.jsx("button",{className:"btn primary sm",onClick:d,children:"提交"})]})]}):null,o==="choice"?n.jsxs("div",{className:"card pad",style:{marginTop:12,borderColor:"#fcceee",background:"var(--pink-50)"},children:[n.jsx("strong",{style:{fontSize:13},children:"流程等待用户确认大纲"}),n.jsxs("ol",{style:{fontSize:13,paddingLeft:18,margin:"8px 0",color:"var(--text-2)"},children:[n.jsx("li",{children:"行业概况与 2026 年装机预测"}),n.jsx("li",{children:"竞争格局：集成商、电芯厂、新进入者"}),n.jsx("li",{children:"价格与毛利趋势"}),n.jsx("li",{children:"对公司的机会与建议"})]}),n.jsxs("div",{className:"row",children:[n.jsx("button",{className:"btn primary sm",onClick:d,children:"确认，开始撰写"}),n.jsx("button",{className:"btn sm",children:"修改后重新生成"})]})]}):null,y?n.jsxs("div",{className:"card pad",style:{marginTop:12,borderColor:"#d1fadf",background:"var(--green-50)"},children:[n.jsxs("div",{className:"row",children:[n.jsx(fn,{size:16,color:"#12b76a"}),n.jsx("strong",{className:"grow",children:"运行完成"}),n.jsxs("span",{className:"faint",children:["共 ",i.length," 个节点 · ",(i.reduce((x,j)=>x+(j.ms??0),0)/1e3).toFixed(1),"s"]})]}),n.jsx("button",{className:"btn sm",style:{marginTop:10},onClick:()=>g(`/chat/${e.id}`),children:"在业务端完整体验"})]}):null]})]})}function PC({app:e}){window.__hubFlowApp=e;k.useEffect(()=>{let alive=1;window.__hubSetCanvasNodes=o;window.__hubSetCanvasEdges=f;window.__hubClearSelection=()=>x(null);window.__hubLoadCanvas&&window.__hubLoadCanvas(e.id).then(view=>{if(alive&&view&&view.nodes&&view.nodes.length){o(view.nodes);f(view.edges)}});return()=>{alive=0}},[e.id]);const s=Je(),i=k.useMemo(()=>SC(e.id),[e.id]),[a,o,c]=H3(i.nodes),[d,f,p]=O3(i.edges),[y,g]=k.useState(!1),[hubHand,setHubHand]=k.useState(!0),[m,x]=k.useState(null),[j,w]=k.useState(!1),[E,C]=k.useState([]),[b,M]=k.useState(!1),[S,z]=k.useState(-1),[A,I]=k.useState(),[O,R]=k.useState(!1),V=k.useRef([]),te=k.useRef(null),{screenToFlowPosition:G,setCenter:ne}=Ga(),Z=k.useCallback((_,L)=>{o(J=>J.map(ee=>_.includes(ee.id)?{...ee,data:{...ee.data,...L}}:ee))},[o]),P=k.useCallback(_=>f(L=>Vg({..._,id:`${_.source}-${_.sourceHandle??"o"}-${_.target}`},L)),[f]),W=k.useCallback((_,L)=>{if(window.__hubTakeAdd&&window.__hubTakeAdd(_,L))return;var Q;const J=hl[_],ee=(Q=te.current)==null?void 0:Q.getBoundingClientRect(),oe=L??G({x:((ee==null?void 0:ee.left)??0)+((ee==null?void 0:ee.width)??800)/2,y:((ee==null?void 0:ee.top)??0)+((ee==null?void 0:ee.height)??600)/2}),de=`${_}-${Date.now()}`,he=_==="classify"?["分类 1","分类 2"]:_==="ifelse"?["条件成立","否则"]:_==="choice"?["选项 1","选项 2"]:void 0;o(ce=>[...ce.map(xe=>({...xe,selected:!1})),{id:de,type:"flow",position:oe,selected:!0,data:{kind:_,title:J.name,lines:[J.desc],branches:he}}]),x(de),w(!1)},[G,o]),q=_=>{_.preventDefault();const L=_.dataTransfer.getData("application/zs-node");L&&W(L,G({x:_.clientX-120,y:_.clientY-20}))},U=()=>{V.current=EC(a,d);const _=new Set(V.current.flat());o(L=>L.map(J=>({...J,data:{...J.data,status:J.data.kind==="sys"||_.has(J.id)?"idle":"skipped",ms:void 0}}))),f(L=>L.map(J=>({...J,animated:!1,style:void 0}))),C([]),R(!1),I(void 0),M(!0),z(0)};k.useEffect(()=>{if(!b||S<0||A)return;const _=V.current[S];if(!_){R(!0);return}Z(_,{status:"running"}),C(J=>[...J,..._.map(ee=>({id:ee,status:"running"}))]),f(J=>J.map(ee=>_.includes(ee.target)&&V.current.slice(0,S).flat().includes(ee.source)?{...ee,animated:!0,style:{stroke:"#3370ff",strokeWidth:2}}:ee));const L=window.setTimeout(()=>{const J=a.find(oe=>_.includes(oe.id)&&CC.includes(oe.data.kind));if(J){Z([J.id],{status:"waiting"}),C(oe=>oe.map(de=>de.id===J.id?{...de,status:"waiting"}:de)),I(J.data.kind);return}const ee=Object.fromEntries(_.map(oe=>[oe,200+Math.round(Math.random()*1600)]));o(oe=>oe.map(de=>_.includes(de.id)?{...de,data:{...de.data,status:"success",ms:ee[de.id]}}:de)),C(oe=>oe.map(de=>_.includes(de.id)?{...de,status:"success",ms:ee[de.id]}:de)),z(oe=>oe+1)},750);return()=>window.clearTimeout(L)},[b,S,A,Z,f,o]);const F=()=>{const _=V.current[S];o(L=>L.map(J=>_.includes(J.id)?{...J,data:{...J.data,status:"success",ms:4200}}:J)),C(L=>L.map(J=>_.includes(J.id)?{...J,status:"success",ms:4200}:J)),I(void 0),z(L=>L+1)},D=()=>{w(!1),M(!1),z(-1),I(void 0),o(_=>_.map(L=>({...L,data:{...L.data,status:void 0,ms:void 0}}))),f(_=>_.map(L=>({...L,animated:!1,style:void 0})))},H=a.find(_=>_.id===m);return n.jsxs("div",{style:{flex:1,display:"flex",minHeight:0},children:[n.jsx("div",{ref:te,style:{flex:1,position:"relative",background:"#f7f8fa"},onDragOver:_=>{_.preventDefault(),_.dataTransfer.dropEffect="move"},onDrop:q,children:n.jsxs(F3,{nodes:a,edges:d,nodeTypes:jC,onNodesChange:c,onEdgesChange:p,onConnect:P,onNodeClick:(_,L)=>{x(L.id),b||w(!1)},onPaneClick:()=>x(null),panOnDrag:hubHand,selectionOnDrag:!hubHand,defaultViewport:{x:330,y:200,zoom:.72},minZoom:.2,maxZoom:1.6,deleteKeyCode:["Backspace","Delete"],defaultEdgeOptions:{style:{strokeWidth:1.6,stroke:"#a4b0c4"}},children:[n.jsx(U3,{variant:Bn.Dots,gap:18,size:1.2,color:"#d0d5dd"}),n.jsx(hC,{pannable:!0,zoomable:!0,style:{width:160,height:100},nodeColor:_=>hl[_.data.kind].color}),n.jsx(J3,{showInteractive:!1,position:"bottom-center",orientation:"horizontal"}),n.jsx(Zs,{position:"top-left",children:n.jsx(window.HubCanvasRail,{hand:hubHand,setHand:setHubHand,onAdd:W,nodes:a})}),n.jsx(Zs,{position:"top-right",children:n.jsxs("div",{className:"row",children:[n.jsxs("span",{className:"faint",style:{background:"#fff",padding:"4px 10px",borderRadius:6,border:"1px solid var(--border)"},children:[a.length," 个节点 · ",d.length," 条连线"]}),n.jsxs("button",{className:"btn",style:{boxShadow:"var(--shadow)"},onClick:()=>{const _=a.find(L=>L.data.kind==="sys");_?(x(_.id),w(!1),ne(_.position.x+124,_.position.y+40,{zoom:1,duration:400})):s("当前流程未配置系统节点")},children:[n.jsx(Jd,{size:14}),"系统配置"]}),n.jsxs("button",{className:"btn primary",style:{boxShadow:"var(--shadow)"},onClick:()=>{w(!0),x(null)},children:[n.jsx(G0,{size:14}),"运行调试"]})]})})]})}),j||H?n.jsx("aside",{style:{width:380,flex:"none",borderLeft:"1px solid var(--border)",background:"#fff"},children:j?n.jsx(zC,{app:e,nodes:a,trace:E,running:b,finished:O,waitingKind:A,onStart:U,onResume:F,onClose:D,onPick:_=>{const L=a.find(J=>J.id===_);L&&ne(L.position.x+124,L.position.y+40,{zoom:.9,duration:400})}}):H?n.jsx(MC,{node:H,onChange:_=>Z([H.id],_),onDelete:()=>{o(_=>_.filter(L=>L.id!==H.id)),f(_=>_.filter(L=>L.source!==H.id&&L.target!==H.id)),x(null),s("节点已删除")}},H.id):null}):null]})}function RC({app:e}){return n.jsx(x1,{children:n.jsx(PC,{app:e})})}const TC={"app-marketing":[{key:"product",label:"产品 / 活动",type:"单行文本",required:!0},{key:"selling_points",label:"核心卖点",type:"多行文本",required:!0},{key:"channels",label:"发布渠道",type:"多选",required:!0},{key:"tone",label:"语气",type:"下拉",required:!1}],"app-minutes":[{key:"transcript",label:"会议转写稿",type:"多行文本",required:!0},{key:"meeting_type",label:"会议类型",type:"下拉",required:!1}]};function LC({app:e}){const s=TC[e.id]??[];return n.jsxs("div",{style:{flex:1,display:"flex",minHeight:0},children:[n.jsxs("div",{style:{width:560,flex:"none",overflow:"auto",padding:"4px 24px 24px",borderRight:"1px solid var(--border)"},children:[n.jsxs(Qt,{icon:n.jsx(yl,{size:16}),title:"AI 配置",children:[n.jsx("div",{className:"field-label",children:"对话模型"}),n.jsx(Ex,{value:e.model}),n.jsxs("div",{className:"field-label",style:{marginTop:14},children:["提示词",n.jsxs("span",{className:"hint",children:["可用 ","{{变量}}"," 引用表单输入"]})]}),n.jsx(rf,{vars:s.map(i=>i.key).concat(["当前时间","用户部门"]),value:(window.__hubPrompts&&window.__hubPrompts[e.id]!=null)?window.__hubPrompts[e.id]:e.id==="app-policy"?`# 角色
 你是公司的制度问答助手，服务对象是公司员工。
 
 # 要求
@@ -2096,10 +2093,18 @@ async function hubBoot() {
    左侧不加菜单。直接问和清空数据不在这里。 */
 
 const HUB_KIND = {
-  start: "start", end: "answer", knowledge: "kb", llm: "llm", form: "form", choice: "choice",
-  loop: "loop", parallel: "parallel", join: "join", text_join: "template", reply: "answer",
+  start: "start", start_placeholder: "start", trigger_schedule: "start", trigger_webhook: "start", note: "note",
+  end: "answer", knowledge: "kb", llm: "llm", form: "form", choice: "choice",
+  loop: "loop", text_join: "template", reply: "answer",
   doc_parse: "doc_parse", extract: "extract", classify: "classify", branch: "ifelse",
   tool: "tool", handoff: "http",
+  code: "code", http: "http", assigner: "var", aggregator: "template", list_op: "code",
+};
+// 画布节点库里的 kind，对应流程里真正会保存的类型。没有对应的，只留在当次画布上。
+const HUB_FLOW_KIND = {
+  start: "start", answer: "reply", llm: "llm", classify: "classify", extract: "extract", kb: "knowledge",
+  doc_parse: "doc_parse", ifelse: "branch", loop: "loop", var: "assigner", template: "text_join",
+  code: "code", form: "form", choice: "choice", http: "http", tool: "tool",
 };
 const HUB_DEBUG_INPUT_MAX = 4000;
 
@@ -2427,46 +2432,116 @@ window.HubBell = HubBell;
 
 window.__hubNodeHint = (node) => {
   const kind = node && node.data && node.data.kind;
-  if (kind === "parallel") {
-    return n.jsx("p", { className: "faint", style: { padding: "8px 12px 0", fontSize: 12 }, children: "人为拆路：几件不同的事同时做，例如同时查两个知识库。最多 5 支，不能套循环，也不能停下来等人。" });
-  }
-  if (kind === "join") {
-    return n.jsx("p", { className: "faint", style: { padding: "8px 12px 0", fontSize: 12 }, children: "等各支做完，把结果拼起来再交给下一段。拼完太长会截断，避免字数和费用失控。" });
+  if (kind === "code") {
+    const code = (node.data && node.data.code) || "";
+    return n.jsxs("div", { style: { padding: "8px 12px 0" }, children: [
+      n.jsx("p", { className: "faint", style: { fontSize: 12, margin: "0 0 8px" }, children: "这段代码会原样执行。输入来自前面的节点，main 返回的字典交给后面的节点。" }),
+      n.jsx("pre", { style: { margin: 0, maxHeight: 320, overflow: "auto", fontSize: 12, lineHeight: 1.55, whiteSpace: "pre-wrap", background: "var(--bg-soft)", borderRadius: 8, padding: 10 }, children: code || "还没写代码" }),
+    ] });
   }
   return null;
 };
 
+// 画布上的出口和后台不一样：普通节点只有一个没名字的出口；判断、循环、分类才有 b0、b1。
+// 后台用 out、else、body、done。直接照搬，线会找不到出口，画布上就是一排孤立的方块。
+function hubOutletIds(node) {
+  const config = node.config || {};
+  if (node.type === "branch") return (config.conditions || []).map((item) => item.id).concat(["else"]);
+  if (node.type === "loop") return ["body", "done"];
+  if (node.type === "choice") return (config.options || []).map((item) => item.id);
+  if (node.type === "classify") return (config.categories || []).map((item) => item.id);
+  return null;
+}
+
+function hubOutletLabels(node) {
+  const config = node.config || {};
+  if (node.type === "branch") return (config.conditions || []).map((item) => item.label || "条件").concat(["否则"]);
+  if (node.type === "loop") return ["循环体", "完成后"];
+  if (node.type === "choice") return (config.options || []).map((item) => item.label || "选项");
+  if (node.type === "classify") return (config.categories || []).map((item) => item.label || "分类");
+  return null;
+}
+
+function hubCanvasHandle(node, sourceHandle) {
+  const ids = node ? hubOutletIds(node) : null;
+  if (!ids) return "";
+  const index = ids.indexOf(sourceHandle);
+  return index >= 0 ? "b" + index : "";
+}
+
+function hubLlmLine(config) {
+  config = config || {};
+  if (config.modelSource === "variable") return config.modelVariable ? ("变量 · " + config.modelVariable) : "";
+  const found = (window.__hubModels || []).find((item) => item.id === config.modelConfigId);
+  return found ? found.displayName : "";
+}
+
+async function hubModels() {
+  if (window.__hubModels) return window.__hubModels;
+  if (typeof hubTry !== "function") return [];
+  const res = await hubTry("/models");
+  window.__hubModels = res.ok && Array.isArray(res.data) ? res.data.filter((item) => item.capability === "llm") : [];
+  return window.__hubModels;
+}
+
 window.__hubLoadCanvas = async (appId) => {
+  await hubModels();
   const res = await hubTry("/apps/" + encodeURIComponent(appId) + "/draft");
   const flow = res.ok && res.data && res.data.draft && res.data.draft.flow;
   if (!flow || !Array.isArray(flow.nodes) || !flow.nodes.length) return null;
   window.__hubDraftFlow = window.__hubDraftFlow || {};
   window.__hubDraftFlow[appId] = flow;
+  const byId = {};
+  flow.nodes.forEach((node) => { byId[node.id] = node; });
   const nodes = flow.nodes.map((node) => {
     const kind = HUB_KIND[node.type] || "llm";
     if (typeof hl === "undefined" || !hl[kind]) return null;
+    const config = node.config || {};
     const lines = [];
-    if (node.type === "parallel") {
-      lines.push(((node.config && node.config.branches) || []).map((item) => item.label).join("、") || "同时做几件事");
-    } else if (node.type === "join") {
-      lines.push("拼完再往下，太长会截断");
+    let entry = "";
+    if (node.type === "start") {
+      entry = "user";
+      (config.fields || []).forEach((field) => lines.push((field.label || field.key) + (field.required ? " · 必填" : "")));
+    } else if (node.type === "trigger_schedule") {
+      entry = "schedule";
+      lines.push(hubScheduleLine(config));
+    } else if (node.type === "trigger_webhook") {
+      entry = "webhook";
+      lines.push(config.token ? ("/api/hooks/" + config.token) : "发布后生成地址");
+    } else if (node.type === "start_placeholder") {
+      entry = "placeholder";
+      lines.push("请选择开始方式");
+    } else if (node.type === "note") {
+      lines.push(config.text || "便签");
+    } else if (node.type === "code") {
+      lines.push("代码");
+      String(config.code || "").split("\n").slice(0, 6).forEach((line) => lines.push(line || " "));
+    } else if (node.type === "llm") {
+      lines.push(hubLlmLine(config));
     } else if (node.desc) lines.push(node.desc);
-    else lines.push(hl[kind].name || node.type);
-    const branches = node.type === "parallel"
-      ? ((node.config && node.config.branches) || []).map((item) => item.label)
-      : undefined;
+    else lines.push((hl[kind] && hl[kind].name) || node.type);
+    const labels = hubOutletLabels(node);
     const position = node.position || { x: 0, y: 0 };
     return {
       id: node.id,
       type: "flow",
       position: { x: position.x || 0, y: position.y || 0 },
-      data: { kind, title: node.title, lines: lines.length ? lines : [" "], branches },
+      data: {
+        kind, title: node.title, hubType: node.type, entry,
+        lines: node.type === "llm" ? lines.filter(Boolean) : (node.type === "start" ? lines : (lines.length ? lines : [" "])),
+        allowUpload: !!config.allowUpload,
+        code: node.type === "code" ? String(config.code || "") : "",
+        branches: labels && labels.length ? labels : undefined,
+      },
     };
   }).filter(Boolean);
   if (!nodes.length) return null;
-  const edges = (flow.edges || []).map((edge) => ({
-    id: edge.id, source: edge.source, target: edge.target, sourceHandle: edge.sourceHandle,
-  }));
+  const edges = (flow.edges || []).map((edge) => {
+    const item = { id: edge.id, source: edge.source, target: edge.target };
+    const handle = hubCanvasHandle(byId[edge.source], edge.sourceHandle);
+    if (handle) item.sourceHandle = handle;
+    return item;
+  });
   return { nodes, edges };
 };
 
@@ -2917,5 +2992,1184 @@ function hubGuestPage({ token }) {
     ] }),
   ] });
 }
+function hubScheduleLine(config) {
+  const mode = (config && config.mode) || "visual";
+  if (mode === "cron") return (config && config.cronExpression) || "Cron";
+  const time = (config && config.time) || "09:00";
+  const frequency = (config && config.frequency) || "daily";
+  if (frequency === "hourly") return "每小时第 " + String((config && config.minute) || 0) + " 分";
+  if (frequency === "weekly") {
+    const names = ["日", "一", "二", "三", "四", "五", "六"];
+    const days = ((config && config.weekdays) || []).map((day) => names[day] || "").join("");
+    return "每周" + (days || "？") + " " + time;
+  }
+  if (frequency === "monthly") return "每月 " + (((config && config.monthDays) || [1])[0]) + " 日 " + time;
+  return "每天 " + time;
+}
+
+function hubId(prefix) {
+  const bytes = new Uint8Array(8);
+  if (window.crypto && crypto.getRandomValues) crypto.getRandomValues(bytes);
+  let hex = "";
+  bytes.forEach((value) => { hex += value.toString(16).padStart(2, "0"); });
+  return (prefix + hex).slice(0, 40);
+}
+
+function hubHex(bytes) {
+  const list = new Uint8Array(bytes);
+  if (window.crypto && crypto.getRandomValues) crypto.getRandomValues(list);
+  let hex = "";
+  list.forEach((value) => { hex += value.toString(16).padStart(2, "0"); });
+  return hex;
+}
+
+function hubUniqueTitle(nodes, title) {
+  const used = {};
+  (nodes || []).forEach((node) => { used[node.title] = true; });
+  let name = String(title || "节点").replace(/[{}.]/g, "").trim().slice(0, 30) || "节点";
+  if (!used[name]) return name;
+  let index = 2;
+  while (used[(name + index).slice(0, 30)]) index += 1;
+  return (name + index).slice(0, 30);
+}
+
+function hubDefaultConfig(kind) {
+  if (kind === "start") return { fields: [], allowUpload: true };
+  if (kind === "trigger_schedule") {
+    return {
+      mode: "visual", frequency: "daily", time: "09:00", minute: 0, weekdays: [], monthDays: [1],
+      timezone: "Asia/Shanghai", cronExpression: "",
+    };
+  }
+  if (kind === "trigger_webhook") {
+    return {
+      token: hubHex(16), method: "POST", contentType: "application/json",
+      headers: [], params: [], body: [], statusCode: 200, responseBody: "ok",
+    };
+  }
+  if (kind === "note") return { text: "" };
+  if (kind === "choice") return { options: [{ id: "a", label: "选项 1" }, { id: "b", label: "选项 2" }] };
+  if (kind === "classify") return { categories: [{ id: "a", label: "分类 1" }, { id: "b", label: "分类 2" }] };
+  if (kind === "branch") return { conditions: [{ id: "c1", label: "条件成立", rules: [{ left: "", op: "not_empty", right: "" }] }] };
+  return {};
+}
+
+const HUB_ENTRY_KIND = { start: 1, trigger_schedule: 1, trigger_webhook: 1 };
+const HUB_ENTRY_TITLE = { start: "用户输入", trigger_schedule: "定时触发", trigger_webhook: "Webhook", note: "便签" };
+
+async function hubMutateFlow(change) {
+  const app = window.__hubFlowApp;
+  if (!app) throw new Error("还没打开流程");
+  const loaded = await hubApi("GET", "/apps/" + encodeURIComponent(app.id) + "/draft");
+  const draft = loaded.draft;
+  if (!draft || !draft.flow) throw new Error("这份流程还读不出来");
+  change(draft.flow);
+  await hubApi("PUT", "/apps/" + encodeURIComponent(app.id) + "/draft", draft);
+  if (window.__hubLoadCanvas && window.__hubSetCanvasNodes) {
+    const view = await window.__hubLoadCanvas(app.id);
+    if (view && view.nodes) {
+      window.__hubSetCanvasNodes(view.nodes);
+      window.__hubSetCanvasEdges(view.edges || []);
+    }
+  }
+}
+
+window.__hubAddEntry = async (kind, extra) => {
+  extra = extra || {};
+  await hubMutateFlow((flow) => {
+    if ((flow.nodes || []).length >= 60) throw new Error("流程里最多 60 个节点");
+    const wanted = extra.title || HUB_ENTRY_TITLE[kind] || "节点";
+    const config = extra.config || hubDefaultConfig(kind);
+    if (extra.text != null && kind === "note") config.text = String(extra.text).slice(0, 500);
+    if (HUB_ENTRY_KIND[kind] && (flow.nodes || []).some((node) => node.type === "start") && kind === "start") {
+      throw new Error("用户输入只能有一个");
+    }
+    const placeholder = (flow.nodes || []).find((node) => node.type === "start_placeholder");
+    if (placeholder && HUB_ENTRY_KIND[kind]) {
+      placeholder.type = kind;
+      placeholder.title = hubUniqueTitle(flow.nodes.filter((node) => node !== placeholder), wanted);
+      placeholder.desc = String(extra.desc || "").slice(0, 100);
+      placeholder.config = config;
+      if (extra.position) placeholder.position = { x: extra.position.x || 0, y: extra.position.y || 0 };
+      return;
+    }
+    const node = {
+      id: hubId("n"), type: kind, title: hubUniqueTitle(flow.nodes, wanted),
+      desc: String(extra.desc || "").slice(0, 100),
+      position: extra.position ? { x: extra.position.x || 0, y: extra.position.y || 0 } : { x: 80, y: 80 + (flow.nodes.length % 8) * 28 },
+      config, onError: "stop",
+    };
+    flow.nodes.push(node);
+    if (extra.connectTo && kind !== "note") {
+      flow.edges = flow.edges || [];
+      flow.edges.push({ id: hubId("e"), source: node.id, sourceHandle: "out", target: extra.connectTo });
+    }
+  });
+};
+
+window.__hubUpdateNode = async (nodeId, change) => {
+  await hubMutateFlow((flow) => {
+    const node = (flow.nodes || []).find((item) => item.id === nodeId);
+    if (!node) throw new Error("这一步还没写进已保存的流程");
+    change(node, flow);
+  });
+};
+
+window.__hubDeleteNode = async (nodeId) => {
+  await hubMutateFlow((flow) => {
+    const node = (flow.nodes || []).find((item) => item.id === nodeId);
+    if (!node) return;
+    const entry = !!HUB_ENTRY_KIND[node.type];
+    const others = (flow.nodes || []).filter((item) => item.id !== nodeId && HUB_ENTRY_KIND[item.type]);
+    flow.edges = (flow.edges || []).filter((edge) => edge.source !== nodeId && edge.target !== nodeId);
+    if (entry && !others.length) {
+      node.type = "start_placeholder";
+      node.title = "选择开始方式";
+      node.desc = "";
+      node.config = {};
+      return;
+    }
+    flow.nodes = flow.nodes.filter((item) => item.id !== nodeId);
+  });
+  if (window.__hubClearSelection) window.__hubClearSelection();
+};
+
+window.__hubConnectNode = async (sourceId, targetId) => {
+  if (!targetId) return;
+  await hubMutateFlow((flow) => {
+    flow.edges = flow.edges || [];
+    if (flow.edges.some((edge) => edge.source === sourceId && edge.target === targetId && (edge.sourceHandle || "out") === "out")) return;
+    flow.edges.push({ id: hubId("e"), source: sourceId, sourceHandle: "out", target: targetId });
+  });
+};
+
+window.__hubTakeAdd = (kind, position) => {
+  const backend = HUB_ENTRY_KIND[kind] ? kind : HUB_FLOW_KIND[kind];
+  if (!backend) return false;
+  const item = typeof Id !== "undefined" ? Id.find((entry) => entry.kind === kind) : null;
+  window.__hubAddEntry(backend, {
+    position, title: item && item.name, desc: item && item.desc,
+  }).catch((err) => { window.alert(err.message || "没有加进去"); });
+  return true;
+};
+
+function hubIcon(parts) {
+  return n.jsxs("svg", {
+    width: 18, height: 18, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor",
+    strokeWidth: 1.7, strokeLinecap: "round", strokeLinejoin: "round", "aria-hidden": "true", children: parts,
+  });
+}
+
+function hubRailIcon(name) {
+  if (name === "plus") return hubIcon([n.jsx("path", { key: "a", d: "M12 5v14M5 12h14" })]);
+  if (name === "note") return hubIcon([n.jsx("path", { key: "a", d: "M7 4h8l4 4v12H7z" }), n.jsx("path", { key: "b", d: "M15 4v4h4M10 13h4M10 17h4" })]);
+  if (name === "pointer") return hubIcon([n.jsx("path", { key: "a", d: "M5 3l6.5 17 2.2-6.3L20 11.5z" })]);
+  if (name === "hand") return hubIcon([n.jsx("path", { key: "a", d: "M8 11V6.5a1.5 1.5 0 0 1 3 0V11M11 10V5.5a1.5 1.5 0 0 1 3 0V11M14 10.5V7.5a1.5 1.5 0 0 1 3 0V13c0 4-2 7-6 7H9.5C7 20 5 18 5 15.5V11a1.5 1.5 0 0 1 3 0" })]);
+  if (name === "comment") return hubIcon([n.jsx("path", { key: "a", d: "M6 6h12a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2H11l-4 3v-3H6a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2z" })]);
+  if (name === "grid") return hubIcon([n.jsx("rect", { key: "a", x: "4", y: "4", width: "6", height: "6", rx: "1" }), n.jsx("rect", { key: "b", x: "14", y: "4", width: "6", height: "6", rx: "1" }), n.jsx("rect", { key: "c", x: "4", y: "14", width: "6", height: "6", rx: "1" }), n.jsx("rect", { key: "d", x: "14", y: "14", width: "6", height: "6", rx: "1" })]);
+  return hubIcon([n.jsx("path", { key: "a", d: "M12 4v10M8 8l4-4 4 4" }), n.jsx("path", { key: "b", d: "M5 15v3a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-3" })]);
+}
+
+function hubExportPng(nodes) {
+  const canvas = document.createElement("canvas");
+  canvas.width = 1400;
+  canvas.height = 900;
+  const ctx = canvas.getContext("2d");
+  ctx.fillStyle = "#f5f7fb";
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  const list = nodes || [];
+  if (!list.length) return;
+  let minX = Infinity;
+  let minY = Infinity;
+  let maxX = -Infinity;
+  let maxY = -Infinity;
+  list.forEach((node) => {
+    const x = (node.position && node.position.x) || 0;
+    const y = (node.position && node.position.y) || 0;
+    minX = Math.min(minX, x);
+    minY = Math.min(minY, y);
+    maxX = Math.max(maxX, x + 240);
+    maxY = Math.max(maxY, y + 100);
+  });
+  const scale = Math.min(1280 / Math.max(maxX - minX, 1), 800 / Math.max(maxY - minY, 1), 1);
+  list.forEach((node) => {
+    const x = 40 + (((node.position && node.position.x) || 0) - minX) * scale;
+    const y = 40 + (((node.position && node.position.y) || 0) - minY) * scale;
+    ctx.fillStyle = "#ffffff";
+    ctx.strokeStyle = "#d0d5dd";
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    if (ctx.roundRect) ctx.roundRect(x, y, 220, 72, 12);
+    else ctx.rect(x, y, 220, 72);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = "#1d2939";
+    ctx.font = "15px sans-serif";
+    ctx.fillText(String((node.data && node.data.title) || "节点").slice(0, 14), x + 14, y + 42);
+  });
+  const link = document.createElement("a");
+  link.download = "流程.png";
+  link.href = canvas.toDataURL("image/png");
+  link.click();
+}
+
+function HubCanvasRail({ hand, setHand, onAdd, nodes }) {
+  const [open, setOpen] = k.useState(false);
+  const [tab, setTab] = k.useState("nodes");
+  const [query, setQuery] = k.useState("");
+  const [composer, setComposer] = k.useState("");
+  const [draft, setDraft] = k.useState("");
+  const [msg, setMsg] = k.useState("");
+  const text = query.trim();
+  const hasUser = (nodes || []).some((node) => (node.data || {}).hubType === "start" || (node.data || {}).entry === "user" || ((node.data || {}).kind === "start" && !(node.data || {}).hubType));
+  const button = (label, icon, active, action) => n.jsx("button", {
+    type: "button", title: label, "aria-label": label, onClick: action,
+    style: {
+      width: 36, height: 36, border: 0, borderRadius: 10, display: "grid", placeItems: "center", cursor: "pointer",
+      background: active ? "#e8f1ff" : "transparent", color: active ? "#155eef" : "#667085",
+    },
+    children: hubRailIcon(icon),
+  });
+  const tell = (err) => setMsg((err && err.message) || "没有完成");
+  const addKind = (kind, extra) => {
+    setMsg("");
+    window.__hubAddEntry(kind, extra).catch(tell);
+  };
+  const pickCatalog = (item) => {
+    const backend = HUB_FLOW_KIND[item.kind];
+    if (!backend) {
+      if (onAdd) onAdd(item.kind);
+      setMsg("「" + item.name + "」先放在画布上，刷新后还不会留下");
+      return;
+    }
+    addKind(backend, { title: item.name, desc: item.desc });
+  };
+  const tabs = [["nodes", "节点"], ["tools", "工具"], ["start", "开始"], ["snippets", "Snippets"]];
+  const catalog = typeof Id === "undefined" ? [] : Id.filter((item) => item.kind !== "sys" && item.kind !== "start" && item.kind !== "note");
+  const cats = [];
+  catalog.forEach((item) => { if (cats.indexOf(item.cat) < 0) cats.push(item.cat); });
+  const tools = typeof ya === "undefined" ? [] : ya;
+  const starts = [
+    { kind: "start", name: "用户输入", desc: "从对话里收下这一轮的话和上传的文件", badge: "最常用", color: "#3370ff", added: hasUser },
+    { kind: "trigger_schedule", name: "定时触发", desc: "到点由平台另开一次运行，节点只交出触发时间", color: "#f79009" },
+    { kind: "trigger_webhook", name: "Webhook", desc: "发布后给出地址。请求进来就另开一次运行", color: "#0e9384" },
+  ];
+  const row = (key, color, title, desc, action, extra) => n.jsxs("button", {
+    type: "button", onClick: action,
+    style: { display: "flex", gap: 10, alignItems: "flex-start", width: "100%", textAlign: "left", border: 0, background: "transparent", padding: "8px 14px", cursor: "pointer" },
+    children: [
+      n.jsx("span", { style: { width: 28, height: 28, borderRadius: 8, background: color || "#3370ff", color: "#fff", display: "grid", placeItems: "center", flex: "0 0 auto", fontSize: 12 }, children: String(title || "?").slice(0, 1) }),
+      n.jsxs("span", { style: { flex: 1, minWidth: 0 }, children: [
+        n.jsxs("span", { style: { display: "flex", gap: 6, alignItems: "center" }, children: [
+          n.jsx("span", { style: { fontSize: 13, color: "#1d2939" }, children: title }),
+          extra || null,
+        ] }),
+        desc ? n.jsx("span", { style: { display: "block", fontSize: 12, color: "#98a2b3", marginTop: 2 }, children: desc }) : null,
+      ] }),
+    ],
+  }, key);
+  let body = null;
+  if (tab === "nodes") {
+    body = cats.map((cat) => {
+      const items = catalog.filter((item) => item.cat === cat && (!text || item.name.indexOf(text) >= 0 || (item.desc || "").indexOf(text) >= 0));
+      if (!items.length) return null;
+      return n.jsxs("div", { children: [
+        n.jsx("div", { style: { fontSize: 12, color: "#98a2b3", padding: "8px 14px 2px" }, children: cat }),
+        items.map((item) => row(item.kind, item.color, item.name, item.desc, () => pickCatalog(item))),
+      ] }, cat);
+    });
+  } else if (tab === "tools") {
+    const items = tools.filter((item) => !text || item.name.indexOf(text) >= 0 || (item.desc || "").indexOf(text) >= 0);
+    body = items.length ? items.map((item) => row(item.id, item.color, item.name, item.desc, () => addKind("tool", { title: item.name, desc: item.desc }))) : n.jsx("p", { style: { color: "#98a2b3", padding: "12px 14px" }, children: "还没有工具" });
+  } else if (tab === "start") {
+    body = starts.filter((item) => !text || item.name.indexOf(text) >= 0).map((item) => row(item.kind, item.color, item.name, item.desc, () => {
+      if (item.added) { setMsg("用户输入只能有一个"); return; }
+      addKind(item.kind);
+    }, item.kind === "start" ? n.jsx("span", { style: { fontSize: 11, color: item.added ? "#98a2b3" : "#155eef", background: "#eef4ff", borderRadius: 8, padding: "1px 6px" }, children: item.added ? "已添加" : item.badge }) : null));
+  } else {
+    body = n.jsx("p", { style: { color: "#98a2b3", padding: "18px 14px", lineHeight: 1.6 }, children: "还没有片段。节点、工具和开始方式在旁边的标签里。" });
+  }
+  return n.jsxs("div", {
+    style: { position: "relative" },
+    onMouseDown: (event) => event.stopPropagation(),
+    children: [
+      n.jsxs("div", {
+        style: { width: 48, padding: 6, borderRadius: 16, background: "#fff", boxShadow: "0 8px 24px rgba(16,24,40,.08)", border: "1px solid #f2f4f7", display: "flex", flexDirection: "column", alignItems: "center", gap: 2 },
+        children: [
+          button("添加", "plus", open, () => { setOpen(!open); setMsg(""); }),
+          button("便签", "note", composer === "note", () => { setComposer(composer === "note" ? "" : "note"); setDraft(""); }),
+          n.jsx("div", { style: { width: 16, height: 1, background: "#eaecf0", margin: "4px 0" } }),
+          button("指针", "pointer", hand === false, () => setHand(false)),
+          button("手型", "hand", hand !== false, () => setHand(true)),
+          button("评论", "comment", composer === "comment", () => { setComposer(composer === "comment" ? "" : "comment"); setDraft(""); }),
+          n.jsx("div", { style: { width: 16, height: 1, background: "#eaecf0", margin: "4px 0" } }),
+          button("整理", "grid", false, () => {
+            setMsg("");
+            hubMutateFlow((flow) => {
+              (flow.nodes || []).forEach((node, index) => {
+                node.position = { x: 40 + (index % 4) * 300, y: 40 + Math.floor(index / 4) * 170 };
+              });
+            }).catch(tell);
+          }),
+          button("导出图片", "export", false, () => hubExportPng(nodes)),
+        ],
+      }),
+      open ? n.jsxs("div", {
+        style: { position: "absolute", left: 58, top: 0, width: 340, maxHeight: "min(680px, calc(100vh - 120px))", background: "#fff", borderRadius: 16, boxShadow: "0 12px 32px rgba(16,24,40,.12)", border: "1px solid #eaecf0", display: "flex", flexDirection: "column", overflow: "hidden", zIndex: 5 },
+        children: [
+          n.jsx("div", { style: { display: "flex", gap: 4, padding: "10px 12px 0" }, children: tabs.map((item) => n.jsx("button", {
+            type: "button", onClick: () => setTab(item[0]),
+            style: { border: 0, background: "transparent", padding: "8px 8px 10px", cursor: "pointer", fontSize: 14, color: tab === item[0] ? "#155eef" : "#667085", borderBottom: tab === item[0] ? "2px solid #155eef" : "2px solid transparent" },
+            children: item[1],
+          }, item[0])) }),
+          n.jsx("input", {
+            value: query, onChange: (event) => setQuery(event.target.value), placeholder: "搜索节点、工具、开始方式", "aria-label": "搜索",
+            style: { margin: "10px 12px", border: "1px solid #d0d5dd", borderRadius: 10, padding: "8px 12px", fontSize: 13, outline: "none" },
+          }),
+          n.jsx("div", { style: { overflow: "auto", paddingBottom: 10 }, children: body }),
+        ],
+      }) : null,
+      composer ? n.jsxs("form", {
+        onSubmit: (event) => {
+          event.preventDefault();
+          const title = composer === "comment" ? "评论" : "便签";
+          addKind("note", { title, text: draft.trim() });
+          setComposer("");
+          setDraft("");
+        },
+        style: { position: "absolute", left: 58, top: composer === "comment" ? 188 : 46, width: 240, background: "#fff", borderRadius: 12, boxShadow: "0 8px 24px rgba(16,24,40,.12)", border: "1px solid #eaecf0", padding: 10, zIndex: 6 },
+        children: [
+          n.jsx("div", { style: { fontSize: 13, marginBottom: 6 }, children: composer === "comment" ? "写一条评论" : "写一张便签" }),
+          n.jsx("textarea", { value: draft, onChange: (event) => setDraft(event.target.value), "aria-label": composer === "comment" ? "评论" : "便签", style: { width: "100%", minHeight: 64, border: "1px solid #d0d5dd", borderRadius: 8, padding: 8, font: "inherit" } }),
+          n.jsx("button", { className: "btn primary sm", type: "submit", style: { marginTop: 8 }, children: "放到画布上" }),
+        ],
+      }) : null,
+      msg ? n.jsx("div", { style: { position: "absolute", left: 58, bottom: -8, width: 260, fontSize: 12, color: "#b42318", background: "#fff", borderRadius: 8, padding: "6px 8px", boxShadow: "0 4px 12px rgba(16,24,40,.08)" }, children: msg }) : null,
+    ],
+  });
+}
+window.HubCanvasRail = HubCanvasRail;
+
+function hubFieldOptions(text) {
+  return String(text || "").split(/[、,，\n]/).map((item) => item.trim()).filter(Boolean);
+}
+
+function HubStartPanel({ node }) {
+  const [error, setError] = k.useState("");
+  const [info, setInfo] = k.useState(null);
+  const [fields, setFields] = k.useState([]);
+  const [allow, setAllow] = k.useState(false);
+  const [schedule, setSchedule] = k.useState(null);
+  const [hook, setHook] = k.useState(null);
+  const [tick, setTick] = k.useState(0);
+  k.useEffect(() => {
+    let alive = true;
+    setError("");
+    const app = window.__hubFlowApp;
+    if (!app) return undefined;
+    hubApi("GET", "/apps/" + encodeURIComponent(app.id) + "/draft").then((loaded) => {
+      if (!alive) return;
+      const found = (((loaded.draft || {}).flow || {}).nodes || []).find((item) => item.id === node.id);
+      if (!found) { setError("这一步还没写进已保存的流程"); return; }
+      setInfo(found);
+      setFields((found.config.fields || []).map((field) => ({ ...field, optionsText: (field.options || []).join("、") })));
+      setAllow(!!found.config.allowUpload);
+      setSchedule({ ...(found.config || {}) });
+      setHook({ ...(found.config || {}) });
+    }).catch((err) => { if (alive) setError(err.message || "读不到这一步"); });
+    return () => { alive = false; };
+  }, [node.id, tick]);
+  if (!info) return n.jsx("p", { style: error ? { color: "#b42318" } : undefined, className: error ? "" : "faint", children: error || "正在读取…" });
+  const save = (change) => {
+    setError("");
+    window.__hubUpdateNode(node.id, change).catch((err) => setError(err.message || "没有保存"));
+  };
+  const connect = n.jsxs("div", { style: { marginTop: 16 }, children: [
+    n.jsx("div", { className: "faint", style: { marginBottom: 6 }, children: "连到" }),
+    n.jsxs("select", {
+      className: "select", value: "", "aria-label": "连到",
+      onChange: (event) => { window.__hubConnectNode(node.id, event.target.value).catch((err) => setError(err.message || "没有连上")); event.target.value = ""; },
+      children: [n.jsx("option", { value: "", children: "选择下一步" }), flowTargets(node.id).map((item) => n.jsx("option", { value: item.id, children: item.title }, item.id))],
+    }),
+    n.jsx("button", { type: "button", className: "btn sm", style: { marginTop: 12 }, onClick: () => window.__hubDeleteNode(node.id).catch((err) => setError(err.message || "没有删掉")), children: "删除这一步" }),
+  ] });
+  if (info.type === "start_placeholder") {
+    const choices = [["start", "用户输入"], ["trigger_schedule", "定时触发"], ["trigger_webhook", "Webhook"]];
+    return n.jsxs("div", { children: [
+      n.jsx("p", { className: "faint", children: "先选一种开始方式，流程才能发布。" }),
+      n.jsx("div", { style: { display: "flex", flexDirection: "column", gap: 8, marginTop: 10 }, children: choices.map((item) => n.jsx("button", {
+        type: "button", className: "btn", onClick: () => window.__hubUpdateNode(node.id, (current, flow) => {
+          if (item[0] === "start" && (flow.nodes || []).some((other) => other.type === "start")) throw new Error("用户输入只能有一个");
+          current.type = item[0];
+          current.config = hubDefaultConfig(item[0]);
+          if (!current.title || current.title === "选择开始方式") current.title = HUB_ENTRY_TITLE[item[0]];
+        }).then(() => setTick((value) => value + 1)).catch((err) => setError(err.message || "没有换成")),
+        children: item[1],
+      }, item[0])) }),
+      error ? n.jsx("p", { style: { color: "#b42318" }, children: error }) : null,
+    ] });
+  }
+  if (info.type === "trigger_schedule" && schedule) {
+    const set = (key, value) => setSchedule({ ...schedule, [key]: value });
+    return n.jsxs("div", { children: [
+      n.jsx("p", { className: "faint", children: "到点由平台另开一次运行。这个节点只交出触发时间。" }),
+      hubLine("方式", n.jsxs("select", { className: "select", value: schedule.mode || "visual", "aria-label": "方式", onChange: (event) => set("mode", event.target.value), children: [n.jsx("option", { value: "visual", children: "按天或按周" }), n.jsx("option", { value: "cron", children: "Cron" })] })),
+      (schedule.mode || "visual") === "cron" ? hubLine("Cron", n.jsx("input", { className: "input", value: schedule.cronExpression || "", "aria-label": "Cron", onChange: (event) => set("cronExpression", event.target.value) })) : n.jsxs(n.Fragment, { children: [
+        hubLine("频率", n.jsxs("select", { className: "select", value: schedule.frequency || "daily", "aria-label": "频率", onChange: (event) => set("frequency", event.target.value), children: [["hourly", "每小时"], ["daily", "每天"], ["weekly", "每周"], ["monthly", "每月"]].map((item) => n.jsx("option", { value: item[0], children: item[1] }, item[0])) })),
+        (schedule.frequency === "hourly") ? hubLine("第几分", n.jsx("input", { className: "input", value: String(schedule.minute || 0), "aria-label": "分钟", onChange: (event) => set("minute", Number(event.target.value || 0)) })) : hubLine("时间", n.jsx("input", { className: "input", value: schedule.time || "09:00", "aria-label": "时间", onChange: (event) => set("time", event.target.value) })),
+        schedule.frequency === "weekly" ? hubLine("星期", n.jsx("div", { children: ["日", "一", "二", "三", "四", "五", "六"].map((label, index) => n.jsxs("label", { style: { marginRight: 8 }, children: [n.jsx("input", { type: "checkbox", checked: (schedule.weekdays || []).indexOf(index) >= 0, onChange: (event) => {
+          const days = (schedule.weekdays || []).filter((day) => day !== index);
+          if (event.target.checked) days.push(index);
+          set("weekdays", days.sort());
+        } }), label] }, label)) })) : null,
+        schedule.frequency === "monthly" ? hubLine("几号", n.jsx("input", { className: "input", value: String((schedule.monthDays || [1])[0]), "aria-label": "日期", onChange: (event) => set("monthDays", [Number(event.target.value || 1)]) })) : null,
+      ] }),
+      hubLine("时区", n.jsx("input", { className: "input", value: schedule.timezone || "Asia/Shanghai", "aria-label": "时区", onChange: (event) => set("timezone", event.target.value) })),
+      n.jsx("button", { type: "button", className: "btn primary sm", style: { marginTop: 12 }, onClick: () => save((item) => { item.config = { ...schedule, minute: Number(schedule.minute || 0) }; }), children: "保存时间" }),
+      connect,
+      error ? n.jsx("p", { style: { color: "#b42318", marginTop: 8 }, children: error }) : null,
+    ] });
+  }
+  if (info.type === "trigger_webhook" && hook) {
+    const set = (key, value) => setHook({ ...hook, [key]: value });
+    const editor = (label, key) => n.jsxs("div", { style: { marginTop: 10 }, children: [
+      n.jsx("div", { className: "faint", children: label }),
+      (hook[key] || []).map((field, index) => n.jsxs("div", { className: "row", style: { gap: 6, marginTop: 6 }, children: [
+        n.jsx("input", { className: "input sm grow", value: field.name || "", "aria-label": label + "名称", onChange: (event) => {
+          const next = (hook[key] || []).slice(); next[index] = { ...field, name: event.target.value }; set(key, next);
+        } }),
+        n.jsxs("label", { style: { fontSize: 12 }, children: [n.jsx("input", { type: "checkbox", checked: !!field.required, onChange: (event) => {
+          const next = (hook[key] || []).slice(); next[index] = { ...field, required: event.target.checked }; set(key, next);
+        } }), "必填"] }),
+      ] }, key + index)),
+      n.jsx("button", { type: "button", className: "btn sm", style: { marginTop: 6 }, onClick: () => set(key, (hook[key] || []).concat([{ name: "", required: false }])), children: "加一个" }),
+    ] });
+    const url = (window.location.origin || "") + "/api/hooks/" + (hook.token || "");
+    return n.jsxs("div", { children: [
+      n.jsx("p", { className: "faint", children: hook.token ? "发布之后这个地址才会接收请求。" : "还没有钩子地址。" }),
+      hook.token ? n.jsx("code", { style: { display: "block", fontSize: 12, wordBreak: "break-all", margin: "8px 0" }, children: url }) : null,
+      hubLine("方法", n.jsxs("select", { className: "select", value: hook.method || "POST", "aria-label": "方法", onChange: (event) => set("method", event.target.value), children: ["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD"].map((item) => n.jsx("option", { value: item, children: item }, item)) })),
+      hubLine("内容类型", n.jsxs("select", { className: "select", value: hook.contentType || "application/json", "aria-label": "内容类型", onChange: (event) => set("contentType", event.target.value), children: [n.jsx("option", { value: "application/json", children: "JSON" }), n.jsx("option", { value: "text/plain", children: "纯文本" })] })),
+      editor("请求头", "headers"), editor("地址参数", "params"), editor("正文", "body"),
+      hubLine("状态码", n.jsx("input", { className: "input", value: String(hook.statusCode || 200), "aria-label": "状态码", onChange: (event) => set("statusCode", Number(event.target.value || 200)) })),
+      hubLine("回应正文", n.jsx("input", { className: "input", value: hook.responseBody || "", "aria-label": "回应正文", onChange: (event) => set("responseBody", event.target.value) })),
+      n.jsx("button", { type: "button", className: "btn primary sm", style: { marginTop: 12 }, onClick: () => save((item) => {
+        item.config = {
+          ...hook,
+          statusCode: Number(hook.statusCode || 200),
+          headers: (hook.headers || []).filter((field) => field.name),
+          params: (hook.params || []).filter((field) => field.name),
+          body: (hook.body || []).filter((field) => field.name),
+        };
+      }), children: "保存钩子" }),
+      connect,
+      error ? n.jsx("p", { style: { color: "#b42318", marginTop: 8 }, children: error }) : null,
+    ] });
+  }
+  const addField = () => setFields(fields.concat([{ key: "", label: "", type: "text", required: false, optionsText: "" }]));
+  return n.jsxs("div", { children: [
+    n.jsx("p", { className: "faint", children: "这里只声明要向人收什么。这一轮的话和文件由运行时填入。" }),
+    n.jsx("div", { className: "faint", style: { marginTop: 8 }, children: "用户问题 · String" }),
+    n.jsxs("div", { className: "row", style: { marginTop: 8 }, children: [
+      n.jsx("span", { className: "grow", children: "上传文件 · Array[File]" }),
+      n.jsxs("label", { children: [n.jsx("input", { type: "checkbox", checked: allow, onChange: (event) => setAllow(event.target.checked) }), " 允许上传"] }),
+    ] }),
+    fields.map((field, index) => n.jsxs("div", { style: { borderTop: "1px solid #eaecf0", marginTop: 10, paddingTop: 10 }, children: [
+      n.jsx("input", { className: "input sm", placeholder: "字段名", "aria-label": "字段名", value: field.key, onChange: (event) => { const next = fields.slice(); next[index] = { ...field, key: event.target.value }; setFields(next); } }),
+      n.jsx("input", { className: "input sm", placeholder: "显示名", "aria-label": "显示名", value: field.label, style: { marginTop: 6 }, onChange: (event) => { const next = fields.slice(); next[index] = { ...field, label: event.target.value }; setFields(next); } }),
+      n.jsxs("select", { className: "select sm", value: field.type || "text", "aria-label": "类型", style: { marginTop: 6 }, onChange: (event) => { const next = fields.slice(); next[index] = { ...field, type: event.target.value }; setFields(next); }, children: [["text", "单行"], ["textarea", "多行"], ["select", "单选"], ["multiselect", "多选"]].map((item) => n.jsx("option", { value: item[0], children: item[1] }, item[0])) }),
+      (field.type === "select" || field.type === "multiselect") ? n.jsx("input", { className: "input sm", placeholder: "选项用顿号分开", "aria-label": "选项", value: field.optionsText || "", style: { marginTop: 6 }, onChange: (event) => { const next = fields.slice(); next[index] = { ...field, optionsText: event.target.value }; setFields(next); } }) : null,
+      n.jsxs("label", { style: { display: "block", marginTop: 6, fontSize: 12 }, children: [n.jsx("input", { type: "checkbox", checked: !!field.required, onChange: (event) => { const next = fields.slice(); next[index] = { ...field, required: event.target.checked }; setFields(next); } }), " 必填"] }),
+    ] }, "field" + index)),
+    n.jsxs("div", { className: "row", style: { gap: 8, marginTop: 12 }, children: [
+      n.jsx("button", { type: "button", className: "btn sm", onClick: addField, children: "加一个字段" }),
+      n.jsx("button", { type: "button", className: "btn primary sm", onClick: () => {
+        const cleaned = [];
+        for (const field of fields) {
+          const key = String(field.key || "").trim();
+          const label = String(field.label || "").trim();
+          if (!key && !label) continue;
+          if (!/^[\w\u4e00-\u9fff]{1,30}$/.test(key) || key === "用户问题" || key === "上传文件") { setError("字段名只能用汉字、字母、数字和下划线，不能叫用户问题或上传文件"); return; }
+          const options = hubFieldOptions(field.optionsText);
+          if ((field.type === "select" || field.type === "multiselect") && !options.length) { setError("「" + (label || key) + "」至少要一个选项"); return; }
+          cleaned.push({ key, label: label || key, type: field.type || "text", required: !!field.required, placeholder: "", options });
+        }
+        save((item) => { item.config = { ...(item.config || {}), fields: cleaned, allowUpload: allow }; });
+      }, children: "保存字段" }),
+    ] }),
+    connect,
+    error ? n.jsx("p", { style: { color: "#b42318", marginTop: 8 }, children: error }) : null,
+  ] });
+}
+
+function flowTargets(nodeId) {
+  const flow = window.__hubDraftFlow && window.__hubFlowApp && window.__hubDraftFlow[window.__hubFlowApp.id];
+  return ((flow && flow.nodes) || []).filter((item) => item.id !== nodeId && item.type !== "note" && item.type !== "start_placeholder");
+}
+
+function hubLine(label, control) {
+  return n.jsxs("label", { style: { display: "block", marginTop: 10 }, children: [
+    n.jsx("div", { className: "faint", style: { marginBottom: 4 }, children: label }),
+    control,
+  ] });
+}
+
+function HubNotePanel({ node }) {
+  const [text, setText] = k.useState(((node.data || {}).lines || []).join("\n"));
+  const [error, setError] = k.useState("");
+  return n.jsxs("div", { children: [
+    n.jsx("textarea", { className: "textarea", value: text, "aria-label": "便签", onChange: (event) => setText(event.target.value), style: { minHeight: 100 } }),
+    n.jsx("button", { type: "button", className: "btn primary sm", style: { marginTop: 8 }, onClick: () => {
+      window.__hubUpdateNode(node.id, (item) => { item.config = { text: text.slice(0, 500) }; }).catch((err) => setError(err.message || "没有保存"));
+    }, children: "保存便签" }),
+    error ? n.jsx("p", { style: { color: "#b42318" }, children: error }) : null,
+  ] });
+}
+function hubUpstream(nodeId) {
+  const flow = window.__hubDraftFlow && window.__hubFlowApp && window.__hubDraftFlow[window.__hubFlowApp.id];
+  if (!flow) return [];
+  const incoming = {};
+  (flow.edges || []).forEach((edge) => {
+    incoming[edge.target] = incoming[edge.target] || [];
+    incoming[edge.target].push(edge.source);
+  });
+  const seen = {};
+  const stack = [nodeId];
+  const found = [];
+  while (stack.length) {
+    const current = stack.pop();
+    (incoming[current] || []).forEach((source) => {
+      if (seen[source]) return;
+      seen[source] = true;
+      stack.push(source);
+      const node = (flow.nodes || []).find((item) => item.id === source);
+      if (node && node.type !== "note" && node.type !== "start_placeholder") found.push(node);
+    });
+  }
+  return found;
+}
+
+function hubNodeOutputs(node) {
+  const config = node.config || {};
+  if (node.type === "start") return ["用户问题"].concat((config.fields || []).map((field) => field.key)).concat(["上传文件"]);
+  if (node.type === "form" || node.type === "extract") return (config.fields || []).map((field) => field.key);
+  if (node.type === "trigger_webhook") {
+    const names = ["headers", "params", "body"].flatMap((key) => (config[key] || []).map((field) => field.name));
+    return names.concat(["原始请求"]);
+  }
+  if (node.type === "llm") {
+    const extra = config.structuredOutputEnabled ? Object.keys((config.structuredSchema || {}).properties || {}) : [];
+    return ["text", "reasoning_content", "usage"].concat(config.structuredOutputEnabled ? ["structured_output"] : []).concat(extra);
+  }
+  const known = {
+    trigger_schedule: ["触发时间"], knowledge: ["引用内容", "引用数量"], doc_parse: ["文档内容", "文件名"],
+    classify: ["分类"], choice: ["选择", "补充说明"], text_join: ["文本"], code: (config.outputs || ["结果"]),
+    http: ["状态码", "响应正文"], list_op: ["结果", "条数", "第一项"], loop: ["当前项", "当前项名称", "序号", "结果"],
+    aggregator: (config.groups || []).map((group) => group.name), assigner: (config.assignments || []).map((item) => item.key),
+  };
+  return known[node.type] || ["结果"];
+}
+
+function hubVarChoices(nodeId) {
+  const choices = [{ value: "{{上下文}}", label: "上下文" }];
+  hubUpstream(nodeId).forEach((node) => {
+    hubNodeOutputs(node).forEach((field) => {
+      if (!field) return;
+      choices.push({ value: "{{" + node.title + "." + field + "}}", label: node.title + " / " + field });
+    });
+  });
+  choices.push({ value: "{{系统.当前日期}}", label: "系统 / 当前日期" }, { value: "{{系统.当前时间}}", label: "系统 / 当前时间" }, { value: "{{系统.用户名}}", label: "系统 / 用户名" });
+  return choices;
+}
+
+// 参数项不写死。选中模型后向 /models/{id}/parameter-rules 要这份模型自己的规则。
+const HUB_LLM_PRESETS = [
+  { id: "creative", label: "创意", config: { temperature: 0.8, top_p: 0.9, presence_penalty: 0.1, frequency_penalty: 0.1 } },
+  { id: "balanced", label: "平衡", config: { temperature: 0.5, top_p: 0.85, presence_penalty: 0.2, frequency_penalty: 0.3 } },
+  { id: "precise", label: "精确", config: { temperature: 0.2, top_p: 0.75, presence_penalty: 0.5, frequency_penalty: 0.5 } },
+];
+
+const HUB_SCHEMA_TYPES = ["string", "number", "integer", "boolean", "object", "array"];
+
+function hubBlankSchema() {
+  return { type: "object", properties: {}, required: [], additionalProperties: false };
+}
+
+function hubSwitch(on, toggle, label) {
+  return n.jsx("button", {
+    type: "button", role: "switch", "aria-checked": !!on, "aria-label": label, onClick: () => toggle(!on),
+    className: on ? "dfy-switch is-on" : "dfy-switch",
+    children: n.jsx("span", { className: "dfy-switch-knob" }),
+  });
+}
+
+function hubEqualizer() {
+  return n.jsxs("svg", { width: 16, height: 16, viewBox: "0 0 16 16", fill: "none", "aria-hidden": true, children: [
+    n.jsx("path", { d: "M2.5 4h11M2.5 8h11M2.5 12h11", stroke: "#667085", strokeWidth: "1.4", strokeLinecap: "round" }),
+    n.jsx("circle", { cx: "5", cy: "4", r: "1.5", fill: "#667085" }),
+    n.jsx("circle", { cx: "11", cy: "8", r: "1.5", fill: "#667085" }),
+    n.jsx("circle", { cx: "7", cy: "12", r: "1.5", fill: "#667085" }),
+  ] });
+}
+
+function hubReadParams(source) {
+  if (source.completionParams && typeof source.completionParams === "object") return Object.assign({}, source.completionParams);
+  const params = { temperature: source.temperature == null ? 0.7 : source.temperature };
+  if (source.topP != null) params.top_p = source.topP;
+  if (source.maxTokens != null) params.max_tokens = source.maxTokens;
+  if (source.presencePenalty != null) params.presence_penalty = source.presencePenalty;
+  if (source.frequencyPenalty != null) params.frequency_penalty = source.frequencyPenalty;
+  if (source.stop && source.stop.length) params.stop = source.stop.slice();
+  return params;
+}
+
+function hubParamStep(rule) {
+  if (rule.type === "int") return 1;
+  const precision = Number(rule.precision);
+  if (Number.isFinite(precision) && precision >= 0) {
+    const step = Math.pow(10, -precision);
+    return step || 1;
+  }
+  return 0.01;
+}
+
+function hubCheckParams(params, rules) {
+  if (!rules || !rules.length) return "";
+  const known = {};
+  rules.forEach((rule) => { known[rule.name] = rule; });
+  for (const name of Object.keys(params)) {
+    const rule = known[name];
+    if (!rule) return "这个模型没有「" + name + "」";
+    const value = params[name];
+    if (rule.type === "float" || rule.type === "int") {
+      const number = Number(value);
+      const low = rule.min == null ? "不限" : rule.min;
+      const high = rule.max == null ? "不限" : rule.max;
+      if (!Number.isFinite(number) || (rule.min != null && number < rule.min) || (rule.max != null && number > rule.max)) return rule.label + "要在 " + low + " 到 " + high + " 之间";
+    }
+    if ((rule.type === "string" || rule.type === "text") && rule.options && rule.options.length && rule.options.indexOf(value) < 0) return rule.label + "不在可选范围内";
+    if (rule.type === "boolean" && typeof value !== "boolean") return rule.label + "只能打开或关闭";
+    if (rule.type === "tag" && (!Array.isArray(value) || value.length > 4 || value.some((item) => String(item).length > 40))) return "停止序列最多 4 个，每个不超过 40 个字";
+  }
+  return "";
+}
+
+function hubFieldsFromSchema(schema) {
+  const properties = (schema && schema.properties) || {};
+  const required = (schema && schema.required) || [];
+  return Object.keys(properties).map((name) => ({
+    name, type: properties[name].type || "string", description: properties[name].description || "",
+    required: required.indexOf(name) >= 0,
+    enumText: Array.isArray(properties[name].enum) ? properties[name].enum.join("、") : "",
+    raw: properties[name],
+  }));
+}
+
+function hubSchemaFromFields(fields) {
+  const properties = {};
+  const required = [];
+  fields.forEach((field) => {
+    const name = String(field.name || "").trim();
+    if (!name) return;
+    const body = { type: field.type || "string" };
+    if (field.description) body.description = field.description;
+    const enums = String(field.enumText || "").split(/[、,，]/).map((item) => item.trim()).filter(Boolean);
+    if (enums.length) body.enum = enums;
+    if (body.type === "object") body.properties = (field.raw && field.raw.properties) || {};
+    if (body.type === "array") body.items = (field.raw && field.raw.items) || { type: "string" };
+    properties[name] = body;
+    if (field.required) required.push(name);
+  });
+  return { type: "object", properties, required, additionalProperties: false };
+}
+
+function hubCheckSchema(schema) {
+  if (!schema || schema.type !== "object" || !schema.properties || typeof schema.properties !== "object" || Array.isArray(schema.properties)) return "结构化输出必须是一个对象，并且列出字段";
+  const names = Object.keys(schema.properties);
+  if (names.length > 20) return "结构化输出最多 20 个字段";
+  const reserved = { text: 1, reasoning_content: 1, usage: 1, structured_output: 1 };
+  for (const name of names) {
+    if (!/^[\w\u4e00-\u9fff]{1,30}$/.test(name)) return "结构化字段名只能用汉字、字母、数字和下划线";
+    if (reserved[name]) return "结构化字段不能叫 " + name;
+    const field = schema.properties[name];
+    if (!field || HUB_SCHEMA_TYPES.indexOf(field.type) < 0) return "字段「" + name + "」的类型不对";
+  }
+  if (JSON.stringify(schema).length > 8000) return "结构化输出的结构太长";
+  return "";
+}
+
+function hubInferSchema(value) {
+  if (value && value.type === "object" && value.properties) return value;
+  if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("请粘贴一个 JSON 对象");
+  const properties = {};
+  const required = [];
+  Object.keys(value).forEach((key) => {
+    const item = value[key];
+    let type = "string";
+    if (typeof item === "number") type = Number.isInteger(item) ? "integer" : "number";
+    else if (typeof item === "boolean") type = "boolean";
+    else if (Array.isArray(item)) type = "array";
+    else if (item && typeof item === "object") type = "object";
+    properties[key] = { type: type };
+    if (type === "object") properties[key].properties = {};
+    if (type === "array") properties[key].items = { type: "string" };
+    required.push(key);
+  });
+  return { type: "object", properties: properties, required: required, additionalProperties: false };
+}
+
+function HubStopInput({ items, onChange }) {
+  const [text, setText] = k.useState("");
+  const add = () => {
+    const word = text.trim();
+    if (!word || items.length >= 4) return;
+    onChange(items.concat([word]));
+    setText("");
+  };
+  return n.jsxs("div", { className: "dfy-tags", children: [
+    items.map((item, index) => n.jsx("button", {
+      type: "button", className: "dfy-tag", onClick: () => onChange(items.filter((_, at) => at !== index)), children: item + " ×",
+    }, item + index)),
+    n.jsx("input", {
+      className: "dfy-tag-input", "aria-label": "停止序列", placeholder: "输入序列并按回车", value: text,
+      onChange: (event) => setText(event.target.value),
+      onKeyDown: (event) => { if (event.key === "Enter") { event.preventDefault(); add(); } },
+    }),
+  ] });
+}
+
+function hubBlankLlm() {
+  return {
+    modelSource: "direct", modelConfigId: "", modelVariable: "", params: { temperature: 0.7 },
+    messages: [{ role: "system", edition: "basic", text: "", jinja2Text: "" }],
+    jinjaVariables: [], contextOn: false, contextVar: "", memoryOn: false, windowOn: false, windowSize: "50",
+    query: "{{开始.用户问题}}", visionOn: false, visionVar: "{{开始.上传文件}}", detail: "high",
+    reasoningFormat: "tagged", structuredOn: false, schema: hubBlankSchema(),
+  };
+}
+
+function hubReadLlm(config) {
+  const form = hubBlankLlm();
+  const source = config || {};
+  form.modelSource = source.modelSource || "direct";
+  form.modelConfigId = source.modelConfigId || "";
+  form.modelVariable = source.modelVariable || "";
+  form.params = hubReadParams(source);
+  form.messages = (source.messages && source.messages.length ? source.messages : form.messages).map((item) => ({
+    role: item.role || "user", edition: item.edition || "basic", text: item.text || "", jinja2Text: item.jinja2Text || "",
+  }));
+  form.jinjaVariables = (source.jinjaVariables || []).map((item) => ({ variable: item.variable || "", selector: item.selector || "" }));
+  form.contextOn = !!(source.context && source.context.enabled);
+  form.contextVar = (source.context && source.context.variable) || "";
+  form.memoryOn = !!(source.memory && source.memory.enabled);
+  form.windowOn = !!(source.memory && source.memory.windowEnabled);
+  form.windowSize = String((source.memory && source.memory.windowSize) || 50);
+  form.query = (source.memory && source.memory.query) || "{{开始.用户问题}}";
+  form.visionOn = !!(source.vision && source.vision.enabled);
+  form.visionVar = (source.vision && source.vision.variable) || "{{开始.上传文件}}";
+  form.detail = (source.vision && source.vision.detail) || "high";
+  form.reasoningFormat = source.reasoningFormat === "separated" ? "separated" : "tagged";
+  form.structuredOn = !!source.structuredOutputEnabled;
+  form.schema = source.structuredSchema && source.structuredSchema.type === "object" ? source.structuredSchema : hubBlankSchema();
+  return form;
+}
+
+function HubLlmPanel({ node }) {
+  const [error, setError] = k.useState("");
+  const [models, setModels] = k.useState(window.__hubModels || []);
+  const [globals, setGlobals] = k.useState([]);
+  const [form, setForm] = k.useState(null);
+  const [newVar, setNewVar] = k.useState("");
+  const [settingsOpen, setSettingsOpen] = k.useState(false);
+  const [popBox, setPopBox] = k.useState(null);
+  const gearRef = k.useRef(null);
+  const [draftParams, setDraftParams] = k.useState({});
+  const [schemaOpen, setSchemaOpen] = k.useState(false);
+  const [schemaView, setSchemaView] = k.useState("visualEditor");
+  const [draftFields, setDraftFields] = k.useState([]);
+  const [schemaText, setSchemaText] = k.useState("");
+  const [importOn, setImportOn] = k.useState(false);
+  const [importText, setImportText] = k.useState("");
+  const [paramSpec, setParamSpec] = k.useState(null);
+  k.useEffect(() => {
+    let alive = true;
+    const app = window.__hubFlowApp;
+    if (!app) return undefined;
+    Promise.all([hubApi("GET", "/apps/" + encodeURIComponent(app.id) + "/draft"), hubModels()]).then(([loaded, list]) => {
+      if (!alive) return;
+      const flow = (loaded.draft || {}).flow || {};
+      const found = (flow.nodes || []).find((item) => item.id === node.id);
+      if (!found) { setError("这一步还没写进已保存的流程"); return; }
+      window.__hubDraftFlow = window.__hubDraftFlow || {};
+      window.__hubDraftFlow[app.id] = flow;
+      setModels(list);
+      setGlobals(((flow.settings || {}).variables || []).filter((item) => item.valueType === "llm"));
+      setForm(hubReadLlm(found.config));
+    }).catch((err) => { if (alive) setError(err.message || "读不到这一步"); });
+    return () => { alive = false; };
+  }, [node.id]);
+  const watchedModel = form && form.modelSource !== "variable" ? form.modelConfigId : "";
+  k.useEffect(() => {
+    if (!watchedModel) { setParamSpec(null); return undefined; }
+    let alive = true;
+    setParamSpec(null);
+    hubApi("GET", "/models/" + encodeURIComponent(watchedModel) + "/parameter-rules").then((data) => {
+      if (!alive) return;
+      const spec = data || { rules: [], preset: false };
+      setParamSpec(spec);
+      const names = {};
+      (spec.rules || []).forEach((rule) => { names[rule.name] = true; });
+      setForm((current) => {
+        if (!current || current.modelConfigId !== watchedModel) return current;
+        const next = {};
+        Object.keys(current.params || {}).forEach((key) => { if (names[key]) next[key] = current.params[key]; });
+        return JSON.stringify(next) === JSON.stringify(current.params) ? current : { ...current, params: next };
+      });
+    }).catch((err) => { if (alive) setParamSpec({ rules: [], preset: false, error: err.message || "读不到这个模型的参数" }); });
+    return () => { alive = false; };
+  }, [watchedModel]);
+  if (!form) return n.jsx("p", { className: error ? "" : "faint", style: error ? { color: "#b42318" } : undefined, children: error || "正在读取…" });
+  const set = (key, value) => setForm({ ...form, [key]: value });
+  const choices = hubVarChoices(node.id).filter((item) => item.value !== "{{上下文}}");
+  const insertChoices = hubVarChoices(node.id);
+  const insert = (index, value) => {
+    if (!value) return;
+    const next = form.messages.slice();
+    const message = next[index];
+    const key = message.edition === "jinja2" ? "jinja2Text" : "text";
+    next[index] = { ...message, [key]: (message[key] || "") + value };
+    set("messages", next);
+  };
+  const selected = models.find((item) => item.id === form.modelConfigId);
+  const mentionsContext = form.messages.some((item) => item.edition !== "jinja2" && String(item.text || "").indexOf("{{上下文}}") >= 0) || (form.memoryOn && String(form.query || "").indexOf("{{上下文}}") >= 0);
+  const setParam = (name, value) => {
+    const next = Object.assign({}, form.params);
+    if (value === undefined) delete next[name];
+    else next[name] = value;
+    set("params", next);
+  };
+  const shownParam = (rule) => (rule.name in form.params ? form.params[rule.name] : (rule.name in draftParams ? draftParams[rule.name] : rule.default));
+  const editParam = (rule, value) => {
+    if (rule.required || rule.name in form.params || rule.name === "stop") setParam(rule.name, value);
+    else setDraftParams(Object.assign({}, draftParams, { [rule.name]: value }));
+  };
+  const toggleParam = (rule, on) => {
+    if (!on) {
+      setDraftParams(Object.assign({}, draftParams, { [rule.name]: form.params[rule.name] }));
+      setParam(rule.name, undefined);
+      return;
+    }
+    setParam(rule.name, rule.name in draftParams ? draftParams[rule.name] : rule.default);
+  };
+  const save = () => {
+    setError("");
+    const paramError = hubCheckParams(form.params, paramSpec && paramSpec.rules);
+    if (paramError) { setError(paramError); return; }
+    const messages = form.messages.map((item) => ({
+      role: item.role, edition: item.edition, text: item.text || "", jinja2Text: item.jinja2Text || "",
+    })).filter((item) => (item.edition === "jinja2" ? item.jinja2Text : item.text).trim() || item.role === "system");
+    if (!messages.length) messages.push({ role: "system", edition: "basic", text: "", jinja2Text: "" });
+    const schema = form.schema && form.schema.type === "object" ? form.schema : hubBlankSchema();
+    if (form.structuredOn) {
+      const schemaError = hubCheckSchema(schema);
+      if (schemaError && Object.keys(schema.properties || {}).length) { setError(schemaError); return; }
+    }
+    const params = Object.assign({}, form.params);
+    if (!params.stop || !params.stop.length) delete params.stop;
+    const config = {
+      modelSource: form.modelSource, modelConfigId: form.modelConfigId || null, modelVariable: form.modelVariable || "",
+      completionParams: params, messages, jinjaVariables: form.jinjaVariables.filter((item) => item.variable),
+      context: { enabled: form.contextOn, variable: form.contextVar || "" },
+      memory: { enabled: form.memoryOn, windowEnabled: form.windowOn, windowSize: Math.min(100, Math.max(1, Number(form.windowSize) || 50)), query: form.query || "{{开始.用户问题}}" },
+      vision: { enabled: form.visionOn, variable: form.visionVar || "{{开始.上传文件}}", detail: form.detail || "high" },
+      reasoningFormat: form.reasoningFormat === "separated" ? "separated" : "tagged",
+      structuredOutputEnabled: form.structuredOn,
+      structuredSchema: schema,
+    };
+    window.__hubUpdateNode(node.id, (item, flow) => {
+      if (form.modelSource === "variable" && newVar.trim() && form.modelConfigId) {
+        flow.settings = flow.settings || { variables: [] };
+        flow.settings.variables = flow.settings.variables || [];
+        if (flow.settings.variables.some((variable) => variable.key === newVar.trim())) throw new Error("已经有同名的全局变量");
+        flow.settings.variables.push({ key: newVar.trim(), label: newVar.trim(), valueType: "llm", defaultValue: form.modelConfigId });
+        config.modelVariable = newVar.trim();
+        config.modelConfigId = null;
+      }
+      item.config = config;
+    }).then(() => setNewVar("")).catch((err) => setError(err.message || "没有保存"));
+  };
+  const varSelect = (index) => n.jsxs("select", {
+    className: "dfy-select dfy-select-ghost", "aria-label": "插入变量", value: "",
+    onChange: (event) => { insert(index, event.target.value); event.target.value = ""; },
+    children: [n.jsx("option", { value: "", children: "插入变量" })].concat(insertChoices.map((item) => n.jsx("option", { value: item.value, children: item.label }, item.value + index))),
+  });
+  const openSchema = () => {
+    const schema = form.schema && form.schema.type === "object" ? form.schema : hubBlankSchema();
+    setDraftFields(hubFieldsFromSchema(schema));
+    setSchemaText(JSON.stringify(schema, null, 2));
+    setSchemaView("visualEditor");
+    setImportOn(false);
+    setImportText("");
+    setError("");
+    setSchemaOpen(true);
+  };
+  const switchSchemaView = (nextView) => {
+    if (nextView === schemaView) return;
+    if (schemaView === "visualEditor") {
+      setSchemaText(JSON.stringify(hubSchemaFromFields(draftFields), null, 2));
+      setSchemaView(nextView);
+      setError("");
+      return;
+    }
+    try {
+      const parsed = JSON.parse(schemaText);
+      const problem = hubCheckSchema(parsed);
+      if (problem) { setError(problem); return; }
+      setDraftFields(hubFieldsFromSchema(parsed));
+      setSchemaView(nextView);
+      setError("");
+    } catch (err) {
+      setError("JSON Schema 不是合法的 JSON");
+    }
+  };
+  const applySchema = () => {
+    let schema;
+    if (schemaView === "jsonSchema") {
+      try { schema = JSON.parse(schemaText); }
+      catch (err) { setError("JSON Schema 不是合法的 JSON"); return; }
+    } else schema = hubSchemaFromFields(draftFields);
+    const problem = hubCheckSchema(schema);
+    if (problem && Object.keys(schema.properties || {}).length) { setError(problem); return; }
+    set("schema", schema);
+    setSchemaOpen(false);
+    setError("");
+  };
+  const applyImport = () => {
+    try {
+      const schema = hubInferSchema(JSON.parse(importText));
+      const problem = hubCheckSchema(schema);
+      if (problem) { setError(problem); return; }
+      setDraftFields(hubFieldsFromSchema(schema));
+      setSchemaText(JSON.stringify(schema, null, 2));
+      setImportOn(false);
+      setError("");
+    } catch (err) {
+      setError(err.message || "JSON 读不出来");
+    }
+  };
+  const schemaNames = Object.keys((form.schema && form.schema.properties) || {});
+  const gearDisabled = form.modelSource === "variable" || !form.modelConfigId;
+  const rules = (paramSpec && paramSpec.rules) || [];
+  const tip = (text) => (text ? n.jsx("span", { className: "dfy-tip", tabIndex: 0, "data-tip": text, "aria-label": text, children: "i" }) : null);
+  const field = (title, body, ops, required) => n.jsxs("section", { className: "dfy-field", children: [
+    n.jsxs("div", { className: "dfy-field-head", children: [
+      n.jsxs("div", { className: "dfy-title", children: [title, required ? n.jsx("span", { className: "dfy-req", children: "*" }) : null] }),
+      ops || null,
+    ] }),
+    body ? n.jsx("div", { className: "dfy-field-body", children: body }) : null,
+  ] });
+  const applyPreset = (id) => {
+    const preset = HUB_LLM_PRESETS.find((item) => item.id === id);
+    if (!preset) return;
+    const names = {};
+    rules.forEach((rule) => { names[rule.name] = true; });
+    const config = {};
+    Object.keys(preset.config).forEach((key) => { if (names[key]) config[key] = preset.config[key]; });
+    set("params", Object.assign({}, form.params, config));
+  };
+  const openGear = () => {
+    if (gearDisabled) return;
+    if (settingsOpen) { setSettingsOpen(false); return; }
+    const rect = gearRef.current ? gearRef.current.getBoundingClientRect() : { left: 420, top: 140, height: 32 };
+    const width = 387;
+    setPopBox({
+      left: Math.max(8, rect.left - width - 8),
+      top: Math.max(8, Math.min(rect.top - 8, window.innerHeight - 480)),
+      width: width,
+    });
+    setSettingsOpen(true);
+  };
+  const paramControl = (rule, value) => {
+    const shown = value == null ? "" : value;
+    if (rule.type === "tag") return n.jsx(HubStopInput, { items: Array.isArray(value) ? value : [], onChange: (items) => setParam("stop", items) });
+    if (rule.type === "boolean") return n.jsxs("div", { className: "dfy-bool", children: [["true", true, "True"], ["false", false, "False"]].map((item) => n.jsxs("label", { children: [
+      n.jsx("input", { className: "dfy-radio", type: "radio", name: "param-" + rule.name, checked: value === item[1], onChange: () => editParam(rule, item[1]) }), item[2],
+    ] }, item[0])) });
+    if (rule.options && rule.options.length) return n.jsxs("select", { className: "dfy-select", "aria-label": rule.label, value: shown, onChange: (event) => editParam(rule, event.target.value), children: rule.options.map((option) => n.jsx("option", { value: option, children: option }, option)) });
+    if (rule.type === "text") return n.jsx("textarea", { className: "dfy-text", "aria-label": rule.label, value: shown, onChange: (event) => editParam(rule, event.target.value) });
+    if (rule.type === "string") return n.jsx("input", { className: "dfy-num", style: { width: 150, marginLeft: 0 }, "aria-label": rule.label, value: shown, onChange: (event) => editParam(rule, event.target.value) });
+    const step = hubParamStep(rule);
+    const numeric = value == null || value === "" ? (rule.default == null ? (rule.min == null ? 0 : rule.min) : rule.default) : value;
+    const writeNumber = (raw) => {
+      const number = Number(raw);
+      if (!Number.isFinite(number)) return;
+      editParam(rule, rule.type === "int" ? Math.round(number) : number);
+    };
+    if (rule.min == null || rule.max == null) return n.jsx("input", { className: "dfy-num", type: "number", "aria-label": rule.label, step: step, value: numeric, onChange: (event) => writeNumber(event.target.value) });
+    const span = Number(rule.max) - Number(rule.min);
+    const pct = span ? Math.max(0, Math.min(100, ((Number(numeric) - Number(rule.min)) / span) * 100)) : 0;
+    return n.jsxs("div", { className: "dfy-slide", children: [
+      n.jsx("input", { className: "dfy-range", type: "range", "aria-label": rule.label + "滑杆", min: rule.min, max: rule.max, step: step, value: numeric, style: { "--pct": pct + "%" }, onChange: (event) => writeNumber(event.target.value) }),
+      n.jsx("input", { className: "dfy-num", type: "number", "aria-label": rule.label, min: rule.min, max: rule.max, step: step, value: numeric, onChange: (event) => writeNumber(event.target.value) }),
+    ] });
+  };
+  const modelSelect = form.modelSource === "variable"
+    ? n.jsx("select", { className: "dfy-model-select", "aria-label": "对话模型", disabled: true, value: "", children: n.jsx("option", { value: "", children: "使用变量中的模型" }) })
+    : n.jsxs("select", { className: "dfy-model-select", "aria-label": "对话模型", value: form.modelConfigId, onChange: (event) => set("modelConfigId", event.target.value), children: [
+      n.jsx("option", { value: "", children: "选择模型" }),
+    ].concat(models.map((item) => n.jsx("option", { value: item.id, children: item.displayName + (item.supportsVision ? " · 可看图" : "") }, item.id))) });
+  return n.jsxs("div", { className: "dfy", children: [
+    n.jsxs("div", { className: "dfy-body", children: [
+      field("模型", n.jsxs("div", { children: [
+        form.modelSource === "variable" ? n.jsxs("select", { className: "dfy-select", "aria-label": "模型变量", value: form.modelVariable, onChange: (event) => set("modelVariable", event.target.value), children: [
+          n.jsx("option", { value: "", children: "选择模型变量" }),
+        ].concat(globals.map((item) => n.jsx("option", { value: item.key, children: item.key }, item.key))) }) : null,
+        form.modelSource === "variable" ? n.jsx("input", { className: "dfy-input", placeholder: "新变量名", "aria-label": "新变量名", value: newVar, onChange: (event) => setNewVar(event.target.value) }) : null,
+        n.jsxs("div", { className: "dfy-model", style: form.modelSource === "variable" ? { marginTop: 8 } : undefined, children: [
+          modelSelect,
+          n.jsx("button", {
+            ref: gearRef, type: "button", className: "dfy-gear", "aria-label": "模型设置", "aria-expanded": settingsOpen && !gearDisabled, disabled: gearDisabled,
+            title: "模型设置", onClick: openGear, children: hubEqualizer(),
+          }),
+        ] }),
+      ] }), n.jsx("button", {
+        type: "button", className: "dfy-icon-btn", "aria-label": form.modelSource === "variable" ? "改回固定模型" : "改用变量",
+        onClick: () => set("modelSource", form.modelSource === "variable" ? "direct" : "variable"), children: "{x}",
+      }), true),
+      field("上下文", n.jsxs("div", { children: [
+        n.jsxs("select", { className: "dfy-select", "aria-label": "上下文", value: form.contextOn ? form.contextVar : "", onChange: (event) => setForm({ ...form, contextOn: !!event.target.value, contextVar: event.target.value }), children: [
+          n.jsx("option", { value: "", children: "设置变量值" }),
+        ].concat(choices.map((item) => n.jsx("option", { value: item.value, children: item.label }, item.value))) }),
+        form.contextOn && !mentionsContext ? n.jsx("p", { className: "dfy-warn", children: "要启用上下文功能，请在提示中填写 {{上下文}}。" }) : null,
+      ] }), tip("把检索到的内容填进提示词里的上下文变量。")),
+      (form.modelSource === "variable" || form.modelConfigId) ? n.jsxs("div", { children: [
+        form.messages.map((message, index) => n.jsxs("div", { className: "dfy-prompt", children: [
+          n.jsxs("div", { className: "dfy-prompt-bar", children: [
+            n.jsxs("select", { className: "dfy-select", "aria-label": "角色", value: message.role, onChange: (event) => { const next = form.messages.slice(); next[index] = { ...message, role: event.target.value }; set("messages", next); }, children: [["system", "SYSTEM"], ["user", "USER"], ["assistant", "ASSISTANT"]].map((item) => n.jsx("option", { value: item[0], children: item[1] }, item[0])) }),
+            n.jsxs("select", { className: "dfy-select", "aria-label": "写法", value: message.edition, onChange: (event) => { const next = form.messages.slice(); next[index] = { ...message, edition: event.target.value }; set("messages", next); }, children: [n.jsx("option", { value: "basic", children: "变量" }), n.jsx("option", { value: "jinja2", children: "Jinja" })] }),
+          ] }),
+          n.jsx("textarea", { "aria-label": "提示词内容", value: message.edition === "jinja2" ? message.jinja2Text : message.text, onChange: (event) => {
+            const next = form.messages.slice();
+            next[index] = message.edition === "jinja2" ? { ...message, jinja2Text: event.target.value } : { ...message, text: event.target.value };
+            set("messages", next);
+          } }),
+          message.edition === "basic" ? n.jsx("div", { className: "dfy-prompt-foot", children: varSelect(index) }) : n.jsx("p", { className: "dfy-note", style: { padding: "0 12px 8px" }, children: "Jinja2 里写 {{变量名}}、{% if 变量名 %}、{% for 名字 in 列表 %}。" }),
+        ] }, "msg" + index)),
+        n.jsx("button", { type: "button", className: "dfy-ghost", style: { marginTop: 4 }, onClick: () => set("messages", form.messages.concat([{ role: "user", edition: "basic", text: "", jinja2Text: "" }])), children: "添加消息" }),
+      ] }) : null,
+      (form.modelSource === "variable" || form.modelConfigId) && form.messages.some((item) => item.edition === "jinja2") ? field("输入变量", n.jsxs("div", { children: [
+        form.jinjaVariables.map((item, index) => n.jsxs("div", { className: "dfy-schema-row", children: [
+          n.jsx("input", { className: "dfy-input", "aria-label": "变量名", placeholder: "变量名", value: item.variable, onChange: (event) => { const next = form.jinjaVariables.slice(); next[index] = { ...item, variable: event.target.value }; set("jinjaVariables", next); } }),
+          n.jsx("input", { className: "dfy-input", style: { gridColumn: "2 / -1" }, "aria-label": "变量来源", placeholder: "{{节点名.字段}}", value: item.selector, onChange: (event) => { const next = form.jinjaVariables.slice(); next[index] = { ...item, selector: event.target.value }; set("jinjaVariables", next); } }),
+        ] }, "jinja" + index)),
+        n.jsx("button", { type: "button", className: "dfy-ghost", onClick: () => set("jinjaVariables", form.jinjaVariables.concat([{ variable: "", selector: "" }])), children: "添加变量" }),
+      ] })) : null,
+      field("记忆", form.memoryOn ? n.jsxs("div", { children: [
+        n.jsxs("div", { className: "dfy-field-head", children: [
+          n.jsx("div", { className: "dfy-param-label", children: "记忆窗口" }),
+          hubSwitch(form.windowOn, (on) => set("windowOn", on), "记忆窗口"),
+        ] }),
+        form.windowOn ? n.jsx("input", { className: "dfy-input", "aria-label": "记忆条数", value: form.windowSize, onChange: (event) => set("windowSize", event.target.value) }) : n.jsx("p", { className: "dfy-note", children: "不限制时最多带 50 条。" }),
+        n.jsx("textarea", { className: "dfy-text", style: { marginTop: 8 }, "aria-label": "用户消息", value: form.query, onChange: (event) => set("query", event.target.value) }),
+        n.jsx("p", { className: "dfy-note", children: "这里要能取到这一轮的问题，请保留 {{开始.用户问题}}。" }),
+      ] }) : null, hubSwitch(form.memoryOn, (on) => set("memoryOn", on), "记忆")),
+      field("视觉", form.visionOn ? n.jsxs("div", { children: [
+        n.jsx("input", { className: "dfy-input", style: { marginTop: 0 }, "aria-label": "图片变量", value: form.visionVar, onChange: (event) => set("visionVar", event.target.value) }),
+        n.jsxs("select", { className: "dfy-select dfy-select-block", "aria-label": "分辨率", value: form.detail, onChange: (event) => set("detail", event.target.value), children: [n.jsx("option", { value: "high", children: "高" }), n.jsx("option", { value: "low", children: "低" })] }),
+        selected && !selected.supportsVision ? n.jsx("p", { className: "dfy-warn", children: "当前这个模型不能看图。" }) : null,
+      ] }) : null, hubSwitch(form.visionOn, (on) => set("visionOn", on), "视觉")),
+      field("启用推理标签分离", null, hubSwitch(form.reasoningFormat === "separated", (on) => set("reasoningFormat", on ? "separated" : "tagged"), "启用推理标签分离")),
+    ] }),
+    settingsOpen && !gearDisabled ? n.jsxs(n.Fragment, { children: [
+      n.jsx("button", { type: "button", className: "dfy-mask", "aria-label": "关闭模型设置", onClick: () => setSettingsOpen(false) }),
+      n.jsxs("div", { role: "dialog", "aria-label": "模型设置", className: "dfy-pop", style: popBox || { left: 16, top: 72, width: 387 }, children: [
+        n.jsxs("div", { className: "dfy-pop-head", children: [
+          n.jsx("h3", { className: "dfy-pop-title", children: "模型设置" }),
+          n.jsx("button", { type: "button", className: "dfy-pop-close", "aria-label": "关闭", onClick: () => setSettingsOpen(false), children: "×" }),
+        ] }),
+        n.jsx("div", { className: "dfy-pop-body", children: !paramSpec ? n.jsx("p", { className: "dfy-note", children: "正在读取这个模型的参数" }) : paramSpec.error ? n.jsx("p", { className: "dfy-error", children: paramSpec.error }) : n.jsxs("div", { children: [
+          n.jsxs("div", { className: "dfy-param-head", children: [
+            n.jsx("div", { className: "dfy-title", children: "参数" }),
+            paramSpec.preset ? n.jsxs("select", { className: "dfy-select dfy-preset", "aria-label": "加载预设", value: "", onChange: (event) => { applyPreset(event.target.value); event.target.value = ""; }, children: [
+              n.jsx("option", { value: "", children: "加载预设" }),
+            ].concat(HUB_LLM_PRESETS.map((item) => n.jsx("option", { value: item.id, children: item.label }, item.id))) }) : null,
+          ] }),
+          rules.map((rule) => {
+            const locked = !!rule.required || rule.name === "stop";
+            return n.jsxs("div", { className: "dfy-param", children: [
+              n.jsxs("div", { className: "dfy-param-name", children: [
+                locked ? null : hubSwitch(rule.name in form.params, (on) => toggleParam(rule, on), rule.label),
+                n.jsx("span", { className: "dfy-param-label", children: rule.label }),
+                tip(rule.help),
+              ] }),
+              n.jsx("div", { className: "dfy-param-ctl", children: paramControl(rule, shownParam(rule)) }),
+            ] }, rule.name);
+          }),
+        ] }) }),
+      ] }),
+    ] }) : null,
+    n.jsx("div", { className: "dfy-split" }),
+    n.jsxs("div", { className: "dfy-output", children: [
+      n.jsxs("div", { className: "dfy-output-head", children: [
+        n.jsx("div", { className: "dfy-title", children: "输出变量" }),
+        n.jsxs("div", { className: "dfy-struct", children: [
+          "结构化输出",
+          tip("结构化输出是一项功能，可确保模型始终生成符合您提供的 JSON 模式的响应"),
+          hubSwitch(form.structuredOn, (on) => set("structuredOn", on), "结构化输出"),
+        ] }),
+      ] }),
+      n.jsxs("div", { className: "dfy-var", children: [n.jsx("b", { children: "text" }), n.jsx("span", { children: "string" }), n.jsx("span", { children: "生成内容" })] }),
+      n.jsxs("div", { className: "dfy-var", children: [n.jsx("b", { children: "reasoning_content" }), n.jsx("span", { children: "string" }), n.jsx("span", { children: "推理内容" })] }),
+      n.jsxs("div", { className: "dfy-var", children: [n.jsx("b", { children: "usage" }), n.jsx("span", { children: "object" }), n.jsx("span", { children: "模型用量信息" })] }),
+      form.structuredOn ? n.jsxs("div", { children: [
+        n.jsx("div", { className: "dfy-split", style: { marginTop: 12 } }),
+        n.jsxs("div", { className: "dfy-schema-head", children: [
+          n.jsxs("div", { className: "dfy-code", children: ["structured_output", n.jsx("span", { children: "object" })] }),
+          n.jsx("button", { type: "button", className: "dfy-secondary", onClick: openSchema, children: "配置" }),
+        ] }),
+        schemaNames.length ? schemaNames.map((name) => n.jsxs("div", { className: "dfy-var", children: [
+          n.jsx("b", { children: name }),
+          n.jsx("span", { children: (form.schema.properties[name] && form.schema.properties[name].type) || "string" }),
+          (form.schema.required || []).indexOf(name) >= 0 ? n.jsx("span", { children: "必填" }) : null,
+        ] }, name)) : n.jsx("button", { type: "button", className: "dfy-empty", onClick: openSchema, children: "结构化输出尚未配置" }),
+      ] }) : null,
+      n.jsx("div", { className: "dfy-actions", children: n.jsx("button", { type: "button", className: "dfy-primary", onClick: save, children: "保存" }) }),
+      error && !schemaOpen ? n.jsx("p", { className: "dfy-error", children: error }) : null,
+    ] }),
+    schemaOpen ? n.jsx("div", { className: "dfy-dialog-mask", children: n.jsxs("div", { className: "dfy-dialog", role: "dialog", "aria-label": "结构化输出 Schema", children: [
+      n.jsxs("div", { className: "dfy-dialog-head", children: [
+        n.jsx("div", { className: "dfy-dialog-title", children: "结构化输出 Schema" }),
+        n.jsx("button", { type: "button", className: "dfy-ghost", onClick: () => { setSchemaOpen(false); setError(""); }, children: "关闭" }),
+      ] }),
+      n.jsxs("div", { className: "dfy-tabs", children: [
+        n.jsx("button", { type: "button", className: schemaView === "visualEditor" ? "dfy-primary" : "dfy-secondary", onClick: () => switchSchemaView("visualEditor"), children: "Visual Editor" }),
+        n.jsx("button", { type: "button", className: schemaView === "jsonSchema" ? "dfy-primary" : "dfy-secondary", onClick: () => switchSchemaView("jsonSchema"), children: "JSON Schema" }),
+        n.jsx("button", { type: "button", className: "dfy-secondary", onClick: () => setImportOn(!importOn), children: "从 JSON 导入" }),
+      ] }),
+      importOn ? n.jsxs("div", { style: { marginTop: 12 }, children: [
+        n.jsx("textarea", { className: "dfy-text", "aria-label": "导入 JSON", placeholder: "粘贴一个 JSON 对象，或一份 JSON Schema", value: importText, onChange: (event) => setImportText(event.target.value) }),
+        n.jsx("button", { type: "button", className: "dfy-secondary", style: { marginTop: 8 }, onClick: applyImport, children: "应用" }),
+      ] }) : null,
+      schemaView === "visualEditor" ? n.jsxs("div", { style: { marginTop: 12 }, children: [
+        draftFields.map((fieldItem, index) => n.jsxs("div", { className: "dfy-schema-row", children: [
+          n.jsx("input", { className: "dfy-input", "aria-label": "字段名", placeholder: "字段名", value: fieldItem.name, onChange: (event) => { const next = draftFields.slice(); next[index] = { ...fieldItem, name: event.target.value }; setDraftFields(next); } }),
+          n.jsxs("select", { className: "dfy-select", "aria-label": "字段类型", value: fieldItem.type, onChange: (event) => { const next = draftFields.slice(); next[index] = { ...fieldItem, type: event.target.value }; setDraftFields(next); }, children: HUB_SCHEMA_TYPES.map((item) => n.jsx("option", { value: item, children: item }, item)) }),
+          n.jsx("input", { className: "dfy-input", "aria-label": "添加描述", placeholder: "添加描述", value: fieldItem.description, onChange: (event) => { const next = draftFields.slice(); next[index] = { ...fieldItem, description: event.target.value }; setDraftFields(next); } }),
+          n.jsxs("label", { className: "dfy-param-label", style: { display: "flex", alignItems: "center", gap: 4 }, children: [n.jsx("input", { type: "checkbox", checked: !!fieldItem.required, onChange: (event) => { const next = draftFields.slice(); next[index] = { ...fieldItem, required: event.target.checked }; setDraftFields(next); } }), "必填"] }),
+          n.jsx("button", { type: "button", className: "dfy-ghost", onClick: () => setDraftFields(draftFields.filter((_, at) => at !== index)), children: "删除" }),
+          n.jsx("input", { className: "dfy-input", "aria-label": "枚举", placeholder: "枚举，用顿号分开", value: fieldItem.enumText, style: { gridColumn: "1 / -1" }, onChange: (event) => { const next = draftFields.slice(); next[index] = { ...fieldItem, enumText: event.target.value }; setDraftFields(next); } }),
+        ] }, "field" + index)),
+        n.jsx("button", { type: "button", className: "dfy-ghost", onClick: () => setDraftFields(draftFields.concat([{ name: "", type: "string", description: "", required: false, enumText: "", raw: null }])), children: "添加字段" }),
+      ] }) : n.jsx("textarea", { className: "dfy-text", "aria-label": "JSON Schema", style: { minHeight: 220, marginTop: 12, fontFamily: "ui-monospace, SFMono-Regular, monospace" }, value: schemaText, onChange: (event) => setSchemaText(event.target.value) }),
+      error ? n.jsx("p", { className: "dfy-error", children: error }) : null,
+      n.jsx("div", { className: "dfy-actions", children: n.jsx("button", { type: "button", className: "dfy-primary", onClick: applySchema, children: "保存" }) }),
+    ] }) }) : null,
+  ] });
+}
+window.HubStartPanel = HubStartPanel;
+window.HubNotePanel = HubNotePanel;
+window.HubLlmPanel = HubLlmPanel;
+
 window.hubGuestPage = hubGuestPage;
+
 hubBoot();

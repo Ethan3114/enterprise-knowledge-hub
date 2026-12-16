@@ -60,6 +60,43 @@ def add_usage(ctx: ExecContext, usage_box: dict) -> None:
             ctx.state["usage"][key] = int(ctx.state["usage"].get(key) or 0) + int(usage_box.get(key) or 0)
 
 
+def stream_messages(ctx: ExecContext, model_id: str | None, messages: list, *,
+                    temperature: float | None, max_tokens: int | None, preview_node: str | None = None,
+                    top_p: float | None = None, presence_penalty: float | None = None,
+                    frequency_penalty: float | None = None, stop: list[str] | None = None,
+                    response_format: dict | None = None, extra_body: dict | None = None,
+                    extra_headers: dict | None = None, stream: bool = True) -> Iterator[dict]:
+    """按已经排好的消息调用模型。返回 (完整文字, 用量)。只把真正设置了的参数传给服务商。"""
+    provider, model = _bundle(model_id, "llm", "对话")
+    security = ((ctx.state.get("settings") or {}).get("security") or {})
+    show = bool(preview_node) and not ctx.auto and not ctx.quiet and not security.get("sensitiveWords")
+    box: dict = {}
+    pieces: list[str] = []
+    options = {"temperature": temperature, "max_tokens": max_tokens}
+    if top_p is not None:
+        options["top_p"] = top_p
+    if presence_penalty is not None:
+        options["presence_penalty"] = presence_penalty
+    if frequency_penalty is not None:
+        options["frequency_penalty"] = frequency_penalty
+    if stop:
+        options["stop"] = stop
+    if response_format:
+        options["response_format"] = response_format
+    if extra_body:
+        options["extra_body"] = extra_body
+    if extra_headers:
+        options["extra_headers"] = extra_headers
+    if stream is False:
+        options["stream"] = False
+    for piece in clients.stream_answer(provider, model, messages, box, **options):
+        if show:
+            yield {"type": "preview", "nodeId": preview_node, "text": piece, **({"reset": True} if not pieces else {})}
+        pieces.append(piece)
+    add_usage(ctx, box)
+    return "".join(pieces).strip(), box
+
+
 def stream_model(ctx: ExecContext, model_id: str | None, system: str, prompt: str, *,
                  temperature: float, max_tokens: int | None, history: list[dict] | None = None,
                  preview_node: str | None = None) -> Iterator[dict]:

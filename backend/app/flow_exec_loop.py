@@ -1,10 +1,10 @@
-"""循环、并行、汇合三类「流程控制」节点的执行。
+"""循环节点的执行。
 
-  - 循环（run_loop）：第一次进来先把「要处理的内容」拆成一项一项（split_items），之后每次进来（循环体最后一个节点
-    连回来）先收集上一项的结果，再决定走「循环体」处理下一项，还是走「完成后」。进度存在 state["loops"][节点编号]，
-    是纯 JSON，所以循环体里停下来等用户（表单、选择、确认）也没问题，回来接着跑；
-  - 并行（run_parallel）：只是个「发令枪」，真正同时跑几个分支的是 flow_parallel.run_region；
-  - 汇合（run_join）：并行的每个分支都跑完后才轮到它，把各分支的结果按模板拼成「汇总」。
+第一次进来先把「要处理的内容」拆成一项一项（split_items），之后每次进来（循环体最后一个节点
+连回来）先收集上一项的结果，再决定走「循环体」处理下一项，还是走「完成后」。进度存在 state["loops"][节点编号]，
+是纯 JSON，所以循环体里停下来等用户（表单、选择、确认）也没问题，回来接着跑。
+
+几条线从同一个节点拉出去时，引擎会把它们都放进待办，并先跑离开始更近的节点。后面的拼接节点因此等两边都结束。
 """
 
 import json
@@ -17,11 +17,8 @@ from .flow_nodes import LOOP_BODY_HANDLE, LOOP_DONE_HANDLE, LOOP_MAX_ITEMS
 
 # 每一项收集到的结果之间的分隔线（汇总成「结果」时用）。
 RESULT_SEPARATOR = "\n\n---\n\n"
-# 循环、并行里单个节点最多跑多少步（整条流程的总步数上限，防止循环体写错变成死循环）。
+# 整条流程的总步数上限，防止循环体写错变成死循环。
 MAX_FLOW_STEPS = 400
-# 汇合把各支结果代进模板之后，交给下一段之前的总长度。模板格子本身最长 8000，代进去可以更长，这里卡住。
-JOIN_OUTPUT_MAX = 12000
-JOIN_CLIP_NOTE = "\n…（汇总过长，已截断）"
 
 
 def _file_items(text: str, names: list[str]) -> list[dict]:
@@ -108,26 +105,4 @@ def run_loop(ctx: ExecContext, node: dict) -> Iterator[dict]:
         "结果": "", "已处理数": str(index),
     }
     return NodeResult(outputs, LOOP_BODY_HANDLE, detail=f"第 {index + 1}/{total} 项：{clip(item['name'], 40)}", output=clip(item["text"]))
-    yield
-
-
-def run_parallel(ctx: ExecContext, node: dict) -> Iterator[dict]:
-    count = len(node["config"]["branches"])
-    return NodeResult({}, detail=f"同时开跑 {count} 个分支")
-    yield
-
-
-def cap_join_text(text: str) -> tuple[str, bool]:
-    """五支拼完再往下走之前收口：太长就截断，避免下一段把整段送进模型。"""
-    if len(text) <= JOIN_OUTPUT_MAX:
-        return text, False
-    room = max(0, JOIN_OUTPUT_MAX - len(JOIN_CLIP_NOTE))
-    return text[:room] + JOIN_CLIP_NOTE, True
-
-
-def run_join(ctx: ExecContext, node: dict) -> Iterator[dict]:
-    rendered = ctx.pool.render(node["config"]["template"]).strip()
-    text, clipped = cap_join_text(rendered)
-    detail = f"汇总 {len(text)} 字" + ("（过长已截断）" if clipped else "")
-    return NodeResult({"汇总": text}, detail=detail, output=clip(text))
     yield

@@ -1,21 +1,34 @@
 """基础节点的执行：开始、指定回复、文本拼接、条件分支、转人工、结束。"""
 
+import json
 from collections.abc import Iterator
 
+from .errors import AppError
 from .flow_exec_common import ExecContext, NodeResult, clip, speak
 from .flow_vars import compare
 from .handoff import record_handoff
 
 
 def run_start(ctx: ExecContext, node: dict) -> Iterator[dict]:
+    """用户输入不编写内容：这一轮的话和上传的文件已经在运行状态里，这里只交出去。"""
     state = ctx.state
-    outputs = {"用户问题": state["requestText"]}
+    question = state["question"] if "question" in state else (state.get("requestText") or "")
+    outputs = {"用户问题": question, "上传文件": json.dumps(state.get("uploadFiles") or [], ensure_ascii=False)}
+    given = state.get("fields") or {}
     for item in node["config"]["fields"]:
-        outputs[item["key"]] = str(state["fields"].get(item["key"]) or "").strip()
-    if node["config"]["allowUpload"]:
-        outputs["文件内容"] = state["attachments"]
-        outputs["文件名"] = "、".join(state["attachmentNames"])
-    return NodeResult(outputs, detail=clip(state["requestText"], 60), output=clip(state["requestText"]))
+        value = str(given.get(item["key"]) or "").strip()
+        if item["required"] and not value:
+            raise AppError(f"请填写{item['label']}")
+        if value and item["type"] == "select" and value not in item["options"]:
+            raise AppError(f"「{item['label']}」请从选项里选择")
+        if value and item["type"] == "multiselect":
+            chosen = [part.strip() for part in value.replace("，", "、").replace(",", "、").split("、") if part.strip()]
+            unknown = [part for part in chosen if part not in item["options"]]
+            if unknown:
+                raise AppError(f"「{item['label']}」请从选项里选择")
+        outputs[item["key"]] = value
+    detail = clip(question, 60) or "已接收输入"
+    return NodeResult(outputs, detail=detail, output=clip(question))
     yield  # 让它成为生成器，和别的节点保持同一种写法
 
 

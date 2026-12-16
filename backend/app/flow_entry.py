@@ -23,7 +23,7 @@ from .store import (
     previous_messages,
     touch_conversation,
 )
-from .uploads import load_attachments
+from .uploads import describe_uploads, load_attachments
 
 HISTORY_PAIRS = 20
 
@@ -71,13 +71,18 @@ def ensure_runnable(flow: dict) -> None:
 def prepare(app: dict, config: dict, *, question: str, fields: dict, upload_ids: list[str], user, version: int,
             channel: str = "", conversation_id: str | None = None, message_id: str | None = None) -> TurnPlan:
     flow = config["flow"]
+    if not any(node["type"] == "start" for node in flow["nodes"]):
+        raise AppError("这个流程没有「用户输入」，不能从对话或整体调试开始。定时和 Webhook 会各自触发。")
     ensure_runnable(flow)
     request_text = build_request_text(config, fields, question)
     plan = TurnPlan(
         app, config, fields, request_text, knowledge_base_ids(flow), {}, {"id": "", "display_name": _model_label(flow)},
         user, version, conversation_id=conversation_id, message_id=message_id, log_channel=channel,
     )
+    plan.question = (question or "").strip()
+    plan.upload_ids = list(dict.fromkeys(upload_ids))
     plan.attachments, plan.attachment_names = load_attachments(upload_ids, user, config)
+    plan.upload_files = describe_uploads(upload_ids, user, config)
     return plan
 
 
@@ -174,6 +179,26 @@ def iter_flow_guest(app: dict, config: dict, version: int, *, question: str, fie
                                    question=plan.request_text, state=state)
     run = FlowRun(plan, state, run_id)
     yield _route(plan, run_id)
+    yield from _drive(run, run.events(), plan, resumed=False)
+
+
+def iter_trigger_run(app: dict, config: dict, version: int, user, *, mode: str, entry_id: str, label: str,
+                     trigger_at: str = "", webhook: dict | None = None) -> Iterator[dict]:
+    """定时或 Webhook 另开的一次运行。没有人在场，表单和选择自动作答。"""
+    flow = config["flow"]
+    ensure_runnable(flow)
+    plan = TurnPlan(
+        app, config, {}, label, knowledge_base_ids(flow), {}, {"id": "", "display_name": _model_label(flow)},
+        user, version, log_channel=mode,
+    )
+    plan.question = ""
+    state = new_state(flow, plan, [], mode, entry_id=entry_id)
+    state["triggerAt"] = trigger_at
+    state["webhook"] = webhook or {}
+    state.update(channel=mode, logPrefix="", turns=1)
+    run_id = flow_store.create_run(app_id=app["id"], app_version=version, user_id=user.id if user else None, mode=mode,
+                                   question=label, state=state)
+    run = FlowRun(plan, state, run_id, auto=True)
     yield from _drive(run, run.events(), plan, resumed=False)
 
 

@@ -167,7 +167,7 @@ def test_upgrade_migration_adopts_existing_data(client, team, monkeypatch):
         live = connection.execute("SELECT live_version_id FROM apps WHERE id = ?", (app_id,)).fetchone()[0]
         members = connection.execute("SELECT perm FROM kb_members WHERE kb_id = ?", (world.kb_id,)).fetchall()
     assert {row["app_id"] for row in versions} == {
-        "article", "weekly-report", "code-lookup", "site-log", "expense-check", app_id,
+        "article", "weekly-report", "code-lookup", "site-log", "expense-check", "clean-pdf", app_id,
     }
     assert all(row["version_no"] == 1 for row in versions) and live
     assert {"article", "weekly-report", app_id} <= visible

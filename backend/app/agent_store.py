@@ -6,6 +6,7 @@
 import json
 from datetime import datetime, timedelta
 
+from .config import files_dir
 from .db import transaction
 from .store import new_id, now
 
@@ -130,7 +131,13 @@ def list_handoffs(app_id: str, limit: int = 100) -> list[dict]:
 
 def purge_expired_uploads() -> None:
     with transaction() as connection:
+        rows = connection.execute("SELECT id FROM chat_uploads WHERE expires_at < ?", (now(),)).fetchall()
         connection.execute("DELETE FROM chat_uploads WHERE expires_at < ?", (now(),))
+    folder = files_dir() / "chat-uploads"
+    for row in rows:
+        path = folder / f"{row['id']}.bin"
+        if path.is_file():
+            path.unlink()
 
 
 def create_upload(user_id: str, name: str, size: int, text: str) -> dict:
