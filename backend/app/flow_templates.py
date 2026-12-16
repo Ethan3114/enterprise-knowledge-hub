@@ -23,6 +23,20 @@ def _flow(nodes: list[dict], edges: list[dict]) -> dict:
     return {"schemaVersion": 1, "nodes": nodes, "edges": edges, "settings": {"variables": []}}
 
 
+def workflow_blank_flow() -> dict:
+    """新建 Workflow 时的空白画布：先放一个还没选定的入口，并连到结束。
+
+    占位入口会挡住发布。换成用户输入、定时或 Webhook 时，这条连线保持不动。
+    """
+    return _flow(
+        [
+            _node("start", "start_placeholder", "选择开始方式", 80, 80),
+            _node("end", "end", "结束", 400, 80),
+        ],
+        [_edge("start", "end")],
+    )
+
+
 def blank_flow() -> dict:
     """新建 Chat Flow 时的起步流程：问题 → 查知识库 → 回答 → 回复 → 结束。"""
     return _flow(
@@ -157,6 +171,19 @@ def default_flow_draft() -> dict:
             "security": {"requireCitation": False},
             "experience": {"opening": "你好，有什么可以帮你？"},
             "flow": blank_flow(),
+        }
+    )
+
+
+def default_workflow_draft() -> dict:
+    """空白 Workflow 应用的草稿：只有占位入口和结束，没有对话开场白。"""
+    return validate_draft(
+        {
+            "prompt": "",
+            "retrieval": {"noHitPolicy": "free"},
+            "security": {"requireCitation": False},
+            "experience": {"opening": ""},
+            "flow": workflow_blank_flow(),
         }
     )
 

@@ -382,6 +382,8 @@ def _iter_stateless(
     app_version: int,
     history: list[dict] | None = None,
 ) -> Iterator[dict]:
+    if app["type"] == "workflow":
+        raise AppError("Workflow 不从对话开始，请在编排页运行调试")
     if app["type"] == "chatflow":
         # Chat Flow 可能停下来等人填写，只能在对话里用；评测没有人在场，表单和选择自动作答。
         if channel != "eval":
@@ -510,6 +512,8 @@ def iter_app_conversation_turn(
         yield from iter_site_conversation_turn(app, conversation, question)
         return
     config, version = _runtime(app)
+    if app["type"] == "workflow":
+        raise AppError("Workflow 不从对话开始，请在编排页运行调试")
     if app["type"] == "chatflow":
         from .flow_entry import iter_flow_conversation_turn
 

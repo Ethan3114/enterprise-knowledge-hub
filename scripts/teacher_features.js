@@ -386,11 +386,11 @@ function hubLlmLine(config) {
 }
 
 async function hubModels() {
-  if (window.__hubModels) return window.__hubModels;
+  if (window.__hubModels && window.__hubModels.length) return window.__hubModels;
   if (typeof hubTry !== "function") return [];
   const res = await hubTry("/models");
-  window.__hubModels = res.ok && Array.isArray(res.data) ? res.data.filter((item) => item.capability === "llm") : [];
-  return window.__hubModels;
+  if (res.ok && Array.isArray(res.data)) window.__hubModels = res.data.filter((item) => item.capability === "llm");
+  return window.__hubModels || [];
 }
 
 window.__hubLoadCanvas = async (appId) => {
@@ -479,7 +479,7 @@ window.__hubTryStep = async (canvasNode) => {
     });
     const fields = needs.needs || [];
     body.innerHTML = (fields.length ? fields.map((item) => (
-      '<div class="faint">' + hubEsc(item.key) + '</div><textarea class="textarea" data-key="' + hubEsc(item.key) + '" aria-label="' + hubEsc(item.key) + '" style="min-height:64px;margin:6px 0 10px"></textarea>'
+      '<div class="faint">' + hubEsc(item.label || item.key) + (item.hidden ? " · 隐藏并预填" : "") + '</div><textarea class="textarea" data-key="' + hubEsc(item.key) + '" aria-label="' + hubEsc(item.label || item.key) + '" style="min-height:64px;margin:6px 0 10px"></textarea>'
     )).join("") : '<p class="faint">这一步不用填假数据。</p>')
       + '<button type="button" class="btn primary" data-act="run">跑这一步</button><pre class="hub-out" data-act="out"></pre>';
     body.querySelector("[data-act=run]").onclick = async () => {
@@ -868,6 +868,7 @@ function hubGuestPage({ token }) {
         n.jsx("input", {
           className: "input",
           "aria-label": field.label || field.key,
+          placeholder: field.placeholder || "",
           value: form[field.key] || "",
           onChange: (event) => setForm({ ...form, [field.key]: event.target.value }),
         }),
@@ -983,6 +984,23 @@ async function hubMutateFlow(change) {
   }
 }
 
+function hubReplacePlaceholder(flow, kind, config, title, nodeId) {
+  const placeholder = (flow.nodes || []).find((node) => node.type === "start_placeholder" && (!nodeId || node.id === nodeId));
+  if (!placeholder) return null;
+  const before = (flow.edges || []).map((edge) => [edge.id, edge.source, edge.sourceHandle, edge.target].join(":"));
+  placeholder.type = kind;
+  placeholder.config = config;
+  if (!placeholder.title || placeholder.title === "选择开始方式") placeholder.title = title;
+  const after = (flow.edges || []).map((edge) => [edge.id, edge.source, edge.sourceHandle, edge.target].join(":"));
+  if (before.join("|") !== after.join("|")) throw new Error("更换开始方式不能改掉原来的连线");
+  return placeholder.id;
+}
+
+// Workflow 画布不展示对话里的「用户问题」。上传文件仍显示，并标成旧版入口。
+function hubWorkflowCanvas(app) {
+  return !!(app && app.type === "workflow");
+}
+
 window.__hubAddEntry = async (kind, extra) => {
   extra = extra || {};
   await hubMutateFlow((flow) => {
@@ -995,10 +1013,9 @@ window.__hubAddEntry = async (kind, extra) => {
     }
     const placeholder = (flow.nodes || []).find((node) => node.type === "start_placeholder");
     if (placeholder && HUB_ENTRY_KIND[kind]) {
-      placeholder.type = kind;
-      placeholder.title = hubUniqueTitle(flow.nodes.filter((node) => node !== placeholder), wanted);
+      const title = hubUniqueTitle(flow.nodes.filter((node) => node !== placeholder), wanted);
+      hubReplacePlaceholder(flow, kind, config, title, placeholder.id);
       placeholder.desc = String(extra.desc || "").slice(0, 100);
-      placeholder.config = config;
       if (extra.position) placeholder.position = { x: extra.position.x || 0, y: extra.position.y || 0 };
       return;
     }
@@ -1028,6 +1045,7 @@ window.__hubDeleteNode = async (nodeId) => {
   await hubMutateFlow((flow) => {
     const node = (flow.nodes || []).find((item) => item.id === nodeId);
     if (!node) return;
+    if (node.type === "start") throw new Error("对话里的用户输入不能删除");
     const entry = !!HUB_ENTRY_KIND[node.type];
     const others = (flow.nodes || []).filter((item) => item.id !== nodeId && HUB_ENTRY_KIND[item.type]);
     flow.edges = (flow.edges || []).filter((edge) => edge.source !== nodeId && edge.target !== nodeId);
@@ -1263,6 +1281,190 @@ function hubFieldOptions(text) {
   return String(text || "").split(/[、,，\n]/).map((item) => item.trim()).filter(Boolean);
 }
 
+function hubEscapeRegExp(text) {
+  return String(text).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+function hubDownstreamIds(flow, nodeId) {
+  const outgoing = {};
+  (flow.edges || []).forEach((edge) => {
+    (outgoing[edge.source] || (outgoing[edge.source] = [])).push(edge.target);
+  });
+  const seen = {};
+  const stack = (outgoing[nodeId] || []).slice();
+  while (stack.length) {
+    const current = stack.pop();
+    if (!current || seen[current]) continue;
+    seen[current] = true;
+    (outgoing[current] || []).forEach((next) => stack.push(next));
+  }
+  return seen;
+}
+
+function hubFieldRefPattern(title, key) {
+  return new RegExp("\\{\\{\\s*" + hubEscapeRegExp(title) + "\\s*\\.\\s*" + hubEscapeRegExp(key) + "\\s*\\}\\}");
+}
+
+function hubValueMentionsField(value, pattern) {
+  if (typeof value === "string") return pattern.test(value);
+  if (Array.isArray(value)) return value.some((item) => hubValueMentionsField(item, pattern));
+  if (value && typeof value === "object") return Object.keys(value).some((name) => hubValueMentionsField(value[name], pattern));
+  return false;
+}
+
+function hubStripField(value, pattern) {
+  const globalPattern = new RegExp(pattern.source, "g");
+  if (typeof value === "string") return value.replace(globalPattern, "");
+  if (Array.isArray(value)) return value.map((item) => hubStripField(item, pattern));
+  if (value && typeof value === "object") {
+    const next = {};
+    Object.keys(value).forEach((name) => { next[name] = hubStripField(value[name], pattern); });
+    return next;
+  }
+  return value;
+}
+
+function hubStartFieldUsed(flow, nodeId, key) {
+  const start = (flow.nodes || []).find((node) => node.id === nodeId);
+  if (!start || !key) return false;
+  const pattern = hubFieldRefPattern(start.title, key);
+  const downstream = hubDownstreamIds(flow, nodeId);
+  return (flow.nodes || []).some((node) => downstream[node.id] && hubValueMentionsField(node.config, pattern));
+}
+
+function hubClearStartFieldRefs(flow, nodeId, key) {
+  const start = (flow.nodes || []).find((node) => node.id === nodeId);
+  if (!start || !key) return 0;
+  const pattern = hubFieldRefPattern(start.title, key);
+  const downstream = hubDownstreamIds(flow, nodeId);
+  let count = 0;
+  (flow.nodes || []).forEach((node) => {
+    if (!downstream[node.id] || !hubValueMentionsField(node.config, pattern)) return;
+    node.config = hubStripField(node.config, pattern);
+    count += 1;
+  });
+  return count;
+}
+
+function hubReplaceField(value, pattern, replacement) {
+  const globalPattern = new RegExp(pattern.source, "g");
+  if (typeof value === "string") return value.replace(globalPattern, replacement);
+  if (Array.isArray(value)) return value.map((item) => hubReplaceField(item, pattern, replacement));
+  if (value && typeof value === "object") {
+    const next = {};
+    Object.keys(value).forEach((name) => { next[name] = hubReplaceField(value[name], pattern, replacement); });
+    return next;
+  }
+  return value;
+}
+
+function hubStartFieldRenames(fields, cleaned) {
+  const kept = {};
+  (cleaned || []).forEach((field) => { kept[field.key] = true; });
+  const renames = [];
+  const seen = {};
+  (fields || []).forEach((field) => {
+    const from = String(field.savedKey || "").trim();
+    const to = String(field.key || "").trim();
+    if (!from || !to || from === to || !kept[to] || seen[from]) return;
+    seen[from] = true;
+    renames.push({ from: from, to: to });
+  });
+  return renames;
+}
+
+function hubRenameStartFieldRefs(flow, nodeId, renames) {
+  const start = (flow.nodes || []).find((node) => node.id === nodeId);
+  const list = (renames || []).filter((item) => item && item.from && item.to && item.from !== item.to);
+  if (!start || !list.length) return 0;
+  const downstream = hubDownstreamIds(flow, nodeId);
+  const steps = list.map((item, index) => ({
+    pattern: hubFieldRefPattern(start.title, item.from),
+    token: "\u0000HUBREF" + index + "\u0000",
+    next: "{{" + start.title + "." + item.to + "}}",
+  }));
+  let count = 0;
+  (flow.nodes || []).forEach((node) => {
+    if (!downstream[node.id] || !steps.some((step) => hubValueMentionsField(node.config, step.pattern))) return;
+    let config = node.config;
+    steps.forEach((step) => { config = hubReplaceField(config, step.pattern, step.token); });
+    steps.forEach((step) => { config = hubReplaceField(config, new RegExp(hubEscapeRegExp(step.token)), step.next); });
+    node.config = config;
+    count += 1;
+  });
+  return count;
+}
+
+function hubCleanStartFields(fields) {
+  const cleaned = [];
+  for (const field of fields) {
+    const key = String(field.key || "").trim();
+    const label = String(field.label || "").trim();
+    if (!key && !label) continue;
+    if (!/^[\w\u4e00-\u9fff]{1,30}$/.test(key) || key === "用户问题" || key === "上传文件" || key === "userinput.query" || key === "userinput.files") {
+      return { error: "字段名只能用汉字、字母、数字和下划线，不能叫用户问题或上传文件", fields: [] };
+    }
+    if (/^\d/.test(key)) return { error: "字段名不能以数字开头", fields: [] };
+    const options = hubFieldOptions(field.optionsText);
+    if ((field.type === "select" || field.type === "multiselect") && !options.length) return { error: "「" + (label || key) + "」至少要一个选项", fields: [] };
+    if ((field.type === "select" || field.type === "multiselect") && options.some((item, index) => options.indexOf(item) !== index)) return { error: "「" + (label || key) + "」的选项不能重复", fields: [] };
+    let jsonSchema = null;
+    if (field.type === "json_object" && String(field.schemaText || "").trim()) {
+      try { jsonSchema = JSON.parse(field.schemaText); } catch (err) { return { error: "「" + (label || key) + "」的结构约束不是合法 JSON", fields: [] }; }
+      if (!jsonSchema || Array.isArray(jsonSchema) || (jsonSchema.type && jsonSchema.type !== "object")) return { error: "「" + (label || key) + "」的结构约束必须是对象", fields: [] };
+    }
+    const maxCount = field.type === "file-list" ? Math.min(10, Math.max(1, Number(field.maxCount || 5) || 5)) : null;
+    let maxLength = null;
+    if (!field.type || field.type === "text" || field.type === "textarea") {
+      const rawLimit = String(field.maxLength ?? "").trim();
+      if (rawLimit) {
+        const parsed = Number(rawLimit);
+        const cap = field.type === "textarea" ? 10000 : 256;
+        if (!Number.isInteger(parsed) || parsed < 1 || parsed > cap) {
+          return { error: "「" + (label || key) + "」" + (field.type === "textarea" ? "多行最多 10000 个字" : "单行最多 256 个字"), fields: [] };
+        }
+        maxLength = parsed;
+      }
+    }
+    let fallback = null;
+    if (!field.type || field.type === "text" || field.type === "textarea" || field.type === "number" || field.type === "select") {
+      const rawDefault = String(field.default ?? "").trim();
+      if (rawDefault) {
+        if (field.type === "number") {
+          if (!/^-?\d+(\.\d+)?$/.test(rawDefault)) return { error: "「" + (label || key) + "」的默认值要是数字", fields: [] };
+          fallback = rawDefault.includes(".") ? Number(rawDefault) : Number(rawDefault);
+        } else if (field.type === "select" && options.indexOf(rawDefault) < 0) {
+          return { error: "「" + (label || key) + "」的默认值要在选项里", fields: [] };
+        } else if (maxLength && rawDefault.length > maxLength) {
+          return { error: "「" + (label || key) + "」的默认值不能超过 " + maxLength + " 个字", fields: [] };
+        } else {
+          fallback = rawDefault;
+        }
+      }
+    }
+    let defaultChecked = null;
+    if (field.type === "checkbox") {
+      if (field.defaultChecked === true) defaultChecked = true;
+      else if (field.defaultChecked === false) defaultChecked = false;
+    }
+    const extensions = (field.type === "file" || field.type === "file-list")
+      ? hubFieldOptions(field.extensionsText).map((item) => item.replace(/^\./, "").toLowerCase()).filter((item, index, list) => item && list.indexOf(item) === index)
+      : [];
+    const fileTypes = (field.type === "file" || field.type === "file-list")
+      ? ["image", "document", "audio", "video", "custom"].filter((item) => (field.fileTypes || []).indexOf(item) >= 0)
+      : [];
+    const uploadMethods = (field.type === "file" || field.type === "file-list")
+      ? ["local_file", "remote_url"].filter((item) => (field.uploadMethods || []).indexOf(item) >= 0)
+      : [];
+    const hint = String(field.placeholder || "").replace(/\u0000/g, "").trim().slice(0, 60);
+    const hidden = field.type !== "file" && field.type !== "file-list" && !!field.hidden && !field.required;
+    cleaned.push({ key, label: label || key, type: field.type || "text", required: !!field.required, placeholder: hint, options, jsonSchema, maxCount, extensions, fileTypes, uploadMethods, defaultChecked, maxLength, default: fallback, hidden });
+  }
+  if (cleaned.some((item, index) => cleaned.findIndex((other) => other.key === item.key) !== index)) return { error: "字段名不能重复", fields: [] };
+  if (cleaned.some((item, index) => cleaned.findIndex((other) => other.label === item.label) !== index)) return { error: "显示名不能重复", fields: [] };
+  return { error: "", fields: cleaned };
+}
+
 function HubStartPanel({ node }) {
   const [error, setError] = k.useState("");
   const [info, setInfo] = k.useState(null);
@@ -1271,6 +1473,7 @@ function HubStartPanel({ node }) {
   const [schedule, setSchedule] = k.useState(null);
   const [hook, setHook] = k.useState(null);
   const [tick, setTick] = k.useState(0);
+  const [pendingKey, setPendingKey] = k.useState("");
   k.useEffect(() => {
     let alive = true;
     setError("");
@@ -1281,7 +1484,13 @@ function HubStartPanel({ node }) {
       const found = (((loaded.draft || {}).flow || {}).nodes || []).find((item) => item.id === node.id);
       if (!found) { setError("这一步还没写进已保存的流程"); return; }
       setInfo(found);
-      setFields((found.config.fields || []).map((field) => ({ ...field, optionsText: (field.options || []).join("、") })));
+      setFields((found.config.fields || []).map((field) => ({
+        ...field,
+        savedKey: field.key,
+        optionsText: (field.options || []).join("、"),
+        extensionsText: (field.extensions || []).join("、"),
+        schemaText: field.jsonSchema ? JSON.stringify(field.jsonSchema) : "",
+      })));
       setAllow(!!found.config.allowUpload);
       setSchedule({ ...(found.config || {}) });
       setHook({ ...(found.config || {}) });
@@ -1293,14 +1502,14 @@ function HubStartPanel({ node }) {
     setError("");
     window.__hubUpdateNode(node.id, change).catch((err) => setError(err.message || "没有保存"));
   };
-  const connect = n.jsxs("div", { style: { marginTop: 16 }, children: [
+  const connect = (allowDelete = true) => n.jsxs("div", { style: { marginTop: 16 }, children: [
     n.jsx("div", { className: "faint", style: { marginBottom: 6 }, children: "连到" }),
     n.jsxs("select", {
       className: "select", value: "", "aria-label": "连到",
       onChange: (event) => { window.__hubConnectNode(node.id, event.target.value).catch((err) => setError(err.message || "没有连上")); event.target.value = ""; },
       children: [n.jsx("option", { value: "", children: "选择下一步" }), flowTargets(node.id).map((item) => n.jsx("option", { value: item.id, children: item.title }, item.id))],
     }),
-    n.jsx("button", { type: "button", className: "btn sm", style: { marginTop: 12 }, onClick: () => window.__hubDeleteNode(node.id).catch((err) => setError(err.message || "没有删掉")), children: "删除这一步" }),
+    allowDelete ? n.jsx("button", { type: "button", className: "btn sm", style: { marginTop: 12 }, onClick: () => window.__hubDeleteNode(node.id).catch((err) => setError(err.message || "没有删掉")), children: "删除这一步" }) : null,
   ] });
   if (info.type === "start_placeholder") {
     const choices = [["start", "用户输入"], ["trigger_schedule", "定时触发"], ["trigger_webhook", "Webhook"]];
@@ -1308,10 +1517,8 @@ function HubStartPanel({ node }) {
       n.jsx("p", { className: "faint", children: "先选一种开始方式，流程才能发布。" }),
       n.jsx("div", { style: { display: "flex", flexDirection: "column", gap: 8, marginTop: 10 }, children: choices.map((item) => n.jsx("button", {
         type: "button", className: "btn", onClick: () => window.__hubUpdateNode(node.id, (current, flow) => {
-          if (item[0] === "start" && (flow.nodes || []).some((other) => other.type === "start")) throw new Error("用户输入只能有一个");
-          current.type = item[0];
-          current.config = hubDefaultConfig(item[0]);
-          if (!current.title || current.title === "选择开始方式") current.title = HUB_ENTRY_TITLE[item[0]];
+          if (item[0] === "start" && (flow.nodes || []).some((other) => other.id !== current.id && other.type === "start")) throw new Error("用户输入只能有一个");
+          hubReplacePlaceholder(flow, item[0], hubDefaultConfig(item[0]), HUB_ENTRY_TITLE[item[0]], current.id);
         }).then(() => setTick((value) => value + 1)).catch((err) => setError(err.message || "没有换成")),
         children: item[1],
       }, item[0])) }),
@@ -1335,7 +1542,7 @@ function HubStartPanel({ node }) {
       ] }),
       hubLine("时区", n.jsx("input", { className: "input", value: schedule.timezone || "Asia/Shanghai", "aria-label": "时区", onChange: (event) => set("timezone", event.target.value) })),
       n.jsx("button", { type: "button", className: "btn primary sm", style: { marginTop: 12 }, onClick: () => save((item) => { item.config = { ...schedule, minute: Number(schedule.minute || 0) }; }), children: "保存时间" }),
-      connect,
+      connect(),
       error ? n.jsx("p", { style: { color: "#b42318", marginTop: 8 }, children: error }) : null,
     ] });
   }
@@ -1371,42 +1578,99 @@ function HubStartPanel({ node }) {
           body: (hook.body || []).filter((field) => field.name),
         };
       }), children: "保存钩子" }),
-      connect,
+      connect(),
       error ? n.jsx("p", { style: { color: "#b42318", marginTop: 8 }, children: error }) : null,
     ] });
   }
   const addField = () => setFields(fields.concat([{ key: "", label: "", type: "text", required: false, optionsText: "" }]));
+  const workflow = hubWorkflowCanvas(typeof window === "undefined" ? null : window.__hubFlowApp);
   return n.jsxs("div", { children: [
-    n.jsx("p", { className: "faint", children: "这里只声明要向人收什么。这一轮的话和文件由运行时填入。" }),
-    n.jsx("div", { className: "faint", style: { marginTop: 8 }, children: "用户问题 · String" }),
+    n.jsx("p", { className: "faint", children: workflow ? "工作流不收对话里的用户问题。上传文件是旧版入口。" : "这里只声明要向人收什么。这一轮的话和文件由运行时填入。" }),
+    workflow ? null : n.jsx("div", { className: "faint", style: { marginTop: 8 }, children: "用户问题 · String · userinput.query" }),
     n.jsxs("div", { className: "row", style: { marginTop: 8 }, children: [
-      n.jsx("span", { className: "grow", children: "上传文件 · Array[File]" }),
+      n.jsxs("span", { className: "grow", children: ["上传文件 · Array[File] · userinput.files", workflow ? n.jsx("span", { className: "tag", style: { marginLeft: 6 }, children: "旧版" }) : null] }),
       n.jsxs("label", { children: [n.jsx("input", { type: "checkbox", checked: allow, onChange: (event) => setAllow(event.target.checked) }), " 允许上传"] }),
     ] }),
     fields.map((field, index) => n.jsxs("div", { style: { borderTop: "1px solid #eaecf0", marginTop: 10, paddingTop: 10 }, children: [
       n.jsx("input", { className: "input sm", placeholder: "字段名", "aria-label": "字段名", value: field.key, onChange: (event) => { const next = fields.slice(); next[index] = { ...field, key: event.target.value }; setFields(next); } }),
       n.jsx("input", { className: "input sm", placeholder: "显示名", "aria-label": "显示名", value: field.label, style: { marginTop: 6 }, onChange: (event) => { const next = fields.slice(); next[index] = { ...field, label: event.target.value }; setFields(next); } }),
-      n.jsxs("select", { className: "select sm", value: field.type || "text", "aria-label": "类型", style: { marginTop: 6 }, onChange: (event) => { const next = fields.slice(); next[index] = { ...field, type: event.target.value }; setFields(next); }, children: [["text", "单行"], ["textarea", "多行"], ["select", "单选"], ["multiselect", "多选"]].map((item) => n.jsx("option", { value: item[0], children: item[1] }, item[0])) }),
+      n.jsxs("select", { className: "select sm", value: field.type || "text", "aria-label": "类型", style: { marginTop: 6 }, onChange: (event) => { const next = fields.slice(); next[index] = { ...field, type: event.target.value, maxCount: event.target.value === "file-list" ? (field.maxCount || 5) : null }; setFields(next); }, children: [["text", "单行"], ["textarea", "多行"], ["select", "单选"], ["multiselect", "多选"], ["number", "数字"], ["checkbox", "勾选"], ["file", "单个文件"], ["file-list", "文件列表"], ["json_object", "对象"]].map((item) => n.jsx("option", { value: item[0], children: item[1] }, item[0])) }),
       (field.type === "select" || field.type === "multiselect") ? n.jsx("input", { className: "input sm", placeholder: "选项用顿号分开", "aria-label": "选项", value: field.optionsText || "", style: { marginTop: 6 }, onChange: (event) => { const next = fields.slice(); next[index] = { ...field, optionsText: event.target.value }; setFields(next); } }) : null,
-      n.jsxs("label", { style: { display: "block", marginTop: 6, fontSize: 12 }, children: [n.jsx("input", { type: "checkbox", checked: !!field.required, onChange: (event) => { const next = fields.slice(); next[index] = { ...field, required: event.target.checked }; setFields(next); } }), " 必填"] }),
+      field.type === "checkbox" ? n.jsxs("select", { className: "select sm", "aria-label": "默认勾选", value: field.defaultChecked === true ? "true" : field.defaultChecked === false ? "false" : "", style: { marginTop: 6 }, onChange: (event) => { const next = fields.slice(); const value = event.target.value; next[index] = { ...field, defaultChecked: value === "true" ? true : value === "false" ? false : null }; setFields(next); }, children: [n.jsx("option", { value: "", children: "不预设" }), n.jsx("option", { value: "false", children: "默认不勾选" }), n.jsx("option", { value: "true", children: "默认勾选" })] }) : null,
+      (field.type === "file" || field.type === "file-list") ? n.jsxs("div", { style: { marginTop: 6, fontSize: 12 }, children: [
+        n.jsx("span", { className: "faint", children: "文件类型" }),
+        [["image", "图片"], ["document", "文档"], ["audio", "音频"], ["video", "视频"], ["custom", "其他"]].map((item) => n.jsxs("label", { style: { marginLeft: 8 }, children: [
+          n.jsx("input", { type: "checkbox", checked: (field.fileTypes || []).indexOf(item[0]) >= 0, onChange: (event) => {
+            const next = fields.slice();
+            const chosen = (field.fileTypes || []).filter((name) => name !== item[0]);
+            if (event.target.checked) chosen.push(item[0]);
+            next[index] = { ...field, fileTypes: chosen };
+            setFields(next);
+          } }),
+          item[1],
+        ] }, item[0])),
+      ] }) : null,
+      (field.type === "file" || field.type === "file-list") ? n.jsxs("div", { style: { marginTop: 6, fontSize: 12 }, children: [
+        n.jsx("span", { className: "faint", children: "上传方式" }),
+        [["local_file", "本地上传"], ["remote_url", "远程地址"]].map((item) => n.jsxs("label", { style: { marginLeft: 8 }, children: [
+          n.jsx("input", { type: "checkbox", checked: (field.uploadMethods || []).indexOf(item[0]) >= 0, onChange: (event) => {
+            const next = fields.slice();
+            const chosen = (field.uploadMethods || []).filter((name) => name !== item[0]);
+            if (event.target.checked) chosen.push(item[0]);
+            next[index] = { ...field, uploadMethods: chosen };
+            setFields(next);
+          } }),
+          item[1],
+        ] }, item[0])),
+      ] }) : null,
+      (field.type === "file" || field.type === "file-list") ? n.jsx("input", { className: "input sm", placeholder: "扩展名用顿号分开，留空不限", "aria-label": "允许的扩展名", value: field.extensionsText || "", style: { marginTop: 6 }, onChange: (event) => { const next = fields.slice(); next[index] = { ...field, extensionsText: event.target.value }; setFields(next); } }) : null,
+      field.type === "file-list" ? n.jsx("input", { className: "input sm", type: "number", min: 1, max: 10, "aria-label": "最多几个文件", value: String(field.maxCount || 5), style: { marginTop: 6 }, onChange: (event) => { const next = fields.slice(); next[index] = { ...field, maxCount: Number(event.target.value || 5) }; setFields(next); } }) : null,
+      field.type === "json_object" ? n.jsx("textarea", { className: "textarea", "aria-label": "结构约束", placeholder: "可选的 JSON 结构", value: field.schemaText || "", style: { marginTop: 6, minHeight: 64 }, onChange: (event) => { const next = fields.slice(); next[index] = { ...field, schemaText: event.target.value }; setFields(next); } }) : null,
+      (!field.type || field.type === "text" || field.type === "textarea") ? n.jsx("input", { className: "input sm", type: "number", min: 1, max: field.type === "textarea" ? 10000 : 256, placeholder: "最多字数，留空不限", "aria-label": "最多字数", value: field.maxLength ?? "", style: { marginTop: 6 }, onChange: (event) => { const next = fields.slice(); const text = event.target.value; next[index] = { ...field, maxLength: text === "" ? null : Number(text) }; setFields(next); } }) : null,
+      (!field.type || field.type === "text" || field.type === "textarea" || field.type === "number" || field.type === "select") ? n.jsx("input", { className: "input sm", placeholder: "默认值，留空不设", "aria-label": "默认值", value: field.default ?? "", style: { marginTop: 6 }, onChange: (event) => { const next = fields.slice(); next[index] = { ...field, default: event.target.value }; setFields(next); } }) : null,
+      (!field.type || field.type === "text" || field.type === "textarea" || field.type === "number" || field.type === "select") ? n.jsx("input", { className: "input sm", placeholder: "输入提示，留空不显示", "aria-label": "输入提示", maxLength: 60, value: field.placeholder || "", style: { marginTop: 6 }, onChange: (event) => { const next = fields.slice(); next[index] = { ...field, placeholder: event.target.value }; setFields(next); } }) : null,
+      n.jsxs("label", { style: { display: "block", marginTop: 6, fontSize: 12 }, children: [n.jsx("input", { type: "checkbox", checked: !!field.required, onChange: (event) => { const next = fields.slice(); next[index] = { ...field, required: event.target.checked, hidden: event.target.checked ? false : field.hidden }; setFields(next); } }), " 必填"] }),
+      (field.type === "file" || field.type === "file-list") ? null : n.jsxs("label", { style: { display: "block", marginTop: 6, fontSize: 12 }, children: [n.jsx("input", { type: "checkbox", checked: !!field.hidden && !field.required, disabled: !!field.required, "aria-label": "隐藏并预填", onChange: (event) => { const next = fields.slice(); next[index] = { ...field, hidden: event.target.checked, required: false }; setFields(next); } }), " 隐藏并预填"] }),
+      n.jsx("button", { type: "button", className: "btn sm", style: { marginTop: 6 }, onClick: () => {
+        const key = String(field.savedKey || field.key || "").trim();
+        const flow = window.__hubDraftFlow && window.__hubFlowApp && window.__hubDraftFlow[window.__hubFlowApp.id];
+        if (key && flow && hubStartFieldUsed(flow, node.id, key)) { setPendingKey(key); return; }
+        const remain = fields.filter((_, itemIndex) => itemIndex !== index);
+        if (!key) { setFields(remain); setPendingKey(""); return; }
+        const result = hubCleanStartFields(remain);
+        if (result.error) { setError(result.error); return; }
+        window.__hubUpdateNode(node.id, (item) => { item.config = { ...(item.config || {}), fields: result.fields, allowUpload: allow }; }).then(() => { setFields(remain); setPendingKey(""); }).catch((err) => setError(err.message || "没有删掉"));
+      }, children: "删除这个字段" }),
     ] }, "field" + index)),
     n.jsxs("div", { className: "row", style: { gap: 8, marginTop: 12 }, children: [
       n.jsx("button", { type: "button", className: "btn sm", onClick: addField, children: "加一个字段" }),
       n.jsx("button", { type: "button", className: "btn primary sm", onClick: () => {
-        const cleaned = [];
-        for (const field of fields) {
-          const key = String(field.key || "").trim();
-          const label = String(field.label || "").trim();
-          if (!key && !label) continue;
-          if (!/^[\w\u4e00-\u9fff]{1,30}$/.test(key) || key === "用户问题" || key === "上传文件") { setError("字段名只能用汉字、字母、数字和下划线，不能叫用户问题或上传文件"); return; }
-          const options = hubFieldOptions(field.optionsText);
-          if ((field.type === "select" || field.type === "multiselect") && !options.length) { setError("「" + (label || key) + "」至少要一个选项"); return; }
-          cleaned.push({ key, label: label || key, type: field.type || "text", required: !!field.required, placeholder: "", options });
-        }
-        save((item) => { item.config = { ...(item.config || {}), fields: cleaned, allowUpload: allow }; });
+        const result = hubCleanStartFields(fields);
+        if (result.error) { setError(result.error); return; }
+        const renames = hubStartFieldRenames(fields, result.fields);
+        window.__hubUpdateNode(node.id, (item, flow) => {
+          hubRenameStartFieldRefs(flow, node.id, renames);
+          item.config = { ...(item.config || {}), fields: result.fields, allowUpload: allow };
+        }).then(() => setFields(fields.map((field) => ({ ...field, savedKey: String(field.key || "").trim() })))).catch((err) => setError(err.message || "没有保存"));
       }, children: "保存字段" }),
     ] }),
-    connect,
+    pendingKey ? n.jsxs("div", { style: { marginTop: 12, padding: 10, borderRadius: 10, background: "#fffaeb", border: "1px solid #fedf89" }, children: [
+      n.jsx("p", { style: { margin: 0 }, children: "「" + pendingKey + "」还在后面的步骤里用到。确认后会删掉这个字段，并清掉那些引用。" }),
+      n.jsxs("div", { className: "row", style: { gap: 8, marginTop: 8 }, children: [
+        n.jsx("button", { type: "button", className: "btn sm", onClick: () => setPendingKey(""), children: "取消" }),
+        n.jsx("button", { type: "button", className: "btn primary sm", onClick: () => {
+          const remain = fields.filter((field) => String(field.savedKey || field.key || "").trim() !== pendingKey);
+          const result = hubCleanStartFields(remain);
+          if (result.error) { setError(result.error); return; }
+          const removed = pendingKey;
+          window.__hubUpdateNode(node.id, (item, flow) => {
+            hubClearStartFieldRefs(flow, node.id, removed);
+            item.config = { ...(item.config || {}), fields: result.fields, allowUpload: allow };
+          }).then(() => { setFields(remain); setPendingKey(""); }).catch((err) => setError(err.message || "没有删掉"));
+        }, children: "确认删除" }),
+      ] }),
+    ] }) : null,
+    connect(false),
     error ? n.jsx("p", { style: { color: "#b42318", marginTop: 8 }, children: error }) : null,
   ] });
 }
@@ -1460,7 +1724,12 @@ function hubUpstream(nodeId) {
 
 function hubNodeOutputs(node) {
   const config = node.config || {};
-  if (node.type === "start") return ["用户问题"].concat((config.fields || []).map((field) => field.key)).concat(["上传文件"]);
+  if (node.type === "start") {
+    const fields = (config.fields || []).map((field) => field.key);
+    const workflow = hubWorkflowCanvas(typeof window === "undefined" ? null : window.__hubFlowApp);
+    const query = workflow ? [] : ["用户问题", "userinput.query"];
+    return query.concat(fields).concat(["上传文件", "userinput.files"]);
+  }
   if (node.type === "form" || node.type === "extract") return (config.fields || []).map((field) => field.key);
   if (node.type === "trigger_webhook") {
     const names = ["headers", "params", "body"].flatMap((key) => (config[key] || []).map((field) => field.name));
@@ -1479,16 +1748,46 @@ function hubNodeOutputs(node) {
   return known[node.type] || ["结果"];
 }
 
+function hubSystemVarChoices(app) {
+  const choices = [
+    { value: "{{系统.当前日期}}", label: "系统 / 当前日期" },
+    { value: "{{系统.当前时间}}", label: "系统 / 当前时间" },
+    { value: "{{系统.用户名}}", label: "系统 / 用户名" },
+    { value: "{{系统.用户编号}}", label: "系统 / 用户编号" },
+    { value: "{{系统.应用编号}}", label: "系统 / 应用编号" },
+    { value: "{{系统.流程编号}}", label: "系统 / 流程编号" },
+    { value: "{{系统.运行编号}}", label: "系统 / 运行编号" },
+    { value: "{{系统.时间戳}}", label: "系统 / 时间戳" },
+  ];
+  if (!app || app.type !== "workflow") {
+    choices.push({ value: "{{系统.对话编号}}", label: "系统 / 对话编号" }, { value: "{{系统.对话轮次}}", label: "系统 / 对话轮次" });
+  }
+  return choices;
+}
+
+function hubStartOutputType(node, field) {
+  if (field === "用户问题" || field === "userinput.query") return "String";
+  if (field === "上传文件" || field === "userinput.files") return "Array[File]";
+  const found = ((node.config || {}).fields || []).find((item) => item.key === field);
+  const kind = found && found.type;
+  if (kind === "number") return "Number";
+  if (kind === "checkbox") return "Boolean";
+  if (kind === "file") return "File";
+  if (kind === "file-list") return "Array[File]";
+  if (kind === "json_object") return "Object";
+  return "String";
+}
+
 function hubVarChoices(nodeId) {
   const choices = [{ value: "{{上下文}}", label: "上下文" }];
   hubUpstream(nodeId).forEach((node) => {
     hubNodeOutputs(node).forEach((field) => {
       if (!field) return;
-      choices.push({ value: "{{" + node.title + "." + field + "}}", label: node.title + " / " + field });
+      const type = node.type === "start" ? " · " + hubStartOutputType(node, field) : "";
+      choices.push({ value: "{{" + node.title + "." + field + "}}", label: node.title + " / " + field + type });
     });
   });
-  choices.push({ value: "{{系统.当前日期}}", label: "系统 / 当前日期" }, { value: "{{系统.当前时间}}", label: "系统 / 当前时间" }, { value: "{{系统.用户名}}", label: "系统 / 用户名" });
-  return choices;
+  return choices.concat(hubSystemVarChoices(typeof window === "undefined" ? null : window.__hubFlowApp));
 }
 
 // 参数项不写死。选中模型后向 /models/{id}/parameter-rules 要这份模型自己的规则。
@@ -1514,11 +1813,15 @@ function hubSwitch(on, toggle, label) {
 
 function hubEqualizer() {
   return n.jsxs("svg", { width: 16, height: 16, viewBox: "0 0 16 16", fill: "none", "aria-hidden": true, children: [
-    n.jsx("path", { d: "M2.5 4h11M2.5 8h11M2.5 12h11", stroke: "#667085", strokeWidth: "1.4", strokeLinecap: "round" }),
-    n.jsx("circle", { cx: "5", cy: "4", r: "1.5", fill: "#667085" }),
-    n.jsx("circle", { cx: "11", cy: "8", r: "1.5", fill: "#667085" }),
-    n.jsx("circle", { cx: "7", cy: "12", r: "1.5", fill: "#667085" }),
+    n.jsx("path", { d: "M2.5 4h11M2.5 8h11M2.5 12h11", stroke: "currentColor", strokeWidth: "1.4", strokeLinecap: "round" }),
+    n.jsx("circle", { cx: "5", cy: "4", r: "1.5", fill: "currentColor" }),
+    n.jsx("circle", { cx: "11", cy: "8", r: "1.5", fill: "currentColor" }),
+    n.jsx("circle", { cx: "7", cy: "12", r: "1.5", fill: "currentColor" }),
   ] });
+}
+
+function hubGlyph(path) {
+  return n.jsx("svg", { width: 16, height: 16, viewBox: "0 0 16 16", fill: "none", "aria-hidden": true, children: path });
 }
 
 function hubReadParams(source) {
@@ -1691,7 +1994,29 @@ function HubLlmPanel({ node }) {
   const [newVar, setNewVar] = k.useState("");
   const [settingsOpen, setSettingsOpen] = k.useState(false);
   const [popBox, setPopBox] = k.useState(null);
+  const [modelOpen, setModelOpen] = k.useState(false);
+  const [modelBox, setModelBox] = k.useState(null);
+  const [contextOpen, setContextOpen] = k.useState(false);
+  const [contextBox, setContextBox] = k.useState(null);
+  const [outputOpen, setOutputOpen] = k.useState(false);
   const gearRef = k.useRef(null);
+  const modelBtnRef = k.useRef(null);
+  const contextBtnRef = k.useRef(null);
+  const moreRef = k.useRef(null);
+  const nextRef = k.useRef(null);
+  const saveRef = k.useRef(null);
+  const skipSave = k.useRef(true);
+  const [tab, setTab] = k.useState("config");
+  const [title, setTitle] = k.useState((node.data && node.data.title) || "LLM");
+  const [desc, setDesc] = k.useState("");
+  const [onError, setOnError] = k.useState("stop");
+  const [moreOpen, setMoreOpen] = k.useState(false);
+  const [moreBox, setMoreBox] = k.useState(null);
+  const [nextOpen, setNextOpen] = k.useState(false);
+  const [nextBox, setNextBox] = k.useState(null);
+  const [varAt, setVarAt] = k.useState(-1);
+  const [varBox, setVarBox] = k.useState(null);
+  const [expanded, setExpanded] = k.useState({});
   const [draftParams, setDraftParams] = k.useState({});
   const [schemaOpen, setSchemaOpen] = k.useState(false);
   const [schemaView, setSchemaView] = k.useState("visualEditor");
@@ -1713,6 +2038,9 @@ function HubLlmPanel({ node }) {
       window.__hubDraftFlow[app.id] = flow;
       setModels(list);
       setGlobals(((flow.settings || {}).variables || []).filter((item) => item.valueType === "llm"));
+      setTitle(found.title || (node.data && node.data.title) || "LLM");
+      setDesc(found.desc || "");
+      setOnError(found.onError === "retry" ? "retry" : "stop");
       setForm(hubReadLlm(found.config));
     }).catch((err) => { if (alive) setError(err.message || "读不到这一步"); });
     return () => { alive = false; };
@@ -1737,6 +2065,13 @@ function HubLlmPanel({ node }) {
     }).catch((err) => { if (alive) setParamSpec({ rules: [], preset: false, error: err.message || "读不到这个模型的参数" }); });
     return () => { alive = false; };
   }, [watchedModel]);
+  k.useEffect(() => { skipSave.current = true; }, [node.id]);
+  k.useEffect(() => {
+    if (!form) return undefined;
+    if (skipSave.current) { skipSave.current = false; return undefined; }
+    const timer = setTimeout(() => { if (saveRef.current) saveRef.current(); }, 400);
+    return () => clearTimeout(timer);
+  }, [form]);
   if (!form) return n.jsx("p", { className: error ? "" : "faint", style: error ? { color: "#b42318" } : undefined, children: error || "正在读取…" });
   const set = (key, value) => setForm({ ...form, [key]: value });
   const choices = hubVarChoices(node.id).filter((item) => item.value !== "{{上下文}}");
@@ -1807,6 +2142,7 @@ function HubLlmPanel({ node }) {
       item.config = config;
     }).then(() => setNewVar("")).catch((err) => setError(err.message || "没有保存"));
   };
+  saveRef.current = save;
   const varSelect = (index) => n.jsxs("select", {
     className: "dfy-select dfy-select-ghost", "aria-label": "插入变量", value: "",
     onChange: (event) => { insert(index, event.target.value); event.target.value = ""; },
@@ -1870,9 +2206,9 @@ function HubLlmPanel({ node }) {
   const gearDisabled = form.modelSource === "variable" || !form.modelConfigId;
   const rules = (paramSpec && paramSpec.rules) || [];
   const tip = (text) => (text ? n.jsx("span", { className: "dfy-tip", tabIndex: 0, "data-tip": text, "aria-label": text, children: "i" }) : null);
-  const field = (title, body, ops, required) => n.jsxs("section", { className: "dfy-field", children: [
+  const field = (title, body, ops, required, hint) => n.jsxs("section", { className: "dfy-field", children: [
     n.jsxs("div", { className: "dfy-field-head", children: [
-      n.jsxs("div", { className: "dfy-title", children: [title, required ? n.jsx("span", { className: "dfy-req", children: "*" }) : null] }),
+      n.jsxs("div", { className: "dfy-title", children: [title, required ? n.jsx("span", { className: "dfy-req", children: "*" }) : null, hint || null] }),
       ops || null,
     ] }),
     body ? n.jsx("div", { className: "dfy-field-body", children: body }) : null,
@@ -1889,11 +2225,13 @@ function HubLlmPanel({ node }) {
   const openGear = () => {
     if (gearDisabled) return;
     if (settingsOpen) { setSettingsOpen(false); return; }
-    const rect = gearRef.current ? gearRef.current.getBoundingClientRect() : { left: 420, top: 140, height: 32 };
-    const width = 387;
+    const gear = gearRef.current;
+    const panel = gear && gear.closest ? gear.closest(".dfy") : null;
+    const anchor = panel ? panel.getBoundingClientRect() : (gear ? gear.getBoundingClientRect() : { left: 420, top: 80 });
+    const width = Math.max(280, Math.min(387, anchor.left - 16));
     setPopBox({
-      left: Math.max(8, rect.left - width - 8),
-      top: Math.max(8, Math.min(rect.top - 8, window.innerHeight - 480)),
+      left: Math.max(8, anchor.left - width - 8),
+      top: Math.max(8, Math.min(anchor.top, window.innerHeight - 420)),
       width: width,
     });
     setSettingsOpen(true);
@@ -1922,73 +2260,240 @@ function HubLlmPanel({ node }) {
       n.jsx("input", { className: "dfy-num", type: "number", "aria-label": rule.label, min: rule.min, max: rule.max, step: step, value: numeric, onChange: (event) => writeNumber(event.target.value) }),
     ] });
   };
-  const modelSelect = form.modelSource === "variable"
-    ? n.jsx("select", { className: "dfy-model-select", "aria-label": "对话模型", disabled: true, value: "", children: n.jsx("option", { value: "", children: "使用变量中的模型" }) })
-    : n.jsxs("select", { className: "dfy-model-select", "aria-label": "对话模型", value: form.modelConfigId, onChange: (event) => set("modelConfigId", event.target.value), children: [
-      n.jsx("option", { value: "", children: "选择模型" }),
-    ].concat(models.map((item) => n.jsx("option", { value: item.id, children: item.displayName + (item.supportsVision ? " · 可看图" : "") }, item.id))) });
+  const closeMenus = () => {
+    setModelOpen(false);
+    setContextOpen(false);
+    setMoreOpen(false);
+    setNextOpen(false);
+    setVarAt(-1);
+  };
+  const place = (ref, width) => {
+    const rect = ref && ref.current ? ref.current.getBoundingClientRect() : { left: 16, bottom: 80, width: 240 };
+    const w = width || Math.max(220, rect.width);
+    return {
+      left: Math.max(8, Math.min(rect.left, window.innerWidth - w - 8)),
+      top: Math.min(rect.bottom + 4, window.innerHeight - 280),
+      width: w,
+    };
+  };
+  const menu = (open, box, children) => (open ? n.jsxs(n.Fragment, { children: [
+    n.jsx("button", { type: "button", className: "dfy-mask", "aria-label": "关闭菜单", onClick: closeMenus }),
+    n.jsx("div", { className: "dfy-menu", role: "listbox", style: box || { left: 16, top: 80, width: 240 }, children }),
+  ] }) : null);
+  const commitTitle = () => {
+    const value = title.trim() || "LLM";
+    setTitle(value);
+    if (window.__hubPatchCanvas) window.__hubPatchCanvas(node.id, { title: value });
+    window.__hubUpdateNode(node.id, (item) => { item.title = value; }).catch((err) => setError(err.message || "没有保存"));
+  };
+  const commitDesc = () => {
+    window.__hubUpdateNode(node.id, (item) => { item.desc = desc.slice(0, 100); }).catch((err) => setError(err.message || "没有保存"));
+  };
+  const setRetry = (on) => {
+    const next = on ? "retry" : "stop";
+    setOnError(next);
+    window.__hubUpdateNode(node.id, (item) => { item.onError = next; }).catch((err) => setError(err.message || "没有保存"));
+  };
+  const draft = window.__hubDraftFlow && window.__hubFlowApp && window.__hubDraftFlow[window.__hubFlowApp.id];
+  const nextNodes = ((draft && draft.edges) || []).filter((edge) => edge.source === node.id).map((edge) => (draft.nodes || []).find((item) => item.id === edge.target)).filter(Boolean);
+  const promptText = (message) => (message.edition === "jinja2" ? message.jinja2Text : message.text) || "";
+  const writeMessage = (index, patch) => {
+    const next = form.messages.slice();
+    next[index] = Object.assign({}, form.messages[index], patch);
+    set("messages", next);
+  };
+  const modelName = selected ? selected.displayName : "";
+  const modelBar = form.modelSource === "variable"
+    ? n.jsxs("button", {
+      ref: modelBtnRef, type: "button", className: "dfy-model-main" + (form.modelVariable ? "" : " is-empty"),
+      "aria-label": "模型变量", "aria-expanded": modelOpen,
+      onClick: () => {
+        if (modelOpen) { setModelOpen(false); return; }
+        closeMenus();
+        setModelBox(place(modelBtnRef));
+        setModelOpen(true);
+      },
+      children: [
+        n.jsx("span", { className: "dfy-varx", children: "{x}" }),
+        n.jsx("span", { className: "name", children: form.modelVariable || "设置变量值" }),
+      ],
+    })
+    : n.jsxs("button", {
+      ref: modelBtnRef, type: "button", className: "dfy-model-main" + (modelName ? "" : " is-empty"),
+      "aria-label": modelName || "选择模型", "aria-expanded": modelOpen,
+      onClick: () => {
+        if (modelOpen) { setModelOpen(false); return; }
+        closeMenus();
+        setModelBox(place(modelBtnRef));
+        setModelOpen(true);
+        hubModels().then((list) => setModels(list || []));
+      },
+      children: [
+        n.jsx("span", { className: "dfy-mark", children: (modelName || "模").slice(0, 1).toUpperCase() }),
+        n.jsx("span", { className: "name", children: modelName || "选择模型" }),
+        modelName ? n.jsx("span", { className: "dfy-badge", children: "CHAT" }) : null,
+      ],
+    });
   return n.jsxs("div", { className: "dfy", children: [
-    n.jsxs("div", { className: "dfy-body", children: [
-      field("模型", n.jsxs("div", { children: [
-        form.modelSource === "variable" ? n.jsxs("select", { className: "dfy-select", "aria-label": "模型变量", value: form.modelVariable, onChange: (event) => set("modelVariable", event.target.value), children: [
-          n.jsx("option", { value: "", children: "选择模型变量" }),
-        ].concat(globals.map((item) => n.jsx("option", { value: item.key, children: item.key }, item.key))) }) : null,
-        form.modelSource === "variable" ? n.jsx("input", { className: "dfy-input", placeholder: "新变量名", "aria-label": "新变量名", value: newVar, onChange: (event) => setNewVar(event.target.value) }) : null,
-        n.jsxs("div", { className: "dfy-model", style: form.modelSource === "variable" ? { marginTop: 8 } : undefined, children: [
-          modelSelect,
-          n.jsx("button", {
-            ref: gearRef, type: "button", className: "dfy-gear", "aria-label": "模型设置", "aria-expanded": settingsOpen && !gearDisabled, disabled: gearDisabled,
-            title: "模型设置", onClick: openGear, children: hubEqualizer(),
-          }),
-        ] }),
-      ] }), n.jsx("button", {
-        type: "button", className: "dfy-icon-btn", "aria-label": form.modelSource === "variable" ? "改回固定模型" : "改用变量",
-        onClick: () => set("modelSource", form.modelSource === "variable" ? "direct" : "variable"), children: "{x}",
-      }), true),
+    n.jsxs("div", { className: "dfy-head", children: [
+      n.jsx("span", { className: "dfy-llm-icon", children: hubGlyph(n.jsx("path", { d: "M8 2.2l1.1 3.2L12.4 6.5 9.1 7.6 8 10.8 6.9 7.6 3.6 6.5l3.3-1.1z", fill: "currentColor" })) }),
+      n.jsx("input", { className: "dfy-title-input", "aria-label": "节点名称", value: title, onChange: (event) => setTitle(event.target.value), onBlur: commitTitle }),
+      n.jsx("button", { type: "button", className: "dfy-head-btn", "aria-label": "运行", onClick: () => window.__hubTryStep && window.__hubTryStep(node), children: hubGlyph(n.jsx("path", { d: "M5.2 3.2v9.6L13 8z", fill: "currentColor" })) }),
+      n.jsx("button", {
+        ref: moreRef, type: "button", className: "dfy-head-btn", "aria-label": "更多", "aria-expanded": moreOpen,
+        onClick: () => {
+          if (moreOpen) { setMoreOpen(false); return; }
+          closeMenus();
+          setMoreBox(place(moreRef, 160));
+          setMoreOpen(true);
+        },
+        children: hubGlyph(n.jsxs("g", { children: [
+          n.jsx("circle", { cx: "4", cy: "8", r: "1.1", fill: "currentColor" }),
+          n.jsx("circle", { cx: "8", cy: "8", r: "1.1", fill: "currentColor" }),
+          n.jsx("circle", { cx: "12", cy: "8", r: "1.1", fill: "currentColor" }),
+        ] })),
+      }),
+      n.jsx("button", { type: "button", className: "dfy-head-btn", "aria-label": "关闭", onClick: () => window.__hubClearSelection && window.__hubClearSelection(), children: hubGlyph(n.jsx("path", { d: "M4 4l8 8M12 4L4 12", stroke: "currentColor", strokeWidth: "1.4", strokeLinecap: "round" })) }),
+    ] }),
+    n.jsxs("label", { className: "dfy-desc", children: [
+      n.jsx("span", { children: "描述" }),
+      n.jsx("input", { "aria-label": "描述", placeholder: "添加描述…", value: desc, onChange: (event) => setDesc(event.target.value), onBlur: commitDesc }),
+    ] }),
+    n.jsxs("div", { className: "dfy-tabs-line", children: [
+      n.jsx("button", { type: "button", className: tab === "config" ? "dfy-tab is-on" : "dfy-tab", onClick: () => setTab("config"), children: "设置" }),
+      n.jsx("button", { type: "button", className: tab === "last" ? "dfy-tab is-on" : "dfy-tab", onClick: () => setTab("last"), children: "上次运行" }),
+    ] }),
+    tab === "last" ? n.jsxs("div", { className: "dfy-last", children: [
+      n.jsx("p", { children: "还没有运行过这一步。" }),
+      n.jsx("button", { type: "button", className: "dfy-add", onClick: () => window.__hubTryStep && window.__hubTryStep(node), children: "试这一步" }),
+    ] }) : n.jsxs("div", { className: "dfy-body", children: [
+      field("模型", n.jsxs("div", { className: "dfy-model", children: [
+        modelBar,
+        n.jsx("button", {
+          ref: gearRef, type: "button", className: "dfy-gear", "aria-label": "模型设置", "aria-expanded": settingsOpen && !gearDisabled, disabled: gearDisabled,
+          title: "模型设置", onClick: openGear, children: hubEqualizer(),
+        }),
+      ] }), n.jsxs("div", { className: "dfy-modes", children: [
+        n.jsx("button", {
+          type: "button", className: "dfy-mode" + (form.modelSource === "variable" ? " is-on" : ""), "aria-label": "改用变量", "aria-pressed": form.modelSource === "variable",
+          onClick: () => set("modelSource", "variable"), children: "{x}",
+        }),
+        n.jsx("button", {
+          type: "button", className: "dfy-mode" + (form.modelSource === "variable" ? "" : " is-on"), "aria-label": "改回固定模型", "aria-pressed": form.modelSource !== "variable",
+          onClick: () => set("modelSource", "direct"), children: hubGlyph(n.jsx("path", { d: "M9.2 2.8l3 3L5.8 12.2 2.8 13.2l1-3z", stroke: "currentColor", strokeWidth: "1.2", strokeLinejoin: "round" })),
+        }),
+      ] }), true),
+      form.modelSource === "variable" ? n.jsx("input", { className: "dfy-input", placeholder: "新变量名", "aria-label": "新变量名", value: newVar, onChange: (event) => setNewVar(event.target.value) }) : null,
       field("上下文", n.jsxs("div", { children: [
-        n.jsxs("select", { className: "dfy-select", "aria-label": "上下文", value: form.contextOn ? form.contextVar : "", onChange: (event) => setForm({ ...form, contextOn: !!event.target.value, contextVar: event.target.value }), children: [
-          n.jsx("option", { value: "", children: "设置变量值" }),
-        ].concat(choices.map((item) => n.jsx("option", { value: item.value, children: item.label }, item.value))) }),
+        n.jsxs("button", {
+          ref: contextBtnRef, type: "button", className: "dfy-varpick" + (form.contextOn && form.contextVar ? " has" : ""),
+          "aria-label": "上下文", "aria-expanded": contextOpen,
+          onClick: () => {
+            if (contextOpen) { setContextOpen(false); return; }
+            closeMenus();
+            setContextBox(place(contextBtnRef));
+            setContextOpen(true);
+          },
+          children: [
+            n.jsx("span", { className: "dfy-varx", children: "{x}" }),
+            n.jsx("span", { children: form.contextOn && form.contextVar ? form.contextVar : "设置变量值" }),
+          ],
+        }),
         form.contextOn && !mentionsContext ? n.jsx("p", { className: "dfy-warn", children: "要启用上下文功能，请在提示中填写 {{上下文}}。" }) : null,
-      ] }), tip("把检索到的内容填进提示词里的上下文变量。")),
-      (form.modelSource === "variable" || form.modelConfigId) ? n.jsxs("div", { children: [
-        form.messages.map((message, index) => n.jsxs("div", { className: "dfy-prompt", children: [
-          n.jsxs("div", { className: "dfy-prompt-bar", children: [
-            n.jsxs("select", { className: "dfy-select", "aria-label": "角色", value: message.role, onChange: (event) => { const next = form.messages.slice(); next[index] = { ...message, role: event.target.value }; set("messages", next); }, children: [["system", "SYSTEM"], ["user", "USER"], ["assistant", "ASSISTANT"]].map((item) => n.jsx("option", { value: item[0], children: item[1] }, item[0])) }),
-            n.jsxs("select", { className: "dfy-select", "aria-label": "写法", value: message.edition, onChange: (event) => { const next = form.messages.slice(); next[index] = { ...message, edition: event.target.value }; set("messages", next); }, children: [n.jsx("option", { value: "basic", children: "变量" }), n.jsx("option", { value: "jinja2", children: "Jinja" })] }),
-          ] }),
-          n.jsx("textarea", { "aria-label": "提示词内容", value: message.edition === "jinja2" ? message.jinja2Text : message.text, onChange: (event) => {
-            const next = form.messages.slice();
-            next[index] = message.edition === "jinja2" ? { ...message, jinja2Text: event.target.value } : { ...message, text: event.target.value };
-            set("messages", next);
-          } }),
-          message.edition === "basic" ? n.jsx("div", { className: "dfy-prompt-foot", children: varSelect(index) }) : n.jsx("p", { className: "dfy-note", style: { padding: "0 12px 8px" }, children: "Jinja2 里写 {{变量名}}、{% if 变量名 %}、{% for 名字 in 列表 %}。" }),
-        ] }, "msg" + index)),
-        n.jsx("button", { type: "button", className: "dfy-ghost", style: { marginTop: 4 }, onClick: () => set("messages", form.messages.concat([{ role: "user", edition: "basic", text: "", jinja2Text: "" }])), children: "添加消息" }),
-      ] }) : null,
-      (form.modelSource === "variable" || form.modelConfigId) && form.messages.some((item) => item.edition === "jinja2") ? field("输入变量", n.jsxs("div", { children: [
+      ] }), null, false, tip("把检索到的内容填进提示词里的上下文变量。")),
+      n.jsxs("div", { children: [
+        form.messages.map((message, index) => {
+          const text = promptText(message);
+          return n.jsxs("div", { className: "dfy-prompt" + (expanded[index] ? " is-open" : ""), children: [
+            n.jsxs("div", { className: "dfy-prompt-bar", children: [
+              n.jsxs("select", { className: "dfy-role", "aria-label": "角色", value: message.role, onChange: (event) => writeMessage(index, { role: event.target.value }), children: [["system", "SYSTEM"], ["user", "USER"], ["assistant", "ASSISTANT"]].map((item) => n.jsx("option", { value: item[0], children: item[1] }, item[0])) }),
+              tip(message.role === "system" ? "系统提示词，用来规定模型的身份和边界。" : "这条消息发给模型的角色。"),
+              n.jsx("span", { className: "dfy-prompt-gap" }),
+              n.jsx("span", { className: "dfy-count", children: String(text.length) }),
+              n.jsxs("span", { className: "dfy-jinja", children: [
+                "Jinja",
+                hubSwitch(message.edition === "jinja2", (on) => writeMessage(index, { edition: on ? "jinja2" : "basic" }), "Jinja"),
+              ] }),
+              n.jsx("button", {
+                type: "button", className: "dfy-tool", "aria-label": "插入变量",
+                onClick: (event) => {
+                  if (varAt === index) { setVarAt(-1); return; }
+                  closeMenus();
+                  const rect = event.currentTarget.getBoundingClientRect();
+                  setVarBox({ left: Math.max(8, rect.right - 220), top: Math.min(rect.bottom + 4, window.innerHeight - 280), width: 220 });
+                  setVarAt(index);
+                },
+                children: "{x}",
+              }),
+              n.jsx("button", { type: "button", className: "dfy-tool", "aria-label": "复制", onClick: () => { if (navigator.clipboard) navigator.clipboard.writeText(text).catch(() => {}); }, children: hubGlyph(n.jsxs("g", { children: [
+                n.jsx("rect", { x: "5.5", y: "5.5", width: "8", height: "8", rx: "1.4", stroke: "currentColor", strokeWidth: "1.2" }),
+                n.jsx("path", { d: "M4 10.5V3.8A1.3 1.3 0 0 1 5.3 2.5H10", stroke: "currentColor", strokeWidth: "1.2", strokeLinecap: "round" }),
+              ] })) }),
+              n.jsx("button", { type: "button", className: "dfy-tool", "aria-label": expanded[index] ? "收起" : "展开", onClick: () => setExpanded(Object.assign({}, expanded, { [index]: !expanded[index] })), children: hubGlyph(n.jsx("path", { d: "M6 2.5H2.5V6M10 2.5h3.5V6M6 13.5H2.5V10M10 13.5h3.5V10", stroke: "currentColor", strokeWidth: "1.2", strokeLinecap: "round", strokeLinejoin: "round" })) }),
+            ] }),
+            n.jsx("textarea", {
+              "aria-label": "提示词内容", placeholder: "在这里写你的提示词，输入 '{' 插入变量、输入 '/' 插入提示内容块",
+              value: text,
+              onChange: (event) => writeMessage(index, message.edition === "jinja2" ? { jinja2Text: event.target.value } : { text: event.target.value }),
+              onKeyDown: (event) => {
+                if (event.key === "{" && message.edition !== "jinja2") {
+                  event.preventDefault();
+                  closeMenus();
+                  const rect = event.currentTarget.getBoundingClientRect();
+                  setVarBox({ left: rect.left + 8, top: Math.min(rect.top + 28, window.innerHeight - 280), width: 220 });
+                  setVarAt(index);
+                }
+              },
+            }),
+            message.edition === "jinja2" ? n.jsx("p", { className: "dfy-note", children: "Jinja 里写 {{ 变量名 }}。" }) : null,
+          ] }, "msg" + index);
+        }),
+        n.jsx("button", { type: "button", className: "dfy-add", onClick: () => set("messages", form.messages.concat([{ role: "user", edition: "basic", text: "", jinja2Text: "" }])), children: "+ 添加消息" }),
+      ] }),
+      form.messages.some((item) => item.edition === "jinja2") ? field("Jinja 变量", n.jsxs("div", { children: [
         form.jinjaVariables.map((item, index) => n.jsxs("div", { className: "dfy-schema-row", children: [
           n.jsx("input", { className: "dfy-input", "aria-label": "变量名", placeholder: "变量名", value: item.variable, onChange: (event) => { const next = form.jinjaVariables.slice(); next[index] = { ...item, variable: event.target.value }; set("jinjaVariables", next); } }),
           n.jsx("input", { className: "dfy-input", style: { gridColumn: "2 / -1" }, "aria-label": "变量来源", placeholder: "{{节点名.字段}}", value: item.selector, onChange: (event) => { const next = form.jinjaVariables.slice(); next[index] = { ...item, selector: event.target.value }; set("jinjaVariables", next); } }),
         ] }, "jinja" + index)),
-        n.jsx("button", { type: "button", className: "dfy-ghost", onClick: () => set("jinjaVariables", form.jinjaVariables.concat([{ variable: "", selector: "" }])), children: "添加变量" }),
+        n.jsx("button", { type: "button", className: "dfy-add", onClick: () => set("jinjaVariables", form.jinjaVariables.concat([{ variable: "", selector: "" }])), children: "+ 添加变量" }),
       ] })) : null,
-      field("记忆", form.memoryOn ? n.jsxs("div", { children: [
-        n.jsxs("div", { className: "dfy-field-head", children: [
-          n.jsx("div", { className: "dfy-param-label", children: "记忆窗口" }),
+      form.memoryOn ? field("记忆", n.jsxs("div", { children: [
+        n.jsxs("div", { className: "dfy-line", children: [
+          n.jsx("span", { className: "dfy-line-label", children: "记忆窗口" }),
           hubSwitch(form.windowOn, (on) => set("windowOn", on), "记忆窗口"),
         ] }),
-        form.windowOn ? n.jsx("input", { className: "dfy-input", "aria-label": "记忆条数", value: form.windowSize, onChange: (event) => set("windowSize", event.target.value) }) : n.jsx("p", { className: "dfy-note", children: "不限制时最多带 50 条。" }),
-        n.jsx("textarea", { className: "dfy-text", style: { marginTop: 8 }, "aria-label": "用户消息", value: form.query, onChange: (event) => set("query", event.target.value) }),
-        n.jsx("p", { className: "dfy-note", children: "这里要能取到这一轮的问题，请保留 {{开始.用户问题}}。" }),
-      ] }) : null, hubSwitch(form.memoryOn, (on) => set("memoryOn", on), "记忆")),
+        form.windowOn ? n.jsx("input", { className: "dfy-input", "aria-label": "记忆条数", value: form.windowSize, onChange: (event) => set("windowSize", event.target.value) }) : null,
+        n.jsx("textarea", { className: "dfy-text", "aria-label": "用户消息", value: form.query, onChange: (event) => set("query", event.target.value) }),
+      ] }), hubSwitch(form.memoryOn, (on) => set("memoryOn", on), "记忆")) : null,
       field("视觉", form.visionOn ? n.jsxs("div", { children: [
-        n.jsx("input", { className: "dfy-input", style: { marginTop: 0 }, "aria-label": "图片变量", value: form.visionVar, onChange: (event) => set("visionVar", event.target.value) }),
+        n.jsx("input", { className: "dfy-input", style: { marginTop: 0 }, "aria-label": "图片变量", placeholder: "{{开始.上传文件}}", value: form.visionVar, onChange: (event) => set("visionVar", event.target.value) }),
         n.jsxs("select", { className: "dfy-select dfy-select-block", "aria-label": "分辨率", value: form.detail, onChange: (event) => set("detail", event.target.value), children: [n.jsx("option", { value: "high", children: "高" }), n.jsx("option", { value: "low", children: "低" })] }),
         selected && !selected.supportsVision ? n.jsx("p", { className: "dfy-warn", children: "当前这个模型不能看图。" }) : null,
-      ] }) : null, hubSwitch(form.visionOn, (on) => set("visionOn", on), "视觉")),
-      field("启用推理标签分离", null, hubSwitch(form.reasoningFormat === "separated", (on) => set("reasoningFormat", on ? "separated" : "tagged"), "启用推理标签分离")),
+      ] }) : null, hubSwitch(form.visionOn, (on) => set("visionOn", on), "视觉"), false, tip("打开后，把图片变量一并送给能看图的模型。")),
+      field("启用推理标签分离", null, hubSwitch(form.reasoningFormat === "separated", (on) => set("reasoningFormat", on ? "separated" : "tagged"), "启用推理标签分离"), false, tip("从 think 标签中提取内容，并将其存储在 reasoning_content 字段中。")),
     ] }),
+    menu(modelOpen, modelBox, form.modelSource === "variable"
+      ? [n.jsx("button", { type: "button", className: "dfy-menu-item", onClick: () => { set("modelVariable", ""); set("modelConfigId", ""); setModelOpen(false); }, children: "不使用变量" })].concat(globals.map((item) => n.jsx("button", {
+        type: "button", className: "dfy-menu-item" + (item.key === form.modelVariable ? " is-on" : ""),
+        onClick: () => { setForm({ ...form, modelVariable: item.key, modelConfigId: "" }); setModelOpen(false); },
+        children: item.key,
+      }, item.key))).concat(globals.length ? [] : [n.jsx("div", { className: "dfy-menu-empty", children: "还没有模型变量。可以在下面填一个新名字。" })])
+      : (models.length ? models.map((item) => n.jsx("button", {
+        type: "button", className: "dfy-menu-item" + (item.id === form.modelConfigId ? " is-on" : ""),
+        onClick: () => { set("modelConfigId", item.id); setModelOpen(false); },
+        children: item.displayName + (item.supportsVision ? " · 可看图" : ""),
+      }, item.id)) : [n.jsx("div", { className: "dfy-menu-empty", children: "还没有对话模型。请先在模型里添加一个。" })])),
+    menu(contextOpen, contextBox, [n.jsx("button", { type: "button", className: "dfy-menu-item", onClick: () => { setForm({ ...form, contextOn: false, contextVar: "" }); setContextOpen(false); }, children: "不使用上下文" })].concat(choices.map((item) => n.jsx("button", {
+      type: "button", className: "dfy-menu-item" + (form.contextVar === item.value ? " is-on" : ""),
+      onClick: () => { setForm({ ...form, contextOn: true, contextVar: item.value }); setContextOpen(false); },
+      children: item.label,
+    }, item.value)))),
+    menu(varAt >= 0, varBox, insertChoices.length ? insertChoices.map((item) => n.jsx("button", {
+      type: "button", className: "dfy-menu-item",
+      onClick: () => { insert(varAt, item.value); setVarAt(-1); },
+      children: item.label,
+    }, item.value)) : [n.jsx("div", { className: "dfy-menu-empty", children: "前面还没有可以插入的变量。" })]),
+    menu(moreOpen, moreBox, n.jsx("button", { type: "button", className: "dfy-menu-item", onClick: () => window.__hubDeleteNode(node.id).catch((err) => setError(err.message || "没有删掉")), children: "删除节点" })),
     settingsOpen && !gearDisabled ? n.jsxs(n.Fragment, { children: [
       n.jsx("button", { type: "button", className: "dfy-mask", "aria-label": "关闭模型设置", onClick: () => setSettingsOpen(false) }),
       n.jsxs("div", { role: "dialog", "aria-label": "模型设置", className: "dfy-pop", style: popBox || { left: 16, top: 72, width: 387 }, children: [
@@ -2011,7 +2516,7 @@ function HubLlmPanel({ node }) {
                 n.jsx("span", { className: "dfy-param-label", children: rule.label }),
                 tip(rule.help),
               ] }),
-              n.jsx("div", { className: "dfy-param-ctl", children: paramControl(rule, shownParam(rule)) }),
+              n.jsx("div", { className: "dfy-param-ctl" + (locked || rule.name in form.params ? "" : " is-off"), children: paramControl(rule, shownParam(rule)) }),
             ] }, rule.name);
           }),
         ] }) }),
@@ -2020,32 +2525,63 @@ function HubLlmPanel({ node }) {
     n.jsx("div", { className: "dfy-split" }),
     n.jsxs("div", { className: "dfy-output", children: [
       n.jsxs("div", { className: "dfy-output-head", children: [
-        n.jsx("div", { className: "dfy-title", children: "输出变量" }),
+        n.jsxs("button", { type: "button", className: "dfy-fold", "aria-expanded": outputOpen, onClick: () => setOutputOpen(!outputOpen), children: [
+          n.jsx("svg", { className: outputOpen ? "dfy-chev is-open" : "dfy-chev", width: 14, height: 14, viewBox: "0 0 16 16", "aria-hidden": true, children: n.jsx("path", { d: "M6 4l4 4-4 4", fill: "none", stroke: "currentColor", strokeWidth: "1.4", strokeLinecap: "round", strokeLinejoin: "round" }) }),
+          "输出变量",
+        ] }),
         n.jsxs("div", { className: "dfy-struct", children: [
           "结构化输出",
           tip("结构化输出是一项功能，可确保模型始终生成符合您提供的 JSON 模式的响应"),
           hubSwitch(form.structuredOn, (on) => set("structuredOn", on), "结构化输出"),
         ] }),
       ] }),
-      n.jsxs("div", { className: "dfy-var", children: [n.jsx("b", { children: "text" }), n.jsx("span", { children: "string" }), n.jsx("span", { children: "生成内容" })] }),
-      n.jsxs("div", { className: "dfy-var", children: [n.jsx("b", { children: "reasoning_content" }), n.jsx("span", { children: "string" }), n.jsx("span", { children: "推理内容" })] }),
-      n.jsxs("div", { className: "dfy-var", children: [n.jsx("b", { children: "usage" }), n.jsx("span", { children: "object" }), n.jsx("span", { children: "模型用量信息" })] }),
+      outputOpen ? n.jsxs("div", { children: [
+        n.jsxs("div", { className: "dfy-var", children: [n.jsx("b", { children: "text" }), n.jsx("span", { children: "string" }), n.jsx("span", { children: "生成内容" })] }),
+        n.jsxs("div", { className: "dfy-var", children: [n.jsx("b", { children: "reasoning_content" }), n.jsx("span", { children: "string" }), n.jsx("span", { children: "推理内容" })] }),
+        n.jsxs("div", { className: "dfy-var", children: [n.jsx("b", { children: "usage" }), n.jsx("span", { children: "object" }), n.jsx("span", { children: "模型用量信息" })] }),
+      ] }) : null,
       form.structuredOn ? n.jsxs("div", { children: [
-        n.jsx("div", { className: "dfy-split", style: { marginTop: 12 } }),
         n.jsxs("div", { className: "dfy-schema-head", children: [
           n.jsxs("div", { className: "dfy-code", children: ["structured_output", n.jsx("span", { children: "object" })] }),
           n.jsx("button", { type: "button", className: "dfy-secondary", onClick: openSchema, children: "配置" }),
         ] }),
-        schemaNames.length ? schemaNames.map((name) => n.jsxs("div", { className: "dfy-var", children: [
+        outputOpen && schemaNames.length ? schemaNames.map((name) => n.jsxs("div", { className: "dfy-var", children: [
           n.jsx("b", { children: name }),
           n.jsx("span", { children: (form.schema.properties[name] && form.schema.properties[name].type) || "string" }),
           (form.schema.required || []).indexOf(name) >= 0 ? n.jsx("span", { children: "必填" }) : null,
-        ] }, name)) : n.jsx("button", { type: "button", className: "dfy-empty", onClick: openSchema, children: "结构化输出尚未配置" }),
+        ] }, name)) : null,
+        outputOpen && !schemaNames.length ? n.jsx("button", { type: "button", className: "dfy-empty", onClick: openSchema, children: "结构化输出尚未配置" }) : null,
       ] }) : null,
-      n.jsx("div", { className: "dfy-actions", children: n.jsx("button", { type: "button", className: "dfy-primary", onClick: save, children: "保存" }) }),
       error && !schemaOpen ? n.jsx("p", { className: "dfy-error", children: error }) : null,
     ] }),
-    schemaOpen ? n.jsx("div", { className: "dfy-dialog-mask", children: n.jsxs("div", { className: "dfy-dialog", role: "dialog", "aria-label": "结构化输出 Schema", children: [
+    n.jsxs("div", { className: "dfy-line dfy-foot", children: [
+      n.jsx("span", { className: "dfy-line-label", children: "失败时重试" }),
+      hubSwitch(onError === "retry", setRetry, "失败时重试"),
+    ] }),
+    n.jsxs("div", { className: "dfy-line dfy-foot", children: [
+      n.jsxs("span", { className: "dfy-line-label", children: ["异常处理", tip("出错后的处理方式。目前只有「无」，失败时重试打开后会自动再试两次。")] }),
+      n.jsx("select", { className: "dfy-mini", "aria-label": "异常处理", value: "none", onChange: () => {}, children: n.jsx("option", { value: "none", children: "无" }) }),
+    ] }),
+    n.jsxs("div", { className: "dfy-next", children: [
+      n.jsx("div", { className: "dfy-title", children: "下一步" }),
+      nextNodes.map((item) => n.jsx("div", { className: "dfy-next-item", children: item.title || "节点" }, item.id)),
+      n.jsx("button", {
+        ref: nextRef, type: "button", className: "dfy-next-add", "aria-expanded": nextOpen,
+        onClick: () => {
+          if (nextOpen) { setNextOpen(false); return; }
+          closeMenus();
+          setNextBox(place(nextRef));
+          setNextOpen(true);
+        },
+        children: "添加此工作流程中的下一个节点",
+      }),
+    ] }),
+    menu(nextOpen, nextBox, (flowTargets(node.id).length ? flowTargets(node.id) : []).map((item) => n.jsx("button", {
+      type: "button", className: "dfy-menu-item",
+      onClick: () => { window.__hubConnectNode(node.id, item.id).then(() => { setNextOpen(false); }).catch((err) => setError(err.message || "没有连上")); },
+      children: item.title || "节点",
+    }, item.id)).concat(flowTargets(node.id).length ? [] : [n.jsx("div", { className: "dfy-menu-empty", children: "画布上还没有可以连接的节点。" })])),
+        schemaOpen ? n.jsx("div", { className: "dfy-dialog-mask", children: n.jsxs("div", { className: "dfy-dialog", role: "dialog", "aria-label": "结构化输出 Schema", children: [
       n.jsxs("div", { className: "dfy-dialog-head", children: [
         n.jsx("div", { className: "dfy-dialog-title", children: "结构化输出 Schema" }),
         n.jsx("button", { type: "button", className: "dfy-ghost", onClick: () => { setSchemaOpen(false); setError(""); }, children: "关闭" }),
@@ -2080,3 +2616,77 @@ window.HubNotePanel = HubNotePanel;
 window.HubLlmPanel = HubLlmPanel;
 
 window.hubGuestPage = hubGuestPage;
+
+function hubStartAnswerControl(field, value, write) {
+  const label = field.label || field.key;
+  if (field.type === "file" || field.type === "file-list" || field.type === "json_object") {
+    return n.jsx("p", { className: "faint", children: label + " 请到编排里调试" });
+  }
+  if (field.type === "checkbox") {
+    return n.jsxs("label", { children: [
+      n.jsx("input", { type: "checkbox", checked: value === "true", "aria-label": label, onChange: (event) => write(field.key, event.target.checked ? "true" : "false") }),
+      " " + label + (field.required ? "（必填）" : ""),
+    ] });
+  }
+  if (field.type === "select") {
+    return n.jsxs("label", { className: "faint", children: [
+      label + (field.required ? "（必填）" : ""),
+      n.jsxs("select", { className: "select sm", "aria-label": label, value: value || "", onChange: (event) => write(field.key, event.target.value), children: [
+        n.jsx("option", { value: "", children: field.placeholder || "请选择" }),
+      ].concat((field.options || []).map((option) => n.jsx("option", { value: option, children: option }, option))) }),
+    ] });
+  }
+  if (field.type === "textarea") {
+    return n.jsxs("label", { className: "faint", children: [
+      label + (field.required ? "（必填）" : ""),
+      n.jsx("textarea", { className: "textarea", "aria-label": label, placeholder: field.placeholder || "", value: value || "", style: { minHeight: 64 }, onChange: (event) => write(field.key, event.target.value) }),
+    ] });
+  }
+  return n.jsxs("label", { className: "faint", children: [
+    label + (field.required ? "（必填）" : ""),
+    n.jsx("input", { className: "input sm", "aria-label": label, placeholder: field.placeholder || "", value: value || "", onChange: (event) => write(field.key, event.target.value) }),
+  ] });
+}
+
+function HubStartAnswers({ app }) {
+  const [fields, setFields] = k.useState([]);
+  const [values, setValues] = k.useState({});
+  k.useEffect(() => {
+    let alive = true;
+    if (!app || app.type !== "chatflow") {
+      setFields([]);
+      return undefined;
+    }
+    hubApi("GET", "/apps/" + encodeURIComponent(app.id) + "/draft").then((loaded) => {
+      if (!alive) return;
+      const nodes = (((loaded.draft || {}).flow || {}).nodes) || [];
+      const start = nodes.find((node) => node.type === "start");
+      const list = ((start && start.config && start.config.fields) || []).filter((field) => !field.hidden);
+      const initial = {};
+      list.forEach((field) => {
+        if (field.type === "file" || field.type === "file-list" || field.type === "json_object") return;
+        if (field.type === "checkbox") {
+          if (field.defaultChecked === true) initial[field.key] = "true";
+          else if (field.defaultChecked === false) initial[field.key] = "false";
+        } else if (field.default != null && field.default !== "") initial[field.key] = String(field.default);
+      });
+      setFields(list);
+      setValues(initial);
+      window.__hubStartAnswers = window.__hubStartAnswers || {};
+      window.__hubStartAnswers[app.id] = initial;
+    }).catch(() => { if (alive) setFields([]); });
+    return () => { alive = false; };
+  }, [app && app.id, app && app.type]);
+  if (!fields.length) return null;
+  const write = (key, value) => {
+    const next = { ...values, [key]: value };
+    setValues(next);
+    window.__hubStartAnswers = window.__hubStartAnswers || {};
+    window.__hubStartAnswers[app.id] = next;
+  };
+  return n.jsxs("div", { style: { padding: "8px 16px 0", display: "flex", flexDirection: "column", gap: 8 }, children: [
+    n.jsx("div", { className: "faint", children: "开始前填写" }),
+  ].concat(fields.map((field) => hubStartAnswerControl(field, values[field.key] || "", write))) });
+}
+
+window.__hubStartForm = HubStartAnswers;

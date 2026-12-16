@@ -28,6 +28,8 @@ def normalize_policy(value: str | None) -> str:
 
 def iter_guest_run(app: dict, config: dict, version: int, *, question: str, fields: dict, history: list[dict],
                    guest: User, channel: str, source_id: str, write_tools: str) -> Iterator[dict]:
+    if app["type"] == "workflow":
+        raise AppError("Workflow 不从对话开始，请在编排页运行调试")
     if app["type"] == "simple":
         yield from iter_external(app, config, version, question=question, fields=fields, history=history, guest=guest,
                                  channel=channel)

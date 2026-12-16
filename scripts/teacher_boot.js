@@ -26,6 +26,7 @@ function hubSafe(text) {
 }
 
 async function hubApi(method, path, body) {
+  if (window.__hubApiMock) return window.__hubApiMock(method, path, body);
   const opts = { method, credentials: "same-origin" };
   if (body !== undefined) {
     opts.headers = { "Content-Type": "application/json" };
@@ -123,7 +124,7 @@ function hubToApp(app) {
     id: app.id,
     name: app.name || "未命名应用",
     desc: app.description || "",
-    type: app.type === "chatflow" || app.type === "agent" || app.type === "simple" ? app.type : "simple",
+    type: app.type === "chatflow" || app.type === "agent" || app.type === "simple" || app.type === "workflow" ? app.type : "simple",
     scene: HUB_SCENE[app.scene] || "office",
     status: app.status === "published" || app.status === "testing" || app.status === "draft" ? app.status : "draft",
     icon: HUB_ICON[app.icon] || "Sparkles",
@@ -699,7 +700,7 @@ window.__hubAsk = async (app, text, ui) => {
       method: "POST",
       credentials: "same-origin",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ content: question }),
+      body: JSON.stringify({ content: question, fields: (window.__hubStartAnswers && window.__hubStartAnswers[app.id]) || {} }),
     });
     if (!res.ok) {
       let message = "发送失败";
@@ -1271,6 +1272,11 @@ function hubLogsView({ app }) {
 }
 
 async function hubBoot() {
+  if (window.__hubPreviewOnly && window.HubLlmPanel) {
+    const box = document.getElementById("llm-preview");
+    if (box) dv.createRoot(box).render(n.jsx(window.HubLlmPanel, { node: { id: "preview-llm", data: { title: "LLM", kind: "llm" } } }));
+    return;
+  }
   const guestMatch = (window.location.pathname || "").match(/^\/s\/([^/]+)\/?$/);
   if (guestMatch && window.hubGuestPage) {
     hubRenderNode(n.jsx(window.hubGuestPage, { token: decodeURIComponent(guestMatch[1]) }));

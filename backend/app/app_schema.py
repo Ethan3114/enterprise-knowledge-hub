@@ -19,6 +19,25 @@ from .errors import AppError
 # 表单字段名：字母、数字、下划线、汉字都可以，因为提示词里要用 {{字段名}} 引用它。
 FIELD_KEY = re.compile(r"^[\w\u4e00-\u9fff]{1,30}$")
 
+
+def parse_number(value: object) -> int | float | None:
+    """把整数、小数或数字字符串收成数字。空值返回 None。勾选用的布尔值不算数字。"""
+    if isinstance(value, bool):
+        raise ValueError("要填数字")
+    if isinstance(value, (int, float)):
+        return value
+    if value is None:
+        return None
+    if isinstance(value, str):
+        text = value.strip()
+        if not text:
+            return None
+        try:
+            return float(text) if "." in text else int(text)
+        except ValueError:
+            raise ValueError("要填数字") from None
+    raise ValueError("要填数字")
+
 # 提示词里除了表单字段，还能用这些内置变量（引擎运行时填入）。
 BUILTIN_VARIABLES = ["当前时间", "当前日期"]
 
@@ -79,17 +98,64 @@ class FormField(_Base):
 
     key: str
     label: str = Field(min_length=1, max_length=20)
-    type: Literal["text", "textarea", "select", "multiselect"] = "text"
+    type: Literal["text", "textarea", "select", "multiselect", "number", "checkbox", "file", "file-list", "json_object"] = "text"
     required: bool = False
     placeholder: str = Field(default="", max_length=60)
     options: list[str] = Field(default_factory=list)
+    # json_object 的结构约束。其它类型必须留空。
+    json_schema: dict | None = None
+    # file-list 最多几个文件。其它类型必须留空。
+    max_count: int | None = Field(default=None, ge=1, le=10)
+    # file / file-list 允许的扩展名，不带点。没选大类时，空列表表示不限制。
+    extensions: list[str] = Field(default_factory=list, max_length=20)
+    # file / file-list 接受的大类：image、document、audio、video、custom。空列表表示不按大类限制。
+    file_types: list[str] = Field(default_factory=list, max_length=5)
+    # file / file-list 接受的上传方式。空列表表示不限制。工具产出的文件不受这张名单限制。
+    upload_methods: list[str] = Field(default_factory=list, max_length=2)
+    # checkbox 没填时的默认值。没设置就保持不写入。
+    default_checked: bool | None = None
+    # 单行、多行的字数上限。没设置表示不限制。单行最多 256，多行最多 10000。
+    max_length: int | None = None
+    # 单行、多行、数字、单选没填时使用。必填却没给时仍然报错，不用默认值。
+    default: str | int | float | None = None
+    # 对使用者隐藏，改用默认值。文件不能隐藏。必填字段不能隐藏。
+    hidden: bool = False
 
     @field_validator("key")
     @classmethod
     def _check_key(cls, value: str) -> str:
         if not FIELD_KEY.match(value):
             raise ValueError("字段名只能用汉字、字母、数字和下划线，最长 30 个字")
+        if value[0].isdigit():
+            raise ValueError("字段名不能以数字开头")
         return value
+
+    @field_validator("placeholder", mode="before")
+    @classmethod
+    def _check_placeholder(cls, value: object) -> str:
+        if value is None:
+            return ""
+        return str(value).replace("\x00", "").strip()
+
+    @field_validator("max_length", mode="before")
+    @classmethod
+    def _check_max_length(cls, value: object) -> object:
+        if value is None or value == "":
+            return None
+        if isinstance(value, bool) or not isinstance(value, int):
+            raise ValueError("最多字数要填整数")
+        return value
+
+    @field_validator("default", mode="before")
+    @classmethod
+    def _check_default(cls, value: object) -> object:
+        if value is None or value == "":
+            return None
+        if isinstance(value, bool):
+            raise ValueError("默认值不能是勾选")
+        if isinstance(value, (int, float, str)):
+            return value
+        raise ValueError("默认值只能是文字或数字")
 
     @model_validator(mode="after")
     def _check_options(self) -> "FormField":
@@ -97,9 +163,63 @@ class FormField(_Base):
             cleaned = [item.strip() for item in self.options if item.strip()]
             if not cleaned:
                 raise ValueError(f"「{self.label}」是选择类字段，至少要写一个选项")
+            if len(cleaned) != len(set(cleaned)):
+                raise ValueError(f"「{self.label}」的选项不能重复")
             self.options = cleaned
         else:
             self.options = []
+        if self.type != "json_object":
+            self.json_schema = None
+        elif self.json_schema is not None and self.json_schema.get("type") not in {None, "object"}:
+            raise ValueError(f"「{self.label}」的结构约束必须是对象")
+        if self.type != "file-list":
+            self.max_count = None
+        if self.type != "checkbox":
+            self.default_checked = None
+        if self.type in {"file", "file-list"}:
+            cleaned_extensions: list[str] = []
+            for item in self.extensions:
+                text = item.strip().lower().lstrip(".")
+                if not text:
+                    continue
+                if not re.fullmatch(r"[a-z0-9]{1,10}", text):
+                    raise ValueError(f"「{self.label}」的扩展名只能是字母和数字")
+                if text not in cleaned_extensions:
+                    cleaned_extensions.append(text)
+            self.extensions = cleaned_extensions
+        else:
+            self.extensions = []
+            self.file_types = []
+            self.upload_methods = []
+        if self.type in {"file", "file-list"}:
+            known = ("image", "document", "audio", "video", "custom")
+            self.file_types = [name for name in known if name in self.file_types]
+            self.upload_methods = [name for name in ("local_file", "remote_url") if name in self.upload_methods]
+        if self.type not in {"text", "textarea"}:
+            self.max_length = None
+        elif self.max_length is not None:
+            if self.max_length < 1:
+                raise ValueError(f"「{self.label}」的最多字数至少是 1")
+            cap = 256 if self.type == "text" else 10000
+            if self.max_length > cap:
+                raise ValueError(f"「{self.label}」{'单行最多 256 个字' if self.type == 'text' else '多行最多 10000 个字'}")
+        if self.type in {"file", "file-list"} or self.required:
+            self.hidden = False
+        if self.type not in {"text", "textarea", "number", "select"}:
+            self.default = None
+        elif self.type == "number":
+            try:
+                self.default = parse_number(self.default)
+            except ValueError:
+                raise ValueError(f"「{self.label}」的默认值要是数字") from None
+        elif self.default is not None:
+            if not isinstance(self.default, str):
+                raise ValueError(f"「{self.label}」的默认值要是文字")
+            self.default = self.default.replace("\x00", "").strip() or None
+            if self.type == "select" and self.default is not None and self.default not in self.options:
+                raise ValueError(f"「{self.label}」的默认值要在选项里")
+            if self.default and self.max_length and len(self.default) > self.max_length:
+                raise ValueError(f"「{self.label}」的默认值不能超过 {self.max_length} 个字")
         return self
 
 

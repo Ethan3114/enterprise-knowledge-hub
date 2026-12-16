@@ -17,6 +17,7 @@
 用户会看到是哪个节点、为什么出错。
 """
 
+import json
 import threading
 from collections.abc import Iterator
 
@@ -35,7 +36,7 @@ from .flow_exec_tool import guest_policy, load_tool, run_tool_node, tool_args
 from .flow_nodes import ENTRY_TYPES
 from .tool_runner import needs_confirm_by_default
 from .flow_validate import _ordered_back_edges
-from .flow_vars import VariablePool
+from .flow_vars import VariablePool, system_context
 from .process_steps import StepLog
 
 EXECUTORS = {
@@ -48,6 +49,14 @@ EXECUTORS = {
 }
 MAX_RETRIES = 2
 EMPTY_ANSWER = "流程已运行完成（没有需要回复的内容）。"
+
+
+def _record_json(value: object) -> object:
+    """运行记录只留可存进 JSON 的输入输出。数字 0 和文件对象保持原类型。"""
+    try:
+        return json.loads(json.dumps(value, ensure_ascii=False))
+    except TypeError:
+        return str(value)
 
 
 def analyze(flow: dict) -> tuple[dict[str, int], set[str]]:
@@ -135,7 +144,7 @@ class FlowRun:
             self.out_edges.setdefault(edge["source"], []).append(edge)
         self.levels, self.back_ids = analyze(flow)
         self.steps = StepLog.restore(state["steps"])
-        self.pool = VariablePool(flow, plan.user.name if plan.user else "", state["pool"])
+        self.pool = VariablePool(flow, plan.user.name if plan.user else "", state["pool"], system_context(plan, state, run_id))
         saved_globals = state.get("globals")
         if isinstance(saved_globals, dict):
             for key, value in saved_globals.items():
@@ -198,7 +207,7 @@ class FlowRun:
             outputs = {"选择": option["label"], "补充说明": ""}
             self.pool.set(node["id"], outputs)
             result = NodeResult(outputs, option["id"], detail=f"自动选了「{option['label']}」", output=option["label"])
-        yield self.steps.finish(step_id, result.detail, "done", duration_ms=0, output=result.output)
+        yield self.steps.finish(step_id, result.detail, "done", duration_ms=0, output=result.output, nodeStatus="succeeded")
         return result
 
     def _pop_next(self) -> str:
@@ -274,11 +283,14 @@ class FlowRun:
                 if attempt < attempts:
                     yield self.steps.finish(step_id, f"第 {attempt} 次出错：{clip(message, 60)}，正在重试…", "running", attempt=attempt)
                     continue
-                yield self.steps.finish(step_id, clip(message, 120), "failed", attempt=attempt, output=message)
+                yield self.steps.finish(step_id, clip(message, 120), "failed", attempt=attempt, output=message, nodeStatus="failed")
                 raise AppError(f"流程在「{node['title']}」出错：{message}") from error
         assert result is not None
         self.pool.set(node["id"], result.outputs)
-        yield self.steps.finish(step_id, result.detail, "done", attempt=attempt, output=result.output)
+        yield self.steps.finish(
+            step_id, result.detail, "done", attempt=attempt, output=result.output,
+            inputs=_record_json(result.inputs), outputs=_record_json(result.outputs), nodeStatus="succeeded",
+        )
         return result
 
     # ---------- 停下来等用户 ----------
@@ -335,13 +347,13 @@ class FlowRun:
             self.pool.set(node["id"], values)
             summary = "；".join(f"{item['label']}：{values.get(item['key'], '')}" for item in node["config"]["fields"])
             result = NodeResult(values, detail="已填写", output=clip(summary))
-            yield self.steps.finish(step_id, result.detail, "done", duration_ms=0, output=result.output)
+            yield self.steps.finish(step_id, result.detail, "done", duration_ms=0, output=result.output, nodeStatus="succeeded")
         else:
             option = next(item for item in node["config"]["options"] if item["id"] == answer["choice"])
             outputs = {"选择": option["label"], "补充说明": answer.get("note", "")}
             self.pool.set(node["id"], outputs)
             result = NodeResult(outputs, option["id"], detail=f"选了「{option['label']}」", output=clip(outputs["补充说明"]))
-            yield self.steps.finish(step_id, result.detail, "done", duration_ms=0, output=result.output)
+            yield self.steps.finish(step_id, result.detail, "done", duration_ms=0, output=result.output, nodeStatus="succeeded")
         self._advance(node, result.handle)
 
 

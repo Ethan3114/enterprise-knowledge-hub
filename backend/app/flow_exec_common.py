@@ -26,10 +26,11 @@ def clip(text: str, limit: int = CLIP) -> str:
 class NodeResult:
     """一个节点跑完的结果：产出的变量、走哪个出口、给人看的一句话和输出摘要。"""
 
-    outputs: dict[str, str] = field(default_factory=dict)
+    outputs: dict[str, object] = field(default_factory=dict)
     handle: str = "out"
     detail: str = ""
     output: str = ""
+    inputs: dict[str, object] = field(default_factory=dict)
 
 
 @dataclass

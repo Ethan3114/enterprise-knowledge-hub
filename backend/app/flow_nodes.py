@@ -25,7 +25,16 @@ VARIABLE_REF = re.compile(r"\{\{\s*([^{}.]+?)\s*\.\s*([^{}]+?)\s*\}\}")
 # 系统变量和全局变量的「节点名」。
 SYSTEM_NS = "系统"
 GLOBAL_NS = "全局"
-SYSTEM_VARIABLES = [("当前日期", "当前日期"), ("当前时间", "当前时间"), ("用户名", "当前用户")]
+SYSTEM_VARIABLES = [
+    ("当前日期", "当前日期"), ("当前时间", "当前时间"), ("用户名", "当前用户"),
+    ("用户编号", "用户编号"), ("user_id", "用户编号"), ("sys.user_id", "用户编号"),
+    ("应用编号", "应用编号"), ("app_id", "应用编号"), ("sys.app_id", "应用编号"),
+    ("流程编号", "流程编号"), ("workflow_id", "流程编号"), ("sys.workflow_id", "流程编号"),
+    ("运行编号", "运行编号"), ("workflow_run_id", "运行编号"), ("sys.workflow_run_id", "运行编号"),
+    ("对话编号", "对话编号"), ("conversation_id", "对话编号"), ("sys.conversation_id", "对话编号"),
+    ("对话轮次", "对话轮次"), ("dialogue_count", "对话轮次"), ("sys.dialogue_count", "对话轮次"),
+    ("时间戳", "时间戳"), ("timestamp", "时间戳"), ("sys.timestamp", "时间戳"),
+]
 
 NODE_TYPES = (
     "start", "start_placeholder", "trigger_schedule", "trigger_webhook", "note",
@@ -65,9 +74,12 @@ class StartConfig(_Config):
         keys = [item.key for item in self.fields]
         if len(keys) != len(set(keys)):
             raise ValueError("开始节点的表单字段名不能重复")
-        reserved = [key for key in keys if key in START_PRESETS]
+        labels = [item.label.strip() or item.label for item in self.fields]
+        if len(labels) != len(set(labels)):
+            raise ValueError("开始节点的显示名不能重复")
+        reserved = [key for key in keys if key in (*START_PRESETS, "userinput.query", "userinput.files")]
         if reserved:
-            raise ValueError("「用户问题」和「上传文件」由这一轮运行填入，不能当作自定义字段")
+            raise ValueError("用户问题、上传文件和系统变量由这一轮运行填入，不能当作自定义字段")
         return self
 
 
@@ -595,7 +607,11 @@ def _no_text(_config: dict) -> list[tuple[str, str]]:
 
 def _start_outputs(config: dict) -> list[str]:
     """用户问题、作者声明的字段、上传文件。文件是文件本身，不是抽出来的文字。"""
-    return ["用户问题", *[item["key"] for item in config.get("fields", [])], "上传文件"]
+    return [
+        "用户问题", "userinput.query",
+        *[item["key"] for item in config.get("fields", [])],
+        "上传文件", "userinput.files",
+    ]
 
 
 def _webhook_outputs(config: dict) -> list[str]:

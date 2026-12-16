@@ -316,6 +316,26 @@ REPLACEMENTS = [
         'n.jsx(Zs,{position:"top-left",children:y?n.jsx(_C,{onAdd:_=>W(_),onClose:()=>g(!1)}):n.jsxs("button",{className:"btn",style:{boxShadow:"var(--shadow)"},onClick:()=>g(!0),children:[n.jsx(ot,{size:15}),"添加节点"]})}',
         'n.jsx(Zs,{position:"top-left",children:n.jsx(window.HubCanvasRail,{hand:hubHand,setHand:setHubHand,onAdd:W,nodes:a})}',
     ),
+    (
+        'o=e.data.kind,[c,d]=k.useState(8e3),[f,p]=k.useState(.4);return n.jsxs("div",{style:{display:"flex",flexDirection:"column",height:"100%"},children:[n.jsxs("div",{className:"row"',
+        'o=e.data.kind,[c,d]=k.useState(8e3),[f,p]=k.useState(.4);return n.jsxs("div",{className:o==="llm"?"dfy-shell":"",style:{display:"flex",flexDirection:"column",height:"100%"},children:[o==="llm"?null:n.jsxs("div",{className:"row"',
+    ),
+    (
+        'n.jsx("p",{className:"faint",style:{marginBottom:14},children:a.desc})',
+        'o==="llm"?null:n.jsx("p",{className:"faint",style:{marginBottom:14},children:a.desc})',
+    ),
+    (
+        'n.jsx("div",{className:"divider"}),n.jsx("div",{className:"faint",style:{marginBottom:6},children:"输出变量"}),n.jsx("div",{className:"row wrap",style:{gap:4},children:(o==="kb"?["引用内容","引用数量"]:o==="llm"?["text","reasoning_content","usage"]:o==="extract"?["合同类型","甲方","金额"]:["结果"]).map(y=>n.jsx(le,{children:y},y))}),n.jsxs("div",{className:"row",style:{marginTop:10},children:[n.jsx("span",{className:"grow",children:"失败时"}),n.jsxs("select",{className:"select sm",style:{width:150},children:[n.jsx("option",{children:"终止流程并提示"}),n.jsx("option",{children:"重试 2 次"}),n.jsx("option",{children:"走异常分支"})]})]})',
+        'o==="llm"?null:n.jsxs(n.Fragment,{children:[n.jsx("div",{className:"divider"}),n.jsx("div",{className:"faint",style:{marginBottom:6},children:"输出变量"}),n.jsx("div",{className:"row wrap",style:{gap:4},children:(o==="kb"?["引用内容","引用数量"]:o==="llm"?["text","reasoning_content","usage"]:o==="extract"?["合同类型","甲方","金额"]:["结果"]).map(y=>n.jsx(le,{children:y},y))}),n.jsxs("div",{className:"row",style:{marginTop:10},children:[n.jsx("span",{className:"grow",children:"失败时"}),n.jsxs("select",{className:"select sm",style:{width:150},children:[n.jsx("option",{children:"终止流程并提示"}),n.jsx("option",{children:"重试 2 次"}),n.jsx("option",{children:"走异常分支"})]})]})]})',
+    ),
+    (
+        'o!=="start"&&o!=="sys"?n.jsxs(n.Fragment,{children:[window.__hubNodeHint',
+        'o!=="start"&&o!=="sys"&&o!=="llm"?n.jsxs(n.Fragment,{children:[window.__hubNodeHint',
+    ),
+    (
+        'window.__hubClearSelection=()=>x(null);',
+        'window.__hubClearSelection=()=>x(null);window.__hubPatchCanvas=(id,patch)=>Z([id],patch);',
+    ),
 ]
 
 RENDER = 'dv.createRoot(document.getElementById("root")).render(n.jsx(k.StrictMode,{children:n.jsx(I2,{children:n.jsx(Qj,{children:n.jsx(Gj,{children:n.jsx(CE,{})})})})}));'
@@ -420,6 +440,7 @@ def main() -> None:
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>知枢 · AI 应用中台</title>
     <link rel="stylesheet" href="/teacher.css" />
+    <link rel="stylesheet" href="/dify-llm.css" />
     <link rel="stylesheet" href="/site-apps.css" />
   </head>
   <body>

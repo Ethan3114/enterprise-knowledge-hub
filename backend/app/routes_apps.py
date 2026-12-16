@@ -20,6 +20,7 @@ from .app_schema import ICONS, SCENES, validate_draft
 from .app_store import (
     APP_STATUSES,
     APP_TYPES,
+    CANVAS_TYPES,
     create_app,
     delete_app,
     duplicate_app,
@@ -33,7 +34,7 @@ from .app_store import (
 from .flow_schema import sync_start_fields
 from .app_templates import TEMPLATES, get_template, template_draft, template_summary
 from .app_versions import publish, unpublish
-from .flow_templates import default_flow_draft
+from .flow_templates import default_flow_draft, default_workflow_draft
 from .auth import User, current_user, require_role
 from .errors import AppError
 from .store_tools import get_tool_by_key, get_tool_row
@@ -199,7 +200,11 @@ def create_blank_app(payload: AppCreateIn, user: User = Depends(require_role(*ED
         description=_clean_description(payload.description),
         scene=_check_scene(payload.scene),
         app_type=payload.type,
-        draft=default_flow_draft() if payload.type == "chatflow" else None,
+        draft=(
+            default_flow_draft() if payload.type == "chatflow"
+            else default_workflow_draft() if payload.type == "workflow"
+            else None
+        ),
         owner=user,
     )
     audit.record(user, "创建应用", "app", created["id"], created["name"])
@@ -321,7 +326,7 @@ def write_draft(app_id: str, payload: dict, user: User = Depends(require_role(*E
     row = _editable_row(app_id, user)
     draft = validate_draft(payload)
     _check_draft_references(draft)
-    if row["type"] == "chatflow":
+    if row["type"] in CANVAS_TYPES:
         draft = sync_start_fields(draft)
     return save_draft(app_id, draft)
 

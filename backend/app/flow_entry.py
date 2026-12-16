@@ -10,7 +10,7 @@ from collections.abc import Iterator
 
 from . import agent_store, flow_store, run_expiry
 from .app_engine import TurnPlan, _load_app, _log, build_request_text
-from .app_store import get_app
+from .app_store import CANVAS_TYPES, get_app
 from .errors import AppError, redact
 from .flow_engine import FlowRun, new_state, normalize_answer
 from .flow_schema import normalize_flow, sync_start_fields
@@ -131,8 +131,8 @@ def iter_flow_debug(app_id: str, raw_flow: dict | None, *, question: str, fields
                     user) -> Iterator[dict]:
     """调试：优先用画布上还没保存的流程。调试不落对话，但会留运行记录和（调试渠道的）日志。"""
     app = get_app(app_id)
-    if app is None or app["type"] != "chatflow":
-        raise AppError("只有 Chat Flow 应用能这样调试")
+    if app is None or app["type"] not in CANVAS_TYPES:
+        raise AppError("只有 Chat Flow 或 Workflow 应用能这样调试")
     config = {**app["draft"]}
     if raw_flow is not None:
         try:
@@ -288,7 +288,7 @@ def _drive(run: FlowRun, events: Iterator[dict], plan: TurnPlan, *, resumed: boo
                "promptTokens": int(usage.get("input_tokens") or 0), "completionTokens": int(usage.get("output_tokens") or 0),
                "durationMs": elapsed()}
     except GeneratorExit:
-        run.output.steps.fail_open_steps("已中断")
+        run.output.steps.stop_open_steps("已停止生成")
         settle("cancelled", "".join(state["pieces"]) or "回答已中断", None)
         flow_store.save_run(run.run_id, "cancelled", state, duration_ms=elapsed())
         raise

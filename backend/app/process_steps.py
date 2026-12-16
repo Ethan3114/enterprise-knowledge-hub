@@ -57,3 +57,9 @@ class StepLog:
         for step in self.steps:
             if step["status"] == "running":
                 self.finish(step["id"], message[:80], "failed")
+
+    def stop_open_steps(self, message: str = "已停止生成") -> None:
+        """用户停止生成时，进行中的步骤记成终止。已经完成的步骤保持完成，不要记成失败。"""
+        for step in self.steps:
+            if step["status"] == "running":
+                self.finish(step["id"], message[:80], "stopped", nodeStatus="stopped")

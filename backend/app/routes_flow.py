@@ -15,7 +15,7 @@ from fastapi import APIRouter, Depends, Request
 from pydantic import BaseModel, ConfigDict, Field
 
 from . import access
-from .app_store import get_app_row
+from .app_store import CANVAS_TYPES, get_app_row
 from .auth import User, current_user, require_role
 from .errors import AppError
 from .flow_debug import debug_node
@@ -53,8 +53,8 @@ def validate_app_flow(
 ) -> dict:
     """检查画布上的流程（可以是还没保存的）。返回 issues 列表；没有 error 级问题才能发布。"""
     row = _editable_row(app_id, user)
-    if row["type"] != "chatflow":
-        raise AppError("只有 Chat Flow 应用有流程图")
+    if row["type"] not in CANVAS_TYPES:
+        raise AppError("只有 Chat Flow 或 Workflow 应用有流程图")
     issues = check_flow(payload.flow)
     return {"issues": issues, "ok": not any(item["level"] == "error" for item in issues)}
 
@@ -73,8 +73,8 @@ def debug_app_flow_node(app_id: str, payload: NodeDebugIn,
     from .app_store import get_app
 
     row = _editable_row(app_id, user)
-    if row["type"] != "chatflow":
-        raise AppError("只有 Chat Flow 应用有流程图")
+    if row["type"] not in CANVAS_TYPES:
+        raise AppError("只有 Chat Flow 或 Workflow 应用有流程图")
     app = get_app(app_id)
     assert app is not None
     return debug_node(app, payload.flow, payload.node_id, payload.inputs, user, needs_only=payload.needs_only)
