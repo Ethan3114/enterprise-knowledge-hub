@@ -15,8 +15,8 @@
     <a href="#目录与源码索引">源码索引</a>
   </p>
 
-  <!-- IMAGE: docs/images/hero-overview.png -->
-  <p><em>[配图占位：<code>docs/images/hero-overview.png</code> — 知枢中台产品总览图，组合展示统一工作台应用卡片、知识库原文溯源问答与 Chatflow 可视化编排画布（建议 16:9 宽幅主图）]</em></p>
+  <p><img src="docs/images/hero-overview.png" width="880" alt="知枢中台产品总览：Chatflow 可视化编排画布、统一工作台与企业知识库检索" /></p>
+  <p><sub>知枢中台总览：Chatflow 可视化编排画布、统一工作台与企业知识库混合检索</sub></p>
 </div>
 
 ## 它解决什么问题
@@ -32,9 +32,8 @@
 
 除了通用企业知识问答与流程编排，平台还内置了贴近一线工程业务的即开即用场景窗口（**查规范**、**施工日志**、**报销单**）以及**资料清洗**流水线：遇到国家规范与公司规定不一致时，系统把两本规范并排呈现，由业务人员最终判断，不擅自替人做决定。
 
-<!-- IMAGE: docs/images/workbench-scenes.png -->
-> **[配图占位：`docs/images/workbench-scenes.png`]**
-> *Caption：统一工作台与场景入口——按业务场景筛选应用、查看收藏与最近对话，以及工作台内的运营指标与「查规范 / 施工日志 / 报销单」业务窗口入口。*
+![统一工作台与行业专窗](docs/images/workbench-scenes.png)
+*统一工作台与场景入口——按业务场景筛选应用、查看收藏与最近对话，以及工作台内的运营指标与「查规范 / 施工日志 / 报销单」业务窗口入口。*
 
 ---
 
@@ -48,9 +47,8 @@
 - **可视化切块与分块管理**：导入向导支持逐文件选择切块方式（按标题层级、按页、按表格行带表头、递归切分）并实时预览前 30 个分块；建库后可按文件搜索、排序、编辑、增删分块并自动刷新向量与关键词索引。
 - **混合检索与效果调试**：支持语义检索、关键词检索与 RRF 混合检索，可选接重排模型（Rerank）；检索测试页逐条展示语义分、关键词名次、融合分与原文出处，支持按部门标签与协作者权限过滤召回结果。
 
-<!-- IMAGE: docs/images/kb-import-retrieve.png -->
-> **[配图占位：`docs/images/kb-import-retrieve.png`]**
-> *Caption：知识库导入与检索测试——左侧按标题或页码实时预览文档分块，右侧展示混合检索的得分明细、重排结果与原文定位片段。*
+![知识库检索测试与原文定位](docs/images/kb-import-retrieve.png)
+*知识库检索测试——配置检索模式、重排与相关度阈值，实时验证召回片段、关键词高亮与原文出处。*
 
 ---
 
@@ -66,9 +64,8 @@
   - **人机协同**：表单输入、用户选择（支持受限重来回路）与转人工。
 - **实时校验与在线调试**：配置自动保存并串行防覆盖，发布前校验孤立节点、未接出口、非法变量引用与死循环；支持单节点试跑、整体调试、逐字流式草稿预览与完整运行记录追踪。
 
-<!-- IMAGE: docs/images/chatflow-canvas.png -->
-> **[配图占位：`docs/images/chatflow-canvas.png`]**
-> *Caption：Chatflow 可视化编排画布——展示多出口条件分支、迭代/条件循环连线、右侧节点配置面板以及上游变量与全局变量选择器。*
+![Chatflow 可视化编排画布](docs/images/chatflow-canvas.png)
+*Chatflow 可视化编排画布——展示多出口问题分类、信息提取与 Agent 工具调用连线，以及右侧节点属性面板与变量选择器。*
 
 ---
 
@@ -80,9 +77,8 @@
 - **免登录分享与 OpenAI 兼容 API**：普通问答、Agent 与 Chatflow 均可一键生成 `/s/<码>` 分享链接与 `zs-app-*` API 密钥；流程或 Agent 在表单、用户选择、写工具确认处暂停时，API 通过向后兼容的 `requires_action` 协议返回续答凭证，调用 `/v1/runs/{run_id}/resume` 即可无缝恢复。
 - **人工接管台与站内通知**：命中转人工节点或工具后自动进入「待接单」队列并通过右上角铃铛提醒人工客服；客服原子抢单、在线回复、放回或结案，超时未接自动标红，用户侧对话自动在人工与 AI 之间无缝切换；无人响应的暂停运行由后台任务自动过期清理。
 
-<!-- IMAGE: docs/images/share-and-handoff.png -->
-> **[配图占位：`docs/images/share-and-handoff.png`]**
-> *Caption：多端使用与人机协同——左侧为对话与免登录分享页中的表单确认、逐字回答与引用溯源，右侧为人工接管台的待接单队列与会话回复视图。*
+![多轮对话日志与多渠道发布](docs/images/share-and-handoff.png)
+*多端使用与渠道发布——左侧为真实多轮会话的对话日志与记录详情，右侧为企业工作台、免登录分享链接、网页嵌入与 OpenAI 兼容 API 发布渠道（含匿名写工具护栏）。*
 
 ---
 
@@ -91,9 +87,8 @@
 - **工程施工三专窗**：内置**查规范**（覆盖国家与行业、公司、地区规范库，条款冲突并排展示由人定夺）、**施工日志**（按现场常见栏目生成草稿供人核对签字）、**报销单**（提交前对照标准核查缺项，不入账）。
 - **PDF 资料清洗流水线**：集成去斜向水印、按页拆分、MinerU 版面解析与检索稿合并能力，以标准 Chatflow 代码节点方式编排，直接产出适合入库的检索稿与图片包。
 
-<!-- IMAGE: docs/images/site-apps-and-cleaner.png -->
-> **[配图占位：`docs/images/site-apps-and-cleaner.png`]**
-> *Caption：行业专窗与资料清洗——展示「查规范」多本规范冲突并排对比卡片，以及批量 PDF 去水印拆分清洗后的产物下载界面。*
+![施工专窗查规范冲突并排对照](docs/images/site-apps-and-cleaner.png)
+*行业专窗「查规范」——输入现场问题后返回现行国标与地方规范并排对比卡片，明确标注年份与废止状态，条款差异由人最终判断。*
 
 ---
 
@@ -113,9 +108,8 @@ flowchart LR
     E3 --> S
 ```
 
-<!-- IMAGE: docs/images/architecture-layers.png -->
-> **[配图占位：`docs/images/architecture-layers.png`]**
-> *Caption：系统分层架构图——清晰呈现前端画布与业务视图、后端 API 路由与安全护栏、流程/Agent/RAG 三大执行引擎及数据与外部模型适配器之间的调用关系。*
+![知枢中台端到端分层架构与请求实现路径](docs/images/architecture-layers.png)
+*系统分层架构与请求实现路径——呈现前端界面、FastAPI 鉴权路由、RAG / Agent / Chatflow 三条核心执行路径以及存储、安全与模型适配层对应的真实源码模块。*
 
 ### 功能与前后端源码对照
 
@@ -143,9 +137,8 @@ flowchart LR
 - **前端防 XSS 与安全渲染**：回答内容按不可信数据处理，Markdown 渲染禁用原始 HTML，外链按白名单协议放行并附 `noopener noreferrer`，禁止加载远程追踪图片。
 - **全链路审计与灾备**：登录成功/失败、权限变更、发布回滚、人工接管与数据操作全部写入审计日志，支持按时间与关键词筛选并导出防公式注入的 UTF-8 BOM CSV。运维备份只需保留数据目录（`KNOWLEDGE_HUB_DATA`）并单独保管主密钥（`HUB_SECRET_KEY` / `secret.key`）。
 
-<!-- IMAGE: docs/images/security-audit-vault.png -->
-> **[配图占位：`docs/images/security-audit-vault.png`]**
-> *Caption：企业治理与安全面板——展示密钥库用途隔离、部门与四角色权限管理，以及支持条件筛选与 CSV 导出的审计日志页面。*
+![权限与审计日志治理面板](docs/images/security-audit-vault.png)
+*企业治理与安全面板——支持成员、角色与权限、Agent 接入管理以及全链路审计日志查询与防注入表格导出。*
 
 ---
 
@@ -188,9 +181,8 @@ npm run build
 npm run test:e2e
 ```
 
-<!-- IMAGE: docs/images/debug-and-trace.png -->
-> **[配图占位：`docs/images/debug-and-trace.png`]**
-> *Caption：在线调试与运行追踪——展示单节点试跑、节点输入输出变量核查、步骤耗时及运行记录面板。*
+![在线调试与运行记录追踪](docs/images/debug-and-trace.png)
+*在线调试与运行追踪——查看每次运行的逐节点执行轨迹、分类/提取/工具调用明细与最终输出结果。*
 
 ---
 
