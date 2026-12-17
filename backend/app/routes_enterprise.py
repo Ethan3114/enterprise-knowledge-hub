@@ -68,7 +68,7 @@ def publish_app(app_id: str, payload: PublishIn, user: User = Depends(require_ro
     assert app is not None
     _check_draft_references(app["draft"])
     if row["type"] in CANVAS_TYPES:
-        ensure_publishable(app["draft"])
+        ensure_publishable(app["draft"], app_id=app_id)
     # M5：开了「评测不达标则拦截」就先看评测结果。
     check = publish_check(app_id, app["draft"])
     forced = False

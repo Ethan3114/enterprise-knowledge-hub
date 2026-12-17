@@ -3,17 +3,18 @@
 
 const HUB_KIND = {
   start: "start", start_placeholder: "start", trigger_schedule: "start", trigger_webhook: "start", note: "note",
-  end: "answer", knowledge: "kb", llm: "llm", form: "form", choice: "choice",
-  loop: "loop", text_join: "template", reply: "answer",
-  doc_parse: "doc_parse", extract: "extract", classify: "classify", branch: "ifelse",
-  tool: "tool", handoff: "http",
-  code: "code", http: "http", assigner: "var", aggregator: "template", list_op: "code",
+  end: "end", knowledge: "kb", llm: "llm", agent: "agent", form: "form", choice: "choice",
+  loop: "loop", iteration: "iteration", text_join: "template", reply: "answer",
+  doc_parse: "doc_parse", extract: "extract", classify: "classify", rewrite: "rewrite", branch: "ifelse",
+  tool: "tool", subapp: "subapp", export: "export", handoff: "handoff",
+  code: "code", http: "http", assigner: "var", aggregator: "aggregator", list_op: "list_op",
 };
 // 画布节点库里的 kind，对应流程里真正会保存的类型。没有对应的，只留在当次画布上。
 const HUB_FLOW_KIND = {
-  start: "start", answer: "reply", llm: "llm", classify: "classify", extract: "extract", kb: "knowledge",
-  doc_parse: "doc_parse", ifelse: "branch", loop: "loop", var: "assigner", template: "text_join",
-  code: "code", form: "form", choice: "choice", http: "http", tool: "tool",
+  start: "start", answer: "reply", end: "end", llm: "llm", classify: "classify", extract: "extract", rewrite: "rewrite", agent: "agent",
+  kb: "knowledge", doc_parse: "doc_parse", ifelse: "branch", iteration: "iteration", loop: "loop", var: "assigner",
+  aggregator: "aggregator", list_op: "list_op", template: "text_join",
+  code: "code", form: "form", choice: "choice", handoff: "handoff", http: "http", tool: "tool", subapp: "subapp", export: "export",
 };
 const HUB_DEBUG_INPUT_MAX = 4000;
 
@@ -357,6 +358,7 @@ function hubOutletIds(node) {
   const config = node.config || {};
   if (node.type === "branch") return (config.conditions || []).map((item) => item.id).concat(["else"]);
   if (node.type === "loop") return ["body", "done"];
+  if (node.type === "iteration") return ["body", "done"];
   if (node.type === "choice") return (config.options || []).map((item) => item.id);
   if (node.type === "classify") return (config.categories || []).map((item) => item.id);
   return null;
@@ -366,6 +368,7 @@ function hubOutletLabels(node) {
   const config = node.config || {};
   if (node.type === "branch") return (config.conditions || []).map((item) => item.label || "条件").concat(["否则"]);
   if (node.type === "loop") return ["循环体", "完成后"];
+  if (node.type === "iteration") return ["迭代体", "完成后"];
   if (node.type === "choice") return (config.options || []).map((item) => item.label || "选项");
   if (node.type === "classify") return (config.categories || []).map((item) => item.label || "分类");
   return null;
@@ -427,6 +430,42 @@ window.__hubLoadCanvas = async (appId) => {
       String(config.code || "").split("\n").slice(0, 6).forEach((line) => lines.push(line || " "));
     } else if (node.type === "llm") {
       lines.push(hubLlmLine(config));
+    } else if (node.type === "agent") {
+      lines.push(hubLlmLine(config) || "Agent");
+      if ((config.toolIds || []).length) lines.push("工具 " + config.toolIds.length + " 个");
+    } else if (node.type === "reply") {
+      lines.push(String(config.content || "").trim().slice(0, 48) || "指定回复");
+    } else if (node.type === "knowledge") {
+      lines.push((config.knowledgeBaseIds || []).length ? ("已选 " + config.knowledgeBaseIds.length + " 个知识库") : "未选知识库");
+    } else if (node.type === "http") {
+      lines.push((config.method || "GET") + " " + (config.url || "未填地址"));
+    } else if (node.type === "text_join") {
+      lines.push(String(config.template || "").trim().slice(0, 48) || "文本拼接");
+    } else if (node.type === "assigner") {
+      lines.push((config.assignments || []).map((item) => item.key).filter(Boolean).join("、") || "变量赋值");
+    } else if (node.type === "aggregator") {
+      lines.push((config.groups || []).map((item) => item.name).filter(Boolean).join("、") || "变量聚合");
+    } else if (node.type === "list_op") {
+      lines.push(config.source || "列表操作");
+    } else if (node.type === "extract") {
+      lines.push((config.fields || []).map((item) => item.key).filter(Boolean).join("、") || "信息提取");
+    } else if (node.type === "rewrite") {
+      lines.push(hubLlmLine(config) || "问题优化");
+      if (config.useHistory !== false) lines.push("结合历史对话");
+    } else if (node.type === "subapp") {
+      lines.push(config.appId ? ("子应用：" + config.appId) : "未选已发布应用");
+    } else if (node.type === "export") {
+      lines.push(((config.format || "docx").toUpperCase()) + " · " + (config.filename || "导出文档"));
+    } else if (node.type === "form") {
+      lines.push((config.fields || []).map((item) => item.label || item.key).filter(Boolean).join("、") || "表单确认");
+    } else if (node.type === "handoff") {
+      lines.push(String(config.reason || "").trim().slice(0, 48) || "转接人工客服");
+    } else if (node.type === "end") {
+      lines.push("结束流程");
+    } else if (node.type === "iteration") {
+      lines.push(config.source ? ("数组：" + config.source) : "独立迭代");
+    } else if (node.type === "loop") {
+      lines.push(config.mode === "condition" ? ("条件循环 · 最多 " + (config.maxIterations || 10) + " 次") : ("逐项循环 · " + (config.split || "lines")));
     } else if (node.desc) lines.push(node.desc);
     else lines.push((hl[kind] && hl[kind].name) || node.type);
     const labels = hubOutletLabels(node);
@@ -958,16 +997,54 @@ function hubDefaultConfig(kind) {
     };
   }
   if (kind === "note") return { text: "" };
-  if (kind === "choice") return { options: [{ id: "a", label: "选项 1" }, { id: "b", label: "选项 2" }] };
-  if (kind === "classify") return { categories: [{ id: "a", label: "分类 1" }, { id: "b", label: "分类 2" }] };
-  if (kind === "branch") return { conditions: [{ id: "c1", label: "条件成立", rules: [{ left: "", op: "not_empty", right: "" }] }] };
+  if (kind === "choice") return { prompt: "", options: [{ id: "a", label: "选项 1" }, { id: "b", label: "选项 2" }], allowNote: false, maxRounds: 3 };
+  if (kind === "form") return { prompt: "", fields: [{ key: "field1", label: "字段 1", type: "text", required: false }] };
+  if (kind === "classify") return { modelConfigId: null, input: "{{开始.用户问题}}", categories: [{ id: "a", label: "分类 1", hint: "" }, { id: "b", label: "分类 2", hint: "" }] };
+  if (kind === "extract") return { modelConfigId: null, input: "{{开始.用户问题}}", fields: [{ key: "字段1", type: "string", hint: "" }] };
+  if (kind === "rewrite") {
+    return {
+      modelConfigId: null, query: "{{开始.用户问题}}", useHistory: true, historyTurns: 6,
+      prompt: "结合历史对话补全当前问题中的省略和指代，输出一个语义完整的独立检索问题。只输出改写后的问题，不要解释。",
+    };
+  }
+  if (kind === "subapp") return { appId: null, question: "{{开始.用户问题}}", fields: {} };
+  if (kind === "export") return { format: "docx", template: "report", title: "", content: "", filename: "导出文档" };
+  if (kind === "agent") return { modelConfigId: null, instruction: "", query: "{{开始.用户问题}}", toolIds: [], maxSteps: 5 };
+  if (kind === "knowledge") return { knowledgeBaseIds: [], query: "{{开始.用户问题}}", mode: "hybrid", topK: 5, threshold: 0 };
+  if (kind === "branch") return { conditions: [{ id: "c1", label: "条件成立", match: "all", rules: [{ left: "", op: "not_empty", right: "" }] }] };
+  if (kind === "iteration") return { source: "", outputVar: "", maxItems: 30 };
+  if (kind === "loop") {
+    return {
+      mode: "condition",
+      variables: [{ key: "count", initialValue: "0", updateMode: "inc", updateValue: "1" }],
+      breakMatch: "all", breakConditions: [], maxIterations: 10,
+      source: "", split: "lines", separator: "", maxItems: 10, collect: "",
+    };
+  }
+  if (kind === "code") return { code: "def main() -> dict:\n    return {\"结果\": \"\"}\n", inputs: {}, outputs: ["结果"] };
+  if (kind === "list_op") return { source: "", contains: "", sort: "none", take: 0, pick: "all" };
+  if (kind === "aggregator") return { groups: [{ name: "结果", variables: [] }] };
+  if (kind === "assigner") return { assignments: [] };
+  if (kind === "http") return { method: "GET", url: "", headers: "", body: "", timeout: 30 };
+  if (kind === "text_join") return { template: "" };
+  if (kind === "reply") return { content: "" };
+  if (kind === "handoff") return { reason: "" };
+  if (kind === "tool") return { toolId: null, args: {}, confirm: false };
   return {};
 }
 
 const HUB_ENTRY_KIND = { start: 1, trigger_schedule: 1, trigger_webhook: 1 };
 const HUB_ENTRY_TITLE = { start: "用户输入", trigger_schedule: "定时触发", trigger_webhook: "Webhook", note: "便签" };
 
-async function hubMutateFlow(change) {
+// 连续的修改（比如两个出口先后连线、边输入边自动保存）排成一队，每次都读最新草稿，不会互相覆盖。
+let hubMutateQueue = Promise.resolve();
+function hubMutateFlow(change) {
+  const run = hubMutateQueue.then(() => hubMutateFlowNow(change));
+  hubMutateQueue = run.catch(() => {});
+  return run;
+}
+
+async function hubMutateFlowNow(change) {
   const app = window.__hubFlowApp;
   if (!app) throw new Error("还没打开流程");
   const loaded = await hubApi("GET", "/apps/" + encodeURIComponent(app.id) + "/draft");
@@ -1061,13 +1138,104 @@ window.__hubDeleteNode = async (nodeId) => {
   if (window.__hubClearSelection) window.__hubClearSelection();
 };
 
-window.__hubConnectNode = async (sourceId, targetId) => {
-  if (!targetId) return;
+// handle 缺省是普通出口 out（追加一条线）。给了 handle（条件、分类、选项、循环体等）就只保留这个出口的一条线，目标为空表示断开。
+window.__hubConnectNode = async (sourceId, targetId, handle) => {
+  if (!targetId && !handle) return;
   await hubMutateFlow((flow) => {
     flow.edges = flow.edges || [];
+    if (handle) {
+      flow.edges = flow.edges.filter((edge) => !(edge.source === sourceId && (edge.sourceHandle || "out") === handle));
+      if (targetId) flow.edges.push({ id: hubId("e"), source: sourceId, sourceHandle: handle, target: targetId });
+      return;
+    }
     if (flow.edges.some((edge) => edge.source === sourceId && edge.target === targetId && (edge.sourceHandle || "out") === "out")) return;
     flow.edges.push({ id: hubId("e"), source: sourceId, sourceHandle: "out", target: targetId });
   });
+};
+
+// 画布上直接拖线或删线时同步保存到草稿，并把画布句柄 b0/b1 还原成真实的 sourceHandle。
+window.__hubConnectCanvas = (conn) => {
+  if (!conn || !conn.source || !conn.target) return false;
+  const flow = window.__hubDraftFlow && window.__hubFlowApp && window.__hubDraftFlow[window.__hubFlowApp.id];
+  if (!flow) return false;
+  const sourceNode = (flow.nodes || []).find((item) => item.id === conn.source);
+  if (!sourceNode) return false;
+  const ids = hubOutletIds(sourceNode);
+  let handle = "out";
+  if (ids && ids.length) {
+    const match = /^b(\d+)$/.exec(String(conn.sourceHandle || ""));
+    const index = match ? Number(match[1]) : 0;
+    handle = ids[index] || ids[0];
+  }
+  window.__hubConnectNode(conn.source, conn.target, ids ? handle : undefined).catch(() => {});
+  return true;
+};
+
+window.__hubDeleteCanvasEdges = (removed) => {
+  const ids = (removed || []).map((edge) => edge && edge.id).filter(Boolean);
+  if (!ids.length) return;
+  hubMutateFlow((flow) => {
+    flow.edges = (flow.edges || []).filter((edge) => ids.indexOf(edge.id) < 0);
+  }).catch(() => {});
+};
+
+window.__hubOpenGlobals = async () => {
+  const app = window.__hubFlowApp;
+  if (!app) return;
+  const loaded = await hubApi("GET", "/apps/" + encodeURIComponent(app.id) + "/draft");
+  const flow = (loaded.draft || {}).flow || {};
+  const list = (((flow.settings || {}).variables) || []).slice();
+  const render = () => {
+    const rows = list.filter((item) => item.valueType !== "llm").map((item) => (
+      '<div class="row" style="gap:8px;margin:6px 0">'
+      + '<span class="mono" style="min-width:110px">' + hubEsc(item.key) + "</span>"
+      + '<span class="faint grow">' + hubEsc(item.defaultValue || "（空）") + "</span>"
+      + '<button type="button" class="btn sm" data-drop="' + hubEsc(item.key) + '">删除</button></div>'
+    )).join("") || '<p class="faint">还没有文本全局变量。</p>';
+    const mask = hubMask(
+      '<div class="row"><h2 class="grow">流程全局变量</h2><button type="button" class="btn" data-act="close">关闭</button></div>'
+      + '<p class="faint">整个流程都能用 {{全局.变量名}} 读取，变量赋值节点可以更新它们。</p>'
+      + '<div data-act="rows">' + rows + "</div>"
+      + '<form data-act="add" class="row" style="gap:8px;margin-top:12px">'
+      + '<input class="input sm" name="key" placeholder="变量名（如 状态）" aria-label="全局变量名" required />'
+      + '<input class="input sm grow" name="val" placeholder="默认值" aria-label="全局变量默认值" />'
+      + '<button type="submit" class="btn sm primary">添加</button></form>'
+      + '<p data-act="err" style="color:#b42318;margin-top:8px"></p>'
+    );
+    mask.querySelector("[data-act=close]").addEventListener("click", hubCloseMask);
+    mask.querySelectorAll("[data-drop]").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        const key = btn.getAttribute("data-drop");
+        try {
+          await hubMutateFlow((f) => {
+            f.settings = f.settings || { variables: [] };
+            f.settings.variables = (f.settings.variables || []).filter((v) => v.key !== key);
+          });
+          const idx = list.findIndex((v) => v.key === key);
+          if (idx >= 0) list.splice(idx, 1);
+          render();
+        } catch (err) { mask.querySelector("[data-act=err]").textContent = err.message || "没有删除"; }
+      });
+    });
+    mask.querySelector("[data-act=add]").addEventListener("submit", async (event) => {
+      event.preventDefault();
+      const formEl = event.target;
+      const key = formEl.key.value.trim();
+      const defaultValue = formEl.val.value;
+      if (!key) return;
+      try {
+        await hubMutateFlow((f) => {
+          f.settings = f.settings || { variables: [] };
+          f.settings.variables = f.settings.variables || [];
+          if (f.settings.variables.some((v) => v.key === key)) throw new Error("已经有同名的全局变量");
+          f.settings.variables.push({ key, label: key, valueType: "text", defaultValue });
+        });
+        list.push({ key, label: key, valueType: "text", defaultValue });
+        render();
+      } catch (err) { mask.querySelector("[data-act=err]").textContent = err.message || "没有添加"; }
+    });
+  };
+  render();
 };
 
 window.__hubTakeAdd = (kind, position) => {
@@ -1147,6 +1315,14 @@ function HubCanvasRail({ hand, setHand, onAdd, nodes }) {
   const [composer, setComposer] = k.useState("");
   const [draft, setDraft] = k.useState("");
   const [msg, setMsg] = k.useState("");
+  const [liveTools, setLiveTools] = k.useState(null);
+  k.useEffect(() => {
+    if (!open || tab !== "tools" || liveTools !== null) return;
+    hubTry("/tools").then((res) => {
+      if (res.ok && Array.isArray(res.data)) setLiveTools(res.data.filter((item) => item.enabled !== false));
+      else setLiveTools([]);
+    });
+  }, [open, tab, liveTools]);
   const text = query.trim();
   const hasUser = (nodes || []).some((node) => (node.data || {}).hubType === "start" || (node.data || {}).entry === "user" || ((node.data || {}).kind === "start" && !(node.data || {}).hubType));
   const button = (label, icon, active, action) => n.jsx("button", {
@@ -1175,7 +1351,7 @@ function HubCanvasRail({ hand, setHand, onAdd, nodes }) {
   const catalog = typeof Id === "undefined" ? [] : Id.filter((item) => item.kind !== "sys" && item.kind !== "start" && item.kind !== "note");
   const cats = [];
   catalog.forEach((item) => { if (cats.indexOf(item.cat) < 0) cats.push(item.cat); });
-  const tools = typeof ya === "undefined" ? [] : ya;
+  const tools = liveTools && liveTools.length ? liveTools : (typeof ya === "undefined" ? [] : ya);
   const starts = [
     { kind: "start", name: "用户输入", desc: "从对话里收下这一轮的话和上传的文件", badge: "最常用", color: "#3370ff", added: hasUser },
     { kind: "trigger_schedule", name: "定时触发", desc: "到点由平台另开一次运行，节点只交出触发时间", color: "#f79009" },
@@ -1206,8 +1382,11 @@ function HubCanvasRail({ hand, setHand, onAdd, nodes }) {
       ] }, cat);
     });
   } else if (tab === "tools") {
-    const items = tools.filter((item) => !text || item.name.indexOf(text) >= 0 || (item.desc || "").indexOf(text) >= 0);
-    body = items.length ? items.map((item) => row(item.id, item.color, item.name, item.desc, () => addKind("tool", { title: item.name, desc: item.desc }))) : n.jsx("p", { style: { color: "#98a2b3", padding: "12px 14px" }, children: "还没有工具" });
+    const items = tools.filter((item) => !text || item.name.indexOf(text) >= 0 || (item.description || item.desc || "").indexOf(text) >= 0);
+    body = items.length ? items.map((item) => row(item.id, item.color || "#3370ff", item.name, item.description || item.desc, () => addKind("tool", {
+      title: item.name, desc: item.description || item.desc || "",
+      config: liveTools && liveTools.length ? { toolId: item.id, args: {}, confirm: false } : undefined,
+    }))) : n.jsx("p", { style: { color: "#98a2b3", padding: "12px 14px" }, children: "还没有工具" });
   } else if (tab === "start") {
     body = starts.filter((item) => !text || item.name.indexOf(text) >= 0).map((item) => row(item.kind, item.color, item.name, item.desc, () => {
       if (item.added) { setMsg("用户输入只能有一个"); return; }
@@ -1741,9 +1920,15 @@ function hubNodeOutputs(node) {
   }
   const known = {
     trigger_schedule: ["触发时间"], knowledge: ["引用内容", "引用数量"], doc_parse: ["文档内容", "文件名"],
-    classify: ["分类"], choice: ["选择", "补充说明"], text_join: ["文本"], code: (config.outputs || ["结果"]),
-    http: ["状态码", "响应正文"], list_op: ["结果", "条数", "第一项"], loop: ["当前项", "当前项名称", "序号", "结果"],
+    agent: ["text"], classify: ["分类"], rewrite: ["改写问题"], subapp: ["回答", "引用数量"],
+    export: ["文件链接", "文件名", "文件格式", "文件编号"], choice: ["选择", "补充说明"], text_join: ["文本"], code: (config.outputs || ["结果"]),
+    http: ["状态码", "响应正文"], list_op: ["结果", "条数", "第一项"],
+    iteration: ["当前项", "索引", "结果", "总数", "已处理数"],
+    loop: config.mode === "condition"
+      ? ["执行次数", "轮次"].concat((config.variables || []).map((item) => item.key).filter(Boolean))
+      : ["当前项", "当前项名称", "序号", "总数", "结果", "已处理数"],
     aggregator: (config.groups || []).map((group) => group.name), assigner: (config.assignments || []).map((item) => item.key),
+    reply: [], branch: ["命中分支"], handoff: [], end: [],
   };
   return known[node.type] || ["结果"];
 }
@@ -1780,12 +1965,30 @@ function hubStartOutputType(node, field) {
 
 function hubVarChoices(nodeId) {
   const choices = [{ value: "{{上下文}}", label: "上下文" }];
+  const flow = window.__hubDraftFlow && window.__hubFlowApp && window.__hubDraftFlow[window.__hubFlowApp.id];
+  const current = flow && (flow.nodes || []).find((item) => item.id === nodeId);
+  if (current && current.type === "iteration") {
+    ["当前项", "索引"].forEach((field) => {
+      choices.push({ value: "{{" + current.title + "." + field + "}}", label: current.title + " / " + field });
+    });
+  }
+  if (current && current.type === "loop") {
+    const loopFields = current.config && current.config.mode === "condition"
+      ? ["执行次数", "轮次"].concat(((current.config.variables) || []).map((v) => v.key).filter(Boolean))
+      : ["当前项", "当前项名称", "序号"];
+    loopFields.forEach((field) => {
+      choices.push({ value: "{{" + current.title + "." + field + "}}", label: current.title + " / " + field });
+    });
+  }
   hubUpstream(nodeId).forEach((node) => {
     hubNodeOutputs(node).forEach((field) => {
       if (!field) return;
       const type = node.type === "start" ? " · " + hubStartOutputType(node, field) : "";
       choices.push({ value: "{{" + node.title + "." + field + "}}", label: node.title + " / " + field + type });
     });
+  });
+  (((flow && flow.settings && flow.settings.variables) || []).filter((item) => item.valueType !== "llm")).forEach((item) => {
+    choices.push({ value: "{{全局." + item.key + "}}", label: "全局 / " + (item.label || item.key) });
   });
   return choices.concat(hubSystemVarChoices(typeof window === "undefined" ? null : window.__hubFlowApp));
 }
@@ -2613,6 +2816,587 @@ function HubLlmPanel({ node }) {
 }
 window.HubStartPanel = HubStartPanel;
 window.HubNotePanel = HubNotePanel;
+// 常用节点（指定回复、条件分支、知识检索等）共用的配置面板。配置自动保存，出口连线按真实的 sourceHandle 写进流程。
+const HUB_OWN_PANEL = {
+  reply: "指定回复", branch: "条件分支", knowledge: "知识检索", classify: "问题分类", extract: "信息提取",
+  rewrite: "问题优化", agent: "Agent", text_join: "文本拼接", assigner: "变量赋值", list_op: "列表操作",
+  aggregator: "变量聚合", http: "HTTP 请求", code: "代码", tool: "调用工具", subapp: "子应用",
+  export: "导出文件", iteration: "迭代", loop: "循环", form: "表单输入", choice: "用户选择",
+  handoff: "转人工", doc_parse: "文档解析", end: "结束",
+};
+const HUB_NO_TRY = { end: 1, form: 1, choice: 1, loop: 1, iteration: 1 };
+const HUB_FORM_TYPES = [
+  ["text", "单行文本"], ["textarea", "多行文本"], ["select", "单选下拉"],
+  ["multiselect", "多选"], ["number", "数字"], ["checkbox", "勾选框"],
+];
+const HUB_OPS = [
+  ["eq", "等于"], ["ne", "不等于"], ["contains", "包含"], ["not_contains", "不包含"], ["starts_with", "开头是"],
+  ["gt", "大于"], ["gte", "大于等于"], ["lt", "小于"], ["lte", "小于等于"], ["empty", "为空"], ["not_empty", "不为空"],
+];
+window.__hubOwnPanel = (node) => !!(node && node.data && HUB_OWN_PANEL[node.data.hubType]);
+
+function hubOutletsOf(type, config) {
+  config = config || {};
+  if (type === "branch") return (config.conditions || []).map((item) => ({ id: item.id, label: item.label || "条件" })).concat([{ id: "else", label: "否则" }]);
+  if (type === "loop") return [{ id: "body", label: "循环体" }, { id: "done", label: "完成后" }];
+  if (type === "iteration") return [{ id: "body", label: "迭代体" }, { id: "done", label: "完成后" }];
+  if (type === "choice") return (config.options || []).map((item) => ({ id: item.id, label: item.label || "选项" }));
+  if (type === "classify") return (config.categories || []).map((item) => ({ id: item.id, label: item.label || "分类" }));
+  if (type === "handoff" || type === "end") return [];
+  return [{ id: "out", label: "下一步" }];
+}
+
+function HubNodePanel({ node }) {
+  const type = (node.data || {}).hubType;
+  const [cfg, setCfg] = k.useState(null);
+  const [title, setTitle] = k.useState((node.data && node.data.title) || "");
+  const [desc, setDesc] = k.useState("");
+  const [onError, setOnError] = k.useState("stop");
+  const [error, setError] = k.useState("");
+  const [lists, setLists] = k.useState({ kbs: [], tools: [], models: [], apps: [] });
+  const [subappFields, setSubappFields] = k.useState([]);
+  const [newGlobalKey, setNewGlobalKey] = k.useState("");
+  const [newGlobalVal, setNewGlobalVal] = k.useState("");
+  const [codeOutputsText, setCodeOutputsText] = k.useState("");
+  const [, setTick] = k.useState(0);
+  const skipSave = k.useRef(true);
+  const saveRef = k.useRef(null);
+  k.useEffect(() => {
+    let alive = true;
+    const app = window.__hubFlowApp;
+    if (!app) return undefined;
+    skipSave.current = true;
+    hubApi("GET", "/apps/" + encodeURIComponent(app.id) + "/draft").then((loaded) => {
+      if (!alive) return;
+      const flow = (loaded.draft || {}).flow || {};
+      const found = (flow.nodes || []).find((item) => item.id === node.id);
+      if (!found) { setError("这一步还没写进已保存的流程"); return; }
+      window.__hubDraftFlow = window.__hubDraftFlow || {};
+      window.__hubDraftFlow[app.id] = flow;
+      setTitle(found.title || "");
+      setDesc(found.desc || "");
+      setOnError(found.onError === "retry" ? "retry" : "stop");
+      setCfg(found.config || {});
+      if (type === "code") setCodeOutputsText(((found.config || {}).outputs || ["结果"]).join("、"));
+    }).catch((err) => { if (alive) setError(err.message || "读不到这一步"); });
+    Promise.all([hubTry("/knowledge-bases"), hubTry("/tools"), hubModels(), hubTry("/apps")]).then(([kbRes, toolRes, models, appRes]) => {
+      if (!alive) return;
+      setLists({
+        kbs: kbRes.ok && Array.isArray(kbRes.data) ? kbRes.data : [],
+        tools: toolRes.ok && Array.isArray(toolRes.data) ? toolRes.data.filter((item) => item.enabled !== false) : [],
+        models: models || [],
+        apps: appRes.ok && Array.isArray(appRes.data) ? appRes.data.filter((item) => item.status === "published" && item.id !== app.id) : [],
+      });
+    });
+    return () => { alive = false; };
+  }, [node.id]);
+  const watchedSubapp = type === "subapp" && cfg ? (cfg.appId || "") : "";
+  k.useEffect(() => {
+    if (!watchedSubapp) { setSubappFields([]); return undefined; }
+    let alive = true;
+    hubTry("/apps/" + encodeURIComponent(watchedSubapp)).then((res) => {
+      if (!alive) return;
+      const fields = res.ok && res.data && res.data.draft && Array.isArray(res.data.draft.fields) ? res.data.draft.fields : [];
+      setSubappFields(fields);
+    });
+    return () => { alive = false; };
+  }, [watchedSubapp]);
+  k.useEffect(() => {
+    if (!cfg) return undefined;
+    if (skipSave.current) { skipSave.current = false; return undefined; }
+    const timer = setTimeout(() => { if (saveRef.current) saveRef.current(); }, 400);
+    return () => clearTimeout(timer);
+  }, [cfg]);
+  if (!cfg) return n.jsx("p", { className: error ? "" : "faint", style: error ? { color: "#b42318" } : undefined, children: error || "正在读取…" });
+  const set = (key, value) => setCfg({ ...cfg, [key]: value });
+  const patchAt = (key, index, patch) => {
+    const next = (cfg[key] || []).slice();
+    next[index] = { ...next[index], ...patch };
+    set(key, next);
+  };
+  const removeAt = (key, index) => set(key, (cfg[key] || []).filter((_, at) => at !== index));
+  const push = (key, item) => set(key, (cfg[key] || []).concat([item]));
+  const cleanConfig = (raw) => {
+    if (type === "assigner") {
+      return { ...raw, assignments: (raw.assignments || []).filter((item) => item && String(item.key || "").trim()) };
+    }
+    if (type === "aggregator") {
+      return {
+        ...raw,
+        groups: (raw.groups || []).filter((g) => g && String(g.name || "").trim()).map((g) => ({
+          name: String(g.name).trim(),
+          variables: (g.variables || []).filter((v) => String(v || "").trim()),
+        })),
+      };
+    }
+    if (type === "extract") {
+      return { ...raw, fields: (raw.fields || []).filter((item) => item && String(item.key || "").trim()) };
+    }
+    if (type === "form") {
+      return {
+        ...raw,
+        fields: (raw.fields || []).filter((item) => item && String(item.key || "").trim()).map((item) => ({
+          key: String(item.key).trim(),
+          label: String(item.label || item.key).trim().slice(0, 20),
+          type: item.type || "text",
+          required: !!item.required,
+          placeholder: String(item.placeholder || "").slice(0, 60),
+          options: item.type === "select" || item.type === "multiselect" ? (item.options || []).filter(Boolean) : [],
+        })),
+      };
+    }
+    if (type === "loop" && raw.mode === "condition") {
+      return { ...raw, variables: (raw.variables || []).filter((item) => item && String(item.key || "").trim()) };
+    }
+    return raw;
+  };
+  saveRef.current = () => {
+    setError("");
+    const config = cleanConfig(cfg);
+    const handles = hubOutletsOf(type, config).map((item) => item.id);
+    window.__hubUpdateNode(node.id, (item, flow) => {
+      item.config = config;
+      flow.edges = (flow.edges || []).filter((edge) => edge.source !== node.id || handles.indexOf(edge.sourceHandle || "out") >= 0);
+    }).then(() => setTick((value) => value + 1)).catch((err) => setError(err.message || "没有保存"));
+  };
+  const choices = hubVarChoices(node.id).filter((item) => item.value !== "{{上下文}}");
+  const varPick = (onPick) => n.jsxs("select", {
+    className: "dfy-select dfy-select-ghost", "aria-label": "插入变量", value: "",
+    onChange: (event) => { if (event.target.value) onPick(event.target.value); event.target.value = ""; },
+    children: [n.jsx("option", { value: "", children: "插入变量" })].concat(choices.map((item) => n.jsx("option", { value: item.value, children: item.label }, item.value))),
+  });
+  const field = (label, body, ops) => n.jsxs("section", { className: "dfy-field", children: [
+    n.jsxs("div", { className: "dfy-field-head", children: [n.jsx("div", { className: "dfy-title", children: label }), ops || null] }),
+    body ? n.jsx("div", { className: "dfy-field-body", children: body }) : null,
+  ] });
+  const area = (label, key, rows) => field(label, n.jsx("textarea", {
+    className: "dfy-text", "aria-label": label, style: { minHeight: rows || 90 }, value: cfg[key] || "",
+    onChange: (event) => set(key, event.target.value),
+  }), varPick((value) => set(key, (cfg[key] || "") + value)));
+  const line = (label, key, placeholder) => field(label, n.jsx("input", {
+    className: "dfy-input", "aria-label": label, placeholder: placeholder || "", value: cfg[key] == null ? "" : cfg[key],
+    onChange: (event) => set(key, event.target.value),
+  }), varPick((value) => set(key, (cfg[key] || "") + value)));
+  const pick = (label, key, options, fallback) => field(label, n.jsx("select", {
+    className: "dfy-select", "aria-label": label, value: cfg[key] || fallback,
+    onChange: (event) => set(key, event.target.value),
+    children: options.map((item) => n.jsx("option", { value: item[0], children: item[1] }, item[0])),
+  }));
+  const num = (label, key, fallback, min, max, step) => field(label, n.jsx("input", {
+    className: "dfy-input", type: "number", "aria-label": label, min: min, max: max, step: step || 1,
+    value: cfg[key] == null ? fallback : cfg[key],
+    onChange: (event) => { const value = Number(event.target.value); set(key, Number.isFinite(value) ? value : fallback); },
+  }));
+  const check = (label, key) => n.jsxs("label", { style: { display: "flex", gap: 8, alignItems: "center", margin: "8px 0" }, children: [
+    n.jsx("input", { type: "checkbox", checked: !!cfg[key], onChange: (event) => set(key, event.target.checked) }), label,
+  ] });
+  const modelPick = () => field("模型", n.jsxs("select", {
+    className: "dfy-select", "aria-label": "模型", value: cfg.modelConfigId || "",
+    onChange: (event) => set("modelConfigId", event.target.value || null),
+    children: [n.jsx("option", { value: "", children: "默认模型" })].concat(lists.models.map((item) => n.jsx("option", { value: item.id, children: item.displayName }, item.id))),
+  }));
+  const addButton = (label, onClick) => n.jsx("button", { type: "button", className: "dfy-add", onClick: onClick, children: label });
+  const dropButton = (onClick) => n.jsx("button", { type: "button", className: "dfy-ghost", "aria-label": "删除", onClick: onClick, children: "删除" });
+  const rowStyle = { display: "grid", gap: 6, padding: "8px 0", borderBottom: "1px solid var(--border)" };
+
+  const conditionBlock = (item, index) => n.jsxs("div", { style: rowStyle, "data-condition": item.id, children: [
+    n.jsxs("div", { style: { display: "flex", gap: 6 }, children: [
+      n.jsx("input", { className: "dfy-input", "aria-label": "条件名称", value: item.label, onChange: (event) => patchAt("conditions", index, { label: event.target.value }) }),
+      n.jsxs("select", { className: "dfy-select", "aria-label": "满足方式", value: item.match || "all", onChange: (event) => patchAt("conditions", index, { match: event.target.value }), children: [
+        n.jsx("option", { value: "all", children: "全部满足" }), n.jsx("option", { value: "any", children: "任一满足" }),
+      ] }),
+      dropButton(() => removeAt("conditions", index)),
+    ] }),
+    (item.rules || []).map((rule, at) => {
+      const writeRule = (patch) => patchAt("conditions", index, { rules: item.rules.map((one, i) => (i === at ? { ...one, ...patch } : one)) });
+      return n.jsxs("div", { style: { display: "grid", gap: 4 }, children: [
+        n.jsxs("div", { style: { display: "flex", gap: 6 }, children: [
+          n.jsx("input", { className: "dfy-input", "aria-label": "判断的变量", placeholder: "{{开始.用户问题}}", value: rule.left || "", onChange: (event) => writeRule({ left: event.target.value }) }),
+          varPick((value) => writeRule({ left: (rule.left || "") + value })),
+        ] }),
+        n.jsxs("div", { style: { display: "flex", gap: 6 }, children: [
+          n.jsx("select", { className: "dfy-select", "aria-label": "比较方式", value: rule.op || "eq", onChange: (event) => writeRule({ op: event.target.value }), children: HUB_OPS.map((op) => n.jsx("option", { value: op[0], children: op[1] }, op[0])) }),
+          rule.op === "empty" || rule.op === "not_empty" ? null : n.jsx("input", { className: "dfy-input", "aria-label": "比较的值", placeholder: "值", value: rule.right || "", onChange: (event) => writeRule({ right: event.target.value }) }),
+          dropButton(() => patchAt("conditions", index, { rules: item.rules.filter((_, i) => i !== at) })),
+        ] }),
+      ] }, at);
+    }),
+    addButton("添加条件", () => patchAt("conditions", index, { rules: (item.rules || []).concat([{ left: "", op: "contains", right: "" }]) })),
+  ] }, item.id);
+
+  const labelList = (key, label, noun, extra) => field(label, n.jsxs("div", { children: [
+    (cfg[key] || []).map((item, index) => n.jsxs("div", { style: { display: "flex", gap: 6, marginBottom: 6 }, children: [
+      n.jsx("input", { className: "dfy-input", "aria-label": noun + "名称", value: item.label || "", maxLength: 20, onChange: (event) => patchAt(key, index, { label: event.target.value }) }),
+      extra ? extra(item, index) : null,
+      dropButton(() => removeAt(key, index)),
+    ] }, item.id)),
+    addButton("添加" + noun, () => push(key, { id: hubId("c"), label: noun + " " + ((cfg[key] || []).length + 1) })),
+  ] }));
+
+  const body = [];
+  if (type === "reply") body.push(area("回复内容", "content", 140));
+  if (type === "branch") {
+    body.push(field("条件", n.jsxs("div", { children: [
+      (cfg.conditions || []).map(conditionBlock),
+      addButton("添加分支", () => push("conditions", { id: hubId("c"), label: "条件 " + ((cfg.conditions || []).length + 1), match: "all", rules: [{ left: "", op: "contains", right: "" }] })),
+    ] })));
+  }
+  if (type === "knowledge") {
+    const picked = cfg.knowledgeBaseIds || [];
+    body.push(field("知识库", lists.kbs.length ? lists.kbs.map((kb) => n.jsxs("label", { style: { display: "flex", gap: 8, alignItems: "center", margin: "4px 0" }, children: [
+      n.jsx("input", { type: "checkbox", "aria-label": kb.name, checked: picked.indexOf(kb.id) >= 0, onChange: (event) => set("knowledgeBaseIds", event.target.checked ? picked.concat([kb.id]) : picked.filter((id) => id !== kb.id)) }), kb.name,
+    ] }, kb.id)) : n.jsx("p", { className: "faint", children: "还没有可用的知识库" })));
+    body.push(line("查询变量", "query", "{{开始.用户问题}}"));
+    body.push(pick("检索方式", "mode", [["hybrid", "混合检索"], ["semantic", "向量检索"], ["keyword", "关键词检索"]], "hybrid"));
+    body.push(num("返回条数", "topK", 5, 1, 20));
+    body.push(num("相关度下限", "threshold", 0, 0, 1, 0.05));
+  }
+  if (type === "classify") {
+    body.push(modelPick());
+    body.push(line("输入变量", "input", "{{开始.用户问题}}"));
+    body.push(labelList("categories", "分类", "分类", (item, index) => n.jsx("input", {
+      className: "dfy-input", "aria-label": "分类说明", placeholder: "说明（可选）", value: item.hint || "",
+      onChange: (event) => patchAt("categories", index, { hint: event.target.value }),
+    })));
+  }
+  if (type === "extract") {
+    body.push(modelPick());
+    body.push(area("输入文本", "input", 80));
+    body.push(field("提取字段", n.jsxs("div", { children: [
+      (cfg.fields || []).map((item, index) => n.jsxs("div", { style: { display: "flex", gap: 6, marginBottom: 6 }, children: [
+        n.jsx("input", { className: "dfy-input", "aria-label": "字段名", placeholder: "字段名", value: item.key || "", onChange: (event) => patchAt("fields", index, { key: event.target.value }) }),
+        n.jsx("select", { className: "dfy-select", style: { width: 92, flex: "0 0 auto" }, "aria-label": "提取类型", value: item.type || "string", onChange: (event) => patchAt("fields", index, { type: event.target.value }), children: HUB_SCHEMA_TYPES.map((t) => n.jsx("option", { value: t, children: t }, t)) }),
+        n.jsx("input", { className: "dfy-input", "aria-label": "提取说明", placeholder: "说明", value: item.hint || "", onChange: (event) => patchAt("fields", index, { hint: event.target.value }) }),
+        dropButton(() => removeAt("fields", index)),
+      ] }, index)),
+      addButton("添加字段", () => {
+        const used = (cfg.fields || []).map((item) => item.key);
+        let at = used.length + 1;
+        while (used.indexOf("字段" + at) >= 0) at += 1;
+        push("fields", { key: "字段" + at, type: "string", hint: "" });
+      }),
+    ] })));
+  }
+  if (type === "rewrite") {
+    body.push(modelPick());
+    body.push(line("当前问题", "query", "{{开始.用户问题}}"));
+    body.push(check("携带历史对话", "useHistory"));
+    if (cfg.useHistory !== false) body.push(num("历史轮数", "historyTurns", 6, 1, 20));
+    body.push(area("改写提示词", "prompt", 90));
+  }
+  if (type === "subapp") {
+    body.push(field("已发布子应用", n.jsxs("select", {
+      className: "dfy-select", "aria-label": "已发布子应用", value: cfg.appId || "",
+      onChange: (event) => setCfg({ ...cfg, appId: event.target.value || null, fields: {} }),
+      children: [n.jsx("option", { value: "", children: "选择已发布应用" })].concat(
+        (lists.apps || []).map((item) => n.jsx("option", { value: item.id, children: item.name }, item.id))
+      ),
+    })));
+    body.push(line("输入问题", "question", "{{开始.用户问题}}"));
+    subappFields.forEach((f) => {
+      const fMap = cfg.fields || {};
+      body.push(field((f.label || f.key) + (f.required ? " *" : ""), n.jsx("input", {
+        className: "dfy-input", "aria-label": "子应用字段 " + f.key, placeholder: f.placeholder || f.key, value: fMap[f.key] || "",
+        onChange: (event) => set("fields", { ...fMap, [f.key]: event.target.value }),
+      }), varPick((value) => set("fields", { ...fMap, [f.key]: (fMap[f.key] || "") + value }))));
+    });
+  }
+  if (type === "export") {
+    body.push(pick("文件格式", "format", [["docx", "Word (.docx)"], ["pdf", "PDF (.pdf)"], ["xlsx", "Excel (.xlsx)"]], "docx"));
+    body.push(pick("文档模板", "template", [["report", "报告模板（标题+正文）"], ["table", "表格汇总模板"], ["plain", "简洁正文模板"]], "report"));
+    body.push(line("文档标题", "title", "选填，可引用变量"));
+    body.push(area("导出内容", "content", 120));
+    body.push(line("文件名", "filename", "导出文档"));
+  }
+  if (type === "agent") {
+    const pickedTools = cfg.toolIds || [];
+    body.push(modelPick());
+    body.push(area("系统指令", "instruction", 80));
+    body.push(area("查询内容", "query", 70));
+    body.push(field("可用工具", lists.tools.length ? lists.tools.map((tool) => n.jsxs("label", { style: { display: "flex", gap: 8, alignItems: "center", margin: "4px 0" }, children: [
+      n.jsx("input", { type: "checkbox", "aria-label": "工具 " + tool.name, checked: pickedTools.indexOf(tool.id) >= 0, onChange: (event) => set("toolIds", event.target.checked ? pickedTools.concat([tool.id]) : pickedTools.filter((id) => id !== tool.id)) }),
+      tool.name,
+    ] }, tool.id)) : n.jsx("p", { className: "faint", children: "工具库里还没有启用的工具" })));
+    body.push(num("最大推理步数", "maxSteps", 5, 1, 20));
+  }
+  if (type === "text_join") body.push(area("拼接模板", "template", 140));
+  if (type === "assigner") {
+    const allGlobals = ((window.__hubDraftFlow && window.__hubFlowApp && (window.__hubDraftFlow[window.__hubFlowApp.id] || {}).settings) || {}).variables || [];
+    const globals = allGlobals.filter((item) => item.valueType !== "llm");
+    const addGlobal = () => {
+      const key = newGlobalKey.trim();
+      if (!key) return;
+      setError("");
+      hubMutateFlow((f) => {
+        f.settings = f.settings || { variables: [] };
+        f.settings.variables = f.settings.variables || [];
+        if (f.settings.variables.some((v) => v.key === key)) throw new Error("已经有同名的全局变量");
+        f.settings.variables.push({ key, label: key, valueType: "text", defaultValue: newGlobalVal });
+      }).then(() => { setNewGlobalKey(""); setNewGlobalVal(""); setTick((v) => v + 1); }).catch((err) => setError(err.message || "没有添加全局变量"));
+    };
+    const dropGlobal = (key) => {
+      setError("");
+      hubMutateFlow((f) => {
+        f.settings = f.settings || { variables: [] };
+        f.settings.variables = (f.settings.variables || []).filter((v) => v.key !== key);
+      }).then(() => setTick((v) => v + 1)).catch((err) => setError(err.message || "没有删除全局变量"));
+    };
+    body.push(field("全局变量", n.jsxs("div", { children: [
+      globals.map((one) => n.jsxs("div", { style: { display: "flex", gap: 6, alignItems: "center", marginBottom: 4 }, children: [
+        n.jsx("span", { className: "dfy-badge", children: one.key }),
+        n.jsx("span", { className: "faint", style: { flex: 1, fontSize: 12 }, children: one.defaultValue ? ("默认：" + one.defaultValue) : "默认为空" }),
+        dropButton(() => dropGlobal(one.key)),
+      ] }, one.key)),
+      n.jsxs("div", { style: { display: "flex", gap: 6, marginTop: 6 }, children: [
+        n.jsx("input", { className: "dfy-input", "aria-label": "新全局变量名", placeholder: "变量名", value: newGlobalKey, onChange: (event) => setNewGlobalKey(event.target.value) }),
+        n.jsx("input", { className: "dfy-input", "aria-label": "全局变量默认值", placeholder: "默认值", value: newGlobalVal, onChange: (event) => setNewGlobalVal(event.target.value) }),
+        n.jsx("button", { type: "button", className: "dfy-secondary", onClick: addGlobal, children: "添加变量" }),
+      ] }),
+    ] })));
+    body.push(field("赋值", n.jsxs("div", { children: [
+      (cfg.assignments || []).map((item, index) => n.jsxs("div", { style: rowStyle, children: [
+        n.jsxs("select", { className: "dfy-select", "aria-label": "全局变量", value: item.key || "", onChange: (event) => patchAt("assignments", index, { key: event.target.value }), children: [n.jsx("option", { value: "", children: "选择全局变量" })].concat(globals.map((one) => n.jsx("option", { value: one.key, children: one.label || one.key }, one.key))) }),
+        n.jsxs("div", { style: { display: "flex", gap: 6 }, children: [
+          n.jsx("input", { className: "dfy-input", "aria-label": "新值", placeholder: "新值", value: item.value || "", onChange: (event) => patchAt("assignments", index, { value: event.target.value }) }),
+          varPick((value) => patchAt("assignments", index, { value: (item.value || "") + value })),
+          dropButton(() => removeAt("assignments", index)),
+        ] }),
+      ] }, index)),
+      globals.length ? addButton("添加赋值", () => push("assignments", { key: globals[0].key, value: "" })) : n.jsx("p", { className: "faint", children: "先在上方添加一个全局变量" }),
+    ] })));
+  }
+  if (type === "list_op") {
+    body.push(line("列表变量", "source", "{{节点.结果}}"));
+    body.push(line("只保留包含", "contains", "留空表示不筛选"));
+    body.push(pick("排序", "sort", [["none", "不排序"], ["asc", "升序"], ["desc", "降序"]], "none"));
+    body.push(num("只取前几条", "take", 0, 0, 100));
+    body.push(pick("取哪几项", "pick", [["all", "全部"], ["first", "第一项"], ["last", "最后一项"]], "all"));
+  }
+  if (type === "aggregator") {
+    body.push(field("分组", n.jsxs("div", { children: [
+      (cfg.groups || []).map((group, index) => n.jsxs("div", { style: rowStyle, children: [
+        n.jsxs("div", { style: { display: "flex", gap: 6 }, children: [
+          n.jsx("input", { className: "dfy-input", "aria-label": "输出字段名", placeholder: "输出字段名", value: group.name || "", onChange: (event) => patchAt("groups", index, { name: event.target.value }) }),
+          dropButton(() => removeAt("groups", index)),
+        ] }),
+        (group.variables || []).map((variable, at) => n.jsxs("div", { style: { display: "flex", gap: 6 }, children: [
+          n.jsxs("select", { className: "dfy-select", "aria-label": "聚合的变量", value: variable, onChange: (event) => patchAt("groups", index, { variables: group.variables.map((one, i) => (i === at ? event.target.value : one)) }), children: [n.jsx("option", { value: "", children: "选择变量" })].concat(choices.map((item) => n.jsx("option", { value: item.value, children: item.label }, item.value))) }),
+          dropButton(() => patchAt("groups", index, { variables: group.variables.filter((_, i) => i !== at) })),
+        ] }, at)),
+        addButton("添加变量", () => patchAt("groups", index, { variables: (group.variables || []).concat([""]) })),
+      ] }, index)),
+      addButton("添加分组", () => {
+        const used = (cfg.groups || []).map((g) => g.name);
+        let at = used.length + 1;
+        while (used.indexOf("结果" + at) >= 0) at += 1;
+        push("groups", { name: "结果" + at, variables: [] });
+      }),
+    ] })));
+  }
+  if (type === "http") {
+    body.push(pick("请求方法", "method", ["GET", "POST", "PUT", "PATCH", "DELETE"].map((item) => [item, item]), "GET"));
+    body.push(line("请求地址", "url", "https://"));
+    body.push(area("请求头", "headers", 60));
+    body.push(area("请求正文", "body", 80));
+    body.push(num("超时秒数", "timeout", 30, 1, 60));
+  }
+  if (type === "code") {
+    const renameInput = (oldName, raw) => {
+      const nextName = String(raw || "").trim();
+      if (!nextName || nextName === oldName || (cfg.inputs && nextName in cfg.inputs)) return;
+      const next = {};
+      Object.keys(cfg.inputs || {}).forEach((kName) => { next[kName === oldName ? nextName : kName] = cfg.inputs[kName]; });
+      set("inputs", next);
+    };
+    body.push(field("输入变量", n.jsxs("div", { children: [
+      Object.keys(cfg.inputs || {}).map((name) => n.jsxs("div", { style: { display: "flex", gap: 6, marginBottom: 6 }, children: [
+        n.jsx("input", { className: "dfy-input", style: { width: 92, flex: "0 0 auto" }, "aria-label": "输入参数名 " + name, defaultValue: name, onBlur: (event) => renameInput(name, event.target.value) }),
+        n.jsxs("select", { className: "dfy-select", "aria-label": "来源变量 " + name, value: cfg.inputs[name], onChange: (event) => set("inputs", { ...cfg.inputs, [name]: event.target.value }), children: [n.jsx("option", { value: "", children: "选择变量" })].concat(choices.map((item) => n.jsx("option", { value: item.value, children: item.label }, item.value))) }),
+        dropButton(() => { const next = { ...cfg.inputs }; delete next[name]; set("inputs", next); }),
+      ] }, name)),
+      addButton("添加输入", () => {
+        const names = Object.keys(cfg.inputs || {});
+        let at = names.length + 1;
+        while (names.indexOf("arg" + at) >= 0) at += 1;
+        set("inputs", { ...(cfg.inputs || {}), ["arg" + at]: "" });
+      }),
+    ] })));
+    body.push(field("代码", n.jsx("textarea", { className: "dfy-text", "aria-label": "代码", style: { minHeight: 180, fontFamily: "ui-monospace, SFMono-Regular, monospace" }, value: cfg.code || "", onChange: (event) => set("code", event.target.value) })));
+    body.push(field("输出字段", n.jsx("input", {
+      className: "dfy-input", "aria-label": "输出字段", placeholder: "用顿号分开", value: codeOutputsText,
+      onChange: (event) => {
+        const raw = event.target.value;
+        setCodeOutputsText(raw);
+        const list = raw.split(/[、,，\s]+/).filter(Boolean);
+        if (list.length) set("outputs", list);
+      },
+    })));
+  }
+  if (type === "tool") {
+    const tool = lists.tools.find((item) => item.id === cfg.toolId);
+    body.push(field("工具", n.jsxs("select", {
+      className: "dfy-select", "aria-label": "工具", value: cfg.toolId || "",
+      onChange: (event) => setCfg({ ...cfg, toolId: event.target.value || null, args: {} }),
+      children: [n.jsx("option", { value: "", children: "选择工具" })].concat(lists.tools.map((item) => n.jsx("option", { value: item.id, children: item.name }, item.id))),
+    })));
+    ((tool && tool.parameters) || []).forEach((param) => {
+      const args = cfg.args || {};
+      body.push(field(param.name + (param.required ? " *" : ""), n.jsx("input", {
+        className: "dfy-input", "aria-label": "参数 " + param.name, placeholder: param.description || "", value: args[param.name] || "",
+        onChange: (event) => set("args", { ...args, [param.name]: event.target.value }),
+      }), varPick((value) => set("args", { ...args, [param.name]: (args[param.name] || "") + value }))));
+    });
+    body.push(check("执行前需要用户确认", "confirm"));
+  }
+  if (type === "iteration") {
+    body.push(line("输入数组", "source", "{{节点.items}}"));
+    body.push(line("收集字段", "outputVar", "{{体节点.文本}}"));
+    body.push(num("最多处理几项", "maxItems", 30, 1, 30));
+  }
+  if (type === "loop") {
+    const mode = cfg.mode === "condition" ? "condition" : "items";
+    body.push(pick("循环方式", "mode", [["condition", "按条件循环"], ["items", "按列表逐项处理（旧版兼容）"]], mode));
+    if (mode === "condition") {
+      body.push(field("循环变量", n.jsxs("div", { children: [
+        (cfg.variables || []).map((item, index) => n.jsxs("div", { style: rowStyle, children: [
+          n.jsxs("div", { style: { display: "flex", gap: 6 }, children: [
+            n.jsx("input", { className: "dfy-input", "aria-label": "变量名", placeholder: "变量名（如 count）", value: item.key || "", onChange: (event) => patchAt("variables", index, { key: event.target.value }) }),
+            n.jsx("input", { className: "dfy-input", "aria-label": "初始值", placeholder: "初始值", value: item.initialValue == null ? "" : item.initialValue, onChange: (event) => patchAt("variables", index, { initialValue: event.target.value }) }),
+            dropButton(() => removeAt("variables", index)),
+          ] }),
+          n.jsxs("div", { style: { display: "flex", gap: 6 }, children: [
+            n.jsxs("select", { className: "dfy-select", "aria-label": "更新方式", value: item.updateMode || "set", onChange: (event) => patchAt("variables", index, { updateMode: event.target.value }), children: [
+              n.jsx("option", { value: "inc", children: "每轮累加" }), n.jsx("option", { value: "set", children: "每轮设为" }),
+            ] }),
+            n.jsx("input", { className: "dfy-input", "aria-label": "更新值", placeholder: item.updateMode === "inc" ? "1" : "{{节点.字段}}", value: item.updateValue == null ? "" : item.updateValue, onChange: (event) => patchAt("variables", index, { updateValue: event.target.value }) }),
+            varPick((value) => patchAt("variables", index, { updateValue: (item.updateValue || "") + value })),
+          ] }),
+        ] }, index)),
+        addButton("添加循环变量", () => {
+          const used = (cfg.variables || []).map((v) => v.key);
+          let at = used.length + 1;
+          while (used.indexOf("v" + at) >= 0) at += 1;
+          push("variables", { key: "v" + at, initialValue: "0", updateMode: "inc", updateValue: "1" });
+        }),
+      ] })));
+      body.push(field("终止条件", n.jsxs("div", { children: [
+        n.jsxs("select", { className: "dfy-select", style: { marginBottom: 6 }, "aria-label": "终止满足方式", value: cfg.breakMatch || "all", onChange: (event) => set("breakMatch", event.target.value), children: [
+          n.jsx("option", { value: "all", children: "全部满足时退出" }), n.jsx("option", { value: "any", children: "任一满足时退出" }),
+        ] }),
+        (cfg.breakConditions || []).map((rule, at) => n.jsxs("div", { style: rowStyle, children: [
+          n.jsxs("div", { style: { display: "flex", gap: 6 }, children: [
+            n.jsx("input", { className: "dfy-input", "aria-label": "终止判断变量", placeholder: "{{循环.count}}", value: rule.left || "", onChange: (event) => patchAt("breakConditions", at, { left: event.target.value }) }),
+            varPick((value) => patchAt("breakConditions", at, { left: (rule.left || "") + value })),
+          ] }),
+          n.jsxs("div", { style: { display: "flex", gap: 6 }, children: [
+            n.jsx("select", { className: "dfy-select", "aria-label": "终止比较方式", value: rule.op || "gte", onChange: (event) => patchAt("breakConditions", at, { op: event.target.value }), children: HUB_OPS.map((op) => n.jsx("option", { value: op[0], children: op[1] }, op[0])) }),
+            rule.op === "empty" || rule.op === "not_empty" ? null : n.jsx("input", { className: "dfy-input", "aria-label": "终止比较值", placeholder: "3", value: rule.right || "", onChange: (event) => patchAt("breakConditions", at, { right: event.target.value }) }),
+            dropButton(() => removeAt("breakConditions", at)),
+          ] }),
+        ] }, at)),
+        addButton("添加终止条件", () => push("breakConditions", { left: "", op: "gte", right: "" })),
+      ] })));
+      body.push(num("最大次数", "maxIterations", 10, 1, 30));
+    } else {
+      body.push(area("循环内容", "source", 70));
+      body.push(pick("拆分方式", "split", [["files", "按上传文件"], ["lines", "按行"], ["blocks", "按空行分段"], ["separator", "按分隔符"], ["json", "JSON 数组"]], "lines"));
+      if (cfg.split === "separator") body.push(line("分隔符", "separator", ""));
+      body.push(num("最多处理几项", "maxItems", 10, 1, 30));
+      body.push(area("每项收集的内容", "collect", 70));
+    }
+  }
+  if (type === "form") {
+    body.push(area("提示语", "prompt", 70));
+    body.push(field("表单字段", n.jsxs("div", { children: [
+      (cfg.fields || []).map((item, index) => n.jsxs("div", { style: rowStyle, children: [
+        n.jsxs("div", { style: { display: "flex", gap: 6 }, children: [
+          n.jsx("input", { className: "dfy-input", "aria-label": "字段名", placeholder: "字段名（如 reason）", value: item.key || "", onChange: (event) => patchAt("fields", index, { key: event.target.value }) }),
+          n.jsx("input", { className: "dfy-input", "aria-label": "显示名", placeholder: "显示名", value: item.label || "", maxLength: 20, onChange: (event) => patchAt("fields", index, { label: event.target.value }) }),
+          dropButton(() => removeAt("fields", index)),
+        ] }),
+        n.jsxs("div", { style: { display: "flex", gap: 6, alignItems: "center" }, children: [
+          n.jsx("select", { className: "dfy-select", "aria-label": "字段类型", value: item.type || "text", onChange: (event) => patchAt("fields", index, { type: event.target.value }), children: HUB_FORM_TYPES.map((t) => n.jsx("option", { value: t[0], children: t[1] }, t[0])) }),
+          n.jsxs("label", { style: { display: "flex", gap: 4, alignItems: "center", fontSize: 12, whiteSpace: "nowrap" }, children: [
+            n.jsx("input", { type: "checkbox", "aria-label": "必填", checked: !!item.required, onChange: (event) => patchAt("fields", index, { required: event.target.checked }) }), "必填",
+          ] }),
+        ] }),
+        item.type === "select" || item.type === "multiselect" ? n.jsx("input", {
+          className: "dfy-input", "aria-label": "选项列表", placeholder: "选项，用顿号分开",
+          value: (item.options || []).join("、"),
+          onChange: (event) => patchAt("fields", index, { options: event.target.value.split(/[、,，]+/).map((s) => s.trim()).filter(Boolean) }),
+        }) : null,
+      ] }, index)),
+      addButton("添加字段", () => {
+        const used = (cfg.fields || []).map((item) => item.key);
+        let at = used.length + 1;
+        while (used.indexOf("field" + at) >= 0) at += 1;
+        push("fields", { key: "field" + at, label: "字段 " + at, type: "text", required: false, options: [] });
+      }),
+    ] })));
+  }
+  if (type === "choice") {
+    body.push(area("提示语", "prompt", 70));
+    body.push(labelList("options", "选项", "选项"));
+    body.push(check("允许用户补充说明", "allowNote"));
+    body.push(num("最多重来几次", "maxRounds", 3, 1, 10));
+  }
+  if (type === "handoff") body.push(area("转人工原因", "reason", 90));
+  if (type === "doc_parse") body.push(n.jsx("p", { className: "faint", children: "读取用户上传的文件，把文字交给后面的节点。没有可填的设置。" }));
+  if (type === "end") body.push(n.jsx("p", { className: "faint", children: "流程在这里结束。" }));
+
+  const flow = window.__hubDraftFlow && window.__hubFlowApp && window.__hubDraftFlow[window.__hubFlowApp.id];
+  const outlets = hubOutletsOf(type, cfg);
+  const targets = flowTargets(node.id);
+  const connected = (handle) => {
+    const edge = ((flow && flow.edges) || []).find((item) => item.source === node.id && (item.sourceHandle || "out") === handle);
+    return edge ? edge.target : "";
+  };
+  const outletRows = outlets.map((outlet) => n.jsxs("div", { style: { display: "flex", gap: 8, alignItems: "center", margin: "6px 0" }, "data-outlet": outlet.id, children: [
+    n.jsx("span", { style: { minWidth: 72, fontSize: 13 }, children: outlet.label }),
+    n.jsxs("select", {
+      className: "dfy-select", "aria-label": outlet.label + "连到", value: connected(outlet.id),
+      onChange: (event) => window.__hubConnectNode(node.id, event.target.value, outlet.id).then(() => setTick((value) => value + 1)).catch((err) => setError(err.message || "没有连上")),
+      children: [n.jsx("option", { value: "", children: "未连接" })].concat(targets.map((item) => n.jsx("option", { value: item.id, children: item.title || "节点" }, item.id))),
+    }),
+  ] }, outlet.id));
+  const outputs = hubNodeOutputs({ type: type, title: title, config: cfg }).filter(Boolean);
+  const commitTitle = () => {
+    const value = title.trim() || HUB_OWN_PANEL[type];
+    setTitle(value);
+    if (window.__hubPatchCanvas) window.__hubPatchCanvas(node.id, { title: value });
+    window.__hubUpdateNode(node.id, (item) => { item.title = value; }).catch((err) => setError(err.message || "没有保存"));
+  };
+  return n.jsxs("div", { className: "dfy", "data-node-panel": type, children: [
+    n.jsxs("div", { className: "dfy-head", children: [
+      n.jsx("input", { className: "dfy-title-input", "aria-label": "节点名称", value: title, onChange: (event) => setTitle(event.target.value), onBlur: commitTitle }),
+      n.jsx("button", { type: "button", className: "dfy-head-btn", "aria-label": "关闭", onClick: () => window.__hubClearSelection && window.__hubClearSelection(), children: "×" }),
+    ] }),
+    n.jsxs("label", { className: "dfy-desc", children: [
+      n.jsx("span", { children: "描述" }),
+      n.jsx("input", { "aria-label": "描述", placeholder: "添加描述…", value: desc, onChange: (event) => setDesc(event.target.value), onBlur: () => window.__hubUpdateNode(node.id, (item) => { item.desc = desc.slice(0, 100); }).catch((err) => setError(err.message || "没有保存")) }),
+    ] }),
+    n.jsxs("div", { className: "dfy-body", children: [
+      body,
+      outputs.length ? field("输出变量", n.jsx("div", { style: { display: "flex", flexWrap: "wrap", gap: 4 }, children: outputs.map((name) => n.jsx("span", { className: "dfy-badge", children: name }, name)) })) : null,
+      type !== "end" && type !== "handoff" ? field("失败时", n.jsxs("select", {
+        className: "dfy-select", "aria-label": "失败时", value: onError,
+        onChange: (event) => {
+          const next = event.target.value === "retry" ? "retry" : "stop";
+          setOnError(next);
+          window.__hubUpdateNode(node.id, (item) => { item.onError = next; }).catch((err) => setError(err.message || "没有保存"));
+        },
+        children: [n.jsx("option", { value: "stop", children: "终止流程并提示" }), n.jsx("option", { value: "retry", children: "自动重试 2 次" })],
+      })) : null,
+      outlets.length ? field("下一步", n.jsx("div", { children: outletRows })) : null,
+      error ? n.jsx("p", { className: "dfy-error", role: "alert", children: error }) : null,
+      n.jsxs("div", { className: "dfy-actions", style: { display: "flex", gap: 8 }, children: [
+        HUB_NO_TRY[type] ? null : n.jsx("button", { type: "button", className: "dfy-secondary", onClick: () => window.__hubTryStep && window.__hubTryStep(node), children: "试这一步" }),
+        n.jsx("button", { type: "button", className: "dfy-secondary", onClick: () => window.__hubDeleteNode(node.id).catch((err) => setError(err.message || "没有删除")), children: "删除节点" }),
+      ] }),
+    ] }),
+  ] });
+}
+window.HubNodePanel = HubNodePanel;
 window.HubLlmPanel = HubLlmPanel;
 
 window.hubGuestPage = hubGuestPage;

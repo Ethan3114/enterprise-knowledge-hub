@@ -89,12 +89,18 @@ def compare(left: str, op: str, right: str) -> bool:
         return right not in left
     if op == "starts_with":
         return left.strip().startswith(right.strip())
-    if op in {"gt", "lt"}:
+    if op in {"gt", "gte", "lt", "lte"}:
         try:
             a, b = float(left), float(right)
         except ValueError:
             a, b = left, right  # type: ignore[assignment]
-        return a > b if op == "gt" else a < b  # type: ignore[operator]
+        if op == "gt":
+            return a > b  # type: ignore[operator]
+        if op == "gte":
+            return a >= b  # type: ignore[operator]
+        if op == "lt":
+            return a < b  # type: ignore[operator]
+        return a <= b  # type: ignore[operator]
     return False
 
 

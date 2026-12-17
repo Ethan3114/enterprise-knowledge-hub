@@ -41,6 +41,9 @@ class FlowRefs:
     knowledge_base_exists: Callable[[str], bool] | None = None
     model_exists: Callable[[str], bool] | None = None
     tool_exists: Callable[[str], bool] | None = None
+    app_published_exists: Callable[[str], bool] | None = None
+    subapp_has_cycle: Callable[[str], bool] | None = None
+    current_app_id: str | None = None
 
 
 def _issue(message: str, node_id: str | None = None, level: str = "error", edge_id: str | None = None) -> dict:
@@ -170,6 +173,15 @@ def _check_node_config(node: dict, refs: FlowRefs, issues: list[dict], flow: dic
             issues.append(_issue(f"{name}的检索问题不能为空", node_id))
     elif kind == "llm":
         _check_llm(node, refs, issues, flow)
+    elif kind == "agent":
+        _check_model(node, refs, issues)
+        if not config["query"].strip():
+            issues.append(_issue(f"{name}的查询内容不能为空", node["id"]))
+        if refs.tool_exists:
+            for tool_id in config["toolIds"]:
+                if not refs.tool_exists(tool_id):
+                    issues.append(_issue(f"{name}选择的工具已被删除，请重新选择", node["id"]))
+                    break
     elif kind == "classify":
         _check_model(node, refs, issues)
         if len(config["categories"]) < 2:
@@ -182,6 +194,25 @@ def _check_node_config(node: dict, refs: FlowRefs, issues: list[dict], flow: dic
             issues.append(_issue(f"{name}还没填要提取哪些信息", node_id))
         if not config["input"].strip():
             issues.append(_issue(f"{name}还没选要从哪段内容里提取", node_id))
+    elif kind == "rewrite":
+        _check_model(node, refs, issues)
+        if not config["query"].strip():
+            issues.append(_issue(f"{name}还没填要优化的问题", node_id))
+    elif kind == "subapp":
+        target_id = str(config.get("appId") or "").strip()
+        if not target_id:
+            issues.append(_issue(f"{name}还没选择要调用的已发布应用", node_id))
+        elif refs.current_app_id and target_id == refs.current_app_id:
+            issues.append(_issue(f"{name}不能调用当前应用本身（会形成递归）", node_id))
+        elif refs.app_published_exists and not refs.app_published_exists(target_id):
+            issues.append(_issue(f"{name}选择的子应用尚未发布或不存在，只能调用已发布版本", node_id))
+        elif refs.subapp_has_cycle and refs.subapp_has_cycle(target_id):
+            issues.append(_issue(f"{name}与目标子应用存在间接递归调用，请解除循环引用", node_id))
+    elif kind == "export":
+        if not config["content"].strip():
+            issues.append(_issue(f"{name}还没填要导出的内容", node_id))
+        if not config["filename"].strip():
+            issues.append(_issue(f"{name}还没填文件名", node_id))
     elif kind == "tool":
         if not config["toolId"]:
             issues.append(_issue(f"{name}还没选工具", node_id))
@@ -202,7 +233,7 @@ def _check_node_config(node: dict, refs: FlowRefs, issues: list[dict], flow: dic
         issues.append(_issue(f"{name}还没写要拼接的内容", node_id))
     elif kind == "reply" and not config["content"].strip():
         issues.append(_issue(f"{name}还没写要回复的内容", node_id))
-    elif kind == "loop":
+    elif kind in ("loop", "iteration"):
         check_node_settings(node, issues)
     elif kind == "code" and "def main" not in config["code"]:
         issues.append(_issue(f"{name}的代码里要定义 main 函数", node_id))
@@ -230,10 +261,12 @@ def _check_variables(
     system_fields = {field for field, _label in SYSTEM_VARIABLES}
     for node in nodes:
         upstream = _ancestors(node["id"], in_edges, ignored)
-        # 循环的「要处理的内容」只在第一次进来时用，那时循环体还没跑过，所以不能引用循环体里的节点。
-        before_loop = _ancestors(node["id"], in_edges, ignored | (back_into_loop or set())) if node["type"] == "loop" else upstream
+        # 循环和迭代的入口输入（要处理的内容 / 输入数组 / 初始变量）只在首次进入时求值，不能引用循环体里的节点。
+        is_ctrl = node["type"] in ("loop", "iteration")
+        before_loop = _ancestors(node["id"], in_edges, ignored | (back_into_loop or set())) if is_ctrl else upstream
         for place, text in NODE_SPECS[node["type"]].texts(node["config"]):
-            upstream_here = before_loop if node["type"] == "loop" and place == "要处理的内容" else upstream
+            is_init_place = is_ctrl and (place in ("要处理的内容", "输入数组") or place.startswith("初始变量「"))
+            upstream_here = before_loop if is_init_place else upstream
             for namespace, field in VARIABLE_REF.findall(text or ""):
                 ref = f"{{{{{namespace}.{field}}}}}"
                 if namespace == SYSTEM_NS:
@@ -246,7 +279,7 @@ def _check_variables(
                     source = by_title.get(namespace)
                     if source is None:
                         issues.append(_issue(f"{_name(node)}的{place}里写了{ref}，但流程里没有叫「{namespace}」的节点", node["id"]))
-                    elif source["id"] not in upstream_here and not (source["id"] == node["id"] and node["type"] == "loop" and place != "要处理的内容"):
+                    elif source["id"] not in upstream_here and not (source["id"] == node["id"] and is_ctrl and not is_init_place):
                         issues.append(
                             _issue(f"{_name(node)}的{place}里引用了{ref}，但「{namespace}」不在它前面，运行到这里时还没有这个值", node["id"])
                         )
@@ -362,7 +395,7 @@ def validate_flow(flow: dict, refs: FlowRefs | None = None) -> list[dict]:
     allowed_back: set[str] = set()
     for edge in back_edges:
         source, target = by_id[edge["source"]], by_id[edge["target"]]
-        if source["type"] == "choice" or target["type"] == "loop":
+        if source["type"] == "choice" or target["type"] in ("loop", "iteration"):
             allowed_back.add(edge["id"])
         else:
             issues.append(
@@ -394,7 +427,7 @@ def validate_flow(flow: dict, refs: FlowRefs | None = None) -> list[dict]:
     loop_bodies = check_control_flow(
         flow, out_edges, lambda node_id: _ancestors(node_id, in_edges, {edge["id"] for edge in back_edges}), issues
     )
-    back_into_loop = {edge["id"] for edge in back_edges if by_id[edge["target"]]["type"] == "loop"}
+    back_into_loop = {edge["id"] for edge in back_edges if by_id[edge["target"]]["type"] in ("loop", "iteration")}
     _check_variables(nodes, in_edges, set(), global_keys, issues, loop_bodies, back_into_loop)
     return issues
 
@@ -416,6 +449,8 @@ def _handle_label(node: dict, handle: str) -> str:
                 return category["label"]
     if node["type"] == "loop":
         return {"body": "循环体", "done": "完成后"}.get(handle, handle)
+    if node["type"] == "iteration":
+        return {"body": "迭代体", "done": "完成后"}.get(handle, handle)
     return handle
 
 

@@ -38,8 +38,8 @@ SYSTEM_VARIABLES = [
 
 NODE_TYPES = (
     "start", "start_placeholder", "trigger_schedule", "trigger_webhook", "note",
-    "form", "choice", "knowledge", "doc_parse", "llm", "classify", "extract", "tool",
-    "branch", "text_join", "reply", "handoff", "end", "loop",
+    "form", "choice", "knowledge", "doc_parse", "llm", "agent", "classify", "extract", "rewrite", "tool", "subapp", "export",
+    "branch", "text_join", "reply", "handoff", "end", "loop", "iteration",
     "code", "http", "assigner", "aggregator", "list_op",
 )
 # 能当流程入口的节点。用户输入最多一个；定时和 Webhook 可以再加。谁被触发，就从谁往后跑。
@@ -49,7 +49,8 @@ START_PRESETS = ("用户问题", "上传文件")
 # 比较运算：左值 op 右值。empty / not_empty 不需要右值。
 OPERATORS = {
     "eq": "等于", "ne": "不等于", "contains": "包含", "not_contains": "不包含",
-    "starts_with": "开头是", "gt": "大于", "lt": "小于", "empty": "为空", "not_empty": "不为空",
+    "starts_with": "开头是", "gt": "大于", "gte": "大于等于", "lt": "小于", "lte": "小于等于",
+    "empty": "为空", "not_empty": "不为空",
 }
 NO_RIGHT_OPERATORS = {"empty", "not_empty"}
 ELSE_HANDLE = "else"
@@ -371,6 +372,21 @@ class LlmConfig(_Config):
         return value
 
 
+class AgentConfig(_Config):
+    """Agent：让模型按指令和问题自主决定是否调用工具，多步推理后给出回复。"""
+
+    model_config_id: str | None = None
+    instruction: str = Field(default="", max_length=4000)
+    query: str = Field(default="{{开始.用户问题}}", max_length=4000)
+    tool_ids: list[str] = Field(default_factory=list, max_length=12)
+    max_steps: int = Field(default=5, ge=1, le=20)
+
+    @field_validator("tool_ids")
+    @classmethod
+    def _unique_tools(cls, value: list[str]) -> list[str]:
+        return list(dict.fromkeys(item for item in value if item))
+
+
 class Category(_Config):
     id: str = Field(pattern=r"^[A-Za-z0-9_-]{1,40}$")
     label: str = Field(min_length=1, max_length=20)
@@ -394,6 +410,7 @@ class ClassifyConfig(_Config):
 
 class ExtractField(_Config):
     key: str = Field(pattern=r"^[\w\u4e00-\u9fff]{1,30}$")
+    type: Literal["string", "number", "integer", "boolean", "array", "object"] = "string"
     hint: str = Field(default="", max_length=100)
 
 
@@ -410,6 +427,44 @@ class ExtractConfig(_Config):
         if len({item.key for item in value}) != len(value):
             raise ValueError("要提取的项名称不能重复")
         return value
+
+
+class RewriteConfig(_Config):
+    """问题优化：结合历史对话和改写提示词，把追问或省略句改写成独立的检索问题。"""
+
+    model_config_id: str | None = None
+    query: str = Field(default="{{开始.用户问题}}", max_length=2000)
+    use_history: bool = True
+    history_turns: int = Field(default=6, ge=1, le=20)
+    prompt: str = Field(
+        default="结合历史对话补全当前问题中的省略和指代，输出一个语义完整的独立检索问题。只输出改写后的问题，不要解释。",
+        max_length=2000,
+    )
+
+
+class SubappConfig(_Config):
+    """子应用：调用当前用户有权使用的已发布应用，传进问题和输入字段，取回运行结果。"""
+
+    app_id: str | None = None
+    question: str = Field(default="{{开始.用户问题}}", max_length=4000)
+    fields: dict[str, str] = Field(default_factory=dict)
+
+    @field_validator("fields")
+    @classmethod
+    def _limit_fields(cls, value: dict[str, str]) -> dict[str, str]:
+        if len(value) > 20 or any(len(str(item)) > 2000 for item in value.values()):
+            raise ValueError("子应用映射字段太多或太长")
+        return {str(k): str(v) for k, v in value.items()}
+
+
+class ExportConfig(_Config):
+    """导出文件：真实生成 Word（docx）、PDF（pdf）或 Excel（xlsx）并提供受权下载链接。"""
+
+    format: Literal["docx", "pdf", "xlsx"] = "docx"
+    template: Literal["report", "table", "plain"] = "report"
+    title: str = Field(default="", max_length=200)
+    content: str = Field(default="", max_length=20000)
+    filename: str = Field(default="导出文档", max_length=100)
 
 
 class ToolConfig(_Config):
@@ -429,7 +484,7 @@ class ToolConfig(_Config):
 
 class Rule(_Config):
     left: str = Field(default="", max_length=500)
-    op: Literal["eq", "ne", "contains", "not_contains", "starts_with", "gt", "lt", "empty", "not_empty"] = "eq"
+    op: Literal["eq", "ne", "contains", "not_contains", "starts_with", "gt", "gte", "lt", "lte", "empty", "not_empty"] = "eq"
     right: str = Field(default="", max_length=500)
 
 
@@ -486,19 +541,51 @@ LOOP_MAX_ITEMS = 30
 # 循环里每一项自己的变量：只能在循环体里用。结果类变量要等循环结束后才有完整的值。
 LOOP_ITEM_FIELDS = ("当前项", "当前项名称", "序号")
 LOOP_RESULT_FIELDS = ("总数", "结果", "已处理数")
+ITERATION_ITEM_FIELDS = ("当前项", "索引")
+ITERATION_RESULT_FIELDS = ("结果", "总数", "已处理数")
+_NAME = r"^[\w\u4e00-\u9fff]{1,30}$"
+
+
+class LoopVariableDef(_Config):
+    """条件循环里的一个状态变量：初始值在首次进入时求值，每轮结束后按 updateMode/updateValue 更新。"""
+
+    key: str = Field(pattern=_NAME)
+    initial_value: str = Field(default="", max_length=2000)
+    update_mode: Literal["set", "inc"] = "set"
+    update_value: str = Field(default="", max_length=2000)
 
 
 class LoopConfig(_Config):
-    """循环：把一份内容拆成多项，每一项都把「循环体」里的节点跑一遍，最后汇总每一项的收集内容，从「完成后」出口继续。"""
+    """循环：兼容旧版按文件/按行/按数组逐项处理（mode=items），并支持条件循环（mode=condition）。"""
 
+    mode: Literal["items", "condition"] = "items"
     source: str = Field(default="", max_length=8000)
     split: Literal["files", "lines", "blocks", "separator", "json"] = "files"
     separator: str = Field(default="", max_length=20)
     max_items: int = Field(default=10, ge=1, le=LOOP_MAX_ITEMS)
     collect: str = Field(default="", max_length=4000)
+    variables: list[LoopVariableDef] = Field(default_factory=list, max_length=12)
+    break_match: Literal["all", "any"] = "all"
+    break_conditions: list[Rule] = Field(default_factory=list, max_length=10)
+    max_iterations: int = Field(default=10, ge=1, le=LOOP_MAX_ITEMS)
+
+    @field_validator("variables")
+    @classmethod
+    def _unique_variables(cls, value: list[LoopVariableDef]) -> list[LoopVariableDef]:
+        keys = [item.key for item in value]
+        if len(set(keys)) != len(keys):
+            raise ValueError("循环变量名不能重复")
+        if any(key in {"执行次数", "轮次"} for key in keys):
+            raise ValueError("「执行次数」和「轮次」由系统提供，不能当作自定义循环变量名")
+        return value
 
 
-_NAME = r"^[\w\u4e00-\u9fff]{1,30}$"
+class IterationConfig(_Config):
+    """独立迭代：接收上游 JSON 数组，对每项执行迭代体，按输入顺序收集结果数组。"""
+
+    source: str = Field(default="", max_length=8000)
+    output_var: str = Field(default="", max_length=4000)
+    max_items: int = Field(default=30, ge=1, le=LOOP_MAX_ITEMS)
 
 
 class CodeConfig(_Config):
@@ -654,6 +741,13 @@ def _llm_texts(config: dict) -> list[tuple[str, str]]:
     return rows
 
 
+def _subapp_texts(config: dict) -> list[tuple[str, str]]:
+    rows = [("输入问题", config.get("question", ""))]
+    for key, value in (config.get("fields") or {}).items():
+        rows.append((f"字段「{key}」", value))
+    return rows
+
+
 def _tool_texts(config: dict) -> list[tuple[str, str]]:
     return [(f"参数「{key}」", value) for key, value in config.get("args", {}).items()]
 
@@ -665,6 +759,25 @@ def _branch_texts(config: dict) -> list[tuple[str, str]]:
             result.append((f"条件「{condition['label']}」的判断对象", rule.get("left", "")))
             result.append((f"条件「{condition['label']}」的比较值", rule.get("right", "")))
     return result
+
+
+def _loop_outputs(config: dict) -> list[str]:
+    if config.get("mode") == "condition":
+        return ["执行次数", "轮次", *[item["key"] for item in config.get("variables", [])]]
+    return [*LOOP_ITEM_FIELDS, *LOOP_RESULT_FIELDS]
+
+
+def _loop_texts(config: dict) -> list[tuple[str, str]]:
+    if config.get("mode") == "condition":
+        rows: list[tuple[str, str]] = []
+        for item in config.get("variables", []):
+            rows.append((f"初始变量「{item['key']}」", item.get("initialValue", "")))
+            rows.append((f"每轮更新「{item['key']}」", item.get("updateValue", "")))
+        for rule in config.get("breakConditions", []):
+            rows.append(("终止条件判断对象", rule.get("left", "")))
+            rows.append(("终止条件比较值", rule.get("right", "")))
+        return rows
+    return [("要处理的内容", config.get("source", "")), ("每一项的收集内容", config.get("collect", ""))]
 
 
 NODE_SPECS: dict[str, NodeSpec] = {
@@ -686,6 +799,10 @@ NODE_SPECS: dict[str, NodeSpec] = {
     ),
     "doc_parse": NodeSpec("文档解析", DocParseConfig, False, _single, lambda c: ["文档内容", "文件名"], _no_text),
     "llm": NodeSpec("LLM", LlmConfig, False, _single, _llm_outputs, _llm_texts),
+    "agent": NodeSpec(
+        "Agent", AgentConfig, False, _single, lambda c: ["text"],
+        lambda c: [("系统指令", c.get("instruction", "")), ("查询内容", c.get("query", ""))],
+    ),
     "classify": NodeSpec(
         "问题分类", ClassifyConfig, False,
         lambda c: [item["id"] for item in c.get("categories", [])], lambda c: ["分类"],
@@ -695,7 +812,16 @@ NODE_SPECS: dict[str, NodeSpec] = {
         "信息提取", ExtractConfig, False, _single, lambda c: [item["key"] for item in c.get("fields", [])],
         lambda c: [("待提取内容", c.get("input", ""))],
     ),
+    "rewrite": NodeSpec(
+        "问题优化", RewriteConfig, False, _single, lambda c: ["改写问题"],
+        lambda c: [("当前问题", c.get("query", "")), ("改写提示词", c.get("prompt", ""))],
+    ),
     "tool": NodeSpec("调用工具", ToolConfig, False, _single, lambda c: ["结果"], _tool_texts),
+    "subapp": NodeSpec("子应用", SubappConfig, False, _single, lambda c: ["回答", "引用数量"], _subapp_texts),
+    "export": NodeSpec(
+        "导出文件", ExportConfig, False, _single, lambda c: ["文件链接", "文件名", "文件格式", "文件编号"],
+        lambda c: [("文档标题", c.get("title", "")), ("导出内容", c.get("content", "")), ("文件名", c.get("filename", ""))],
+    ),
     "branch": NodeSpec(
         "条件分支", BranchConfig, False,
         lambda c: [item["id"] for item in c.get("conditions", [])] + [ELSE_HANDLE],
@@ -709,8 +835,12 @@ NODE_SPECS: dict[str, NodeSpec] = {
     "end": NodeSpec("结束", EndConfig, True, _none, _none, _no_text),
     "loop": NodeSpec(
         "循环", LoopConfig, False, lambda c: [LOOP_BODY_HANDLE, LOOP_DONE_HANDLE],
-        lambda c: [*LOOP_ITEM_FIELDS, *LOOP_RESULT_FIELDS],
-        lambda c: [("要处理的内容", c.get("source", "")), ("每一项的收集内容", c.get("collect", ""))],
+        _loop_outputs, _loop_texts,
+    ),
+    "iteration": NodeSpec(
+        "迭代", IterationConfig, False, lambda c: [LOOP_BODY_HANDLE, LOOP_DONE_HANDLE],
+        lambda c: [*ITERATION_ITEM_FIELDS, *ITERATION_RESULT_FIELDS],
+        lambda c: [("输入数组", c.get("source", "")), ("收集字段", c.get("outputVar", ""))],
     ),
     "code": NodeSpec(
         "代码", CodeConfig, False, _single, lambda c: list(c.get("outputs") or ["结果"]),

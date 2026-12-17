@@ -14,6 +14,7 @@ from collections.abc import Iterator
 from .errors import AppError
 from .flow_exec_common import ExecContext, NodeResult, clip
 from .flow_nodes import LOOP_BODY_HANDLE, LOOP_DONE_HANDLE, LOOP_MAX_ITEMS
+from .flow_vars import compare
 
 # 每一项收集到的结果之间的分隔线（汇总成「结果」时用）。
 RESULT_SEPARATOR = "\n\n---\n\n"
@@ -74,9 +75,81 @@ def split_items(text: str, split: str, separator: str, file_names: list[str]) ->
     return [{"name": f"第 {number} 项", "text": part} for number, part in enumerate(cleaned, 1)]
 
 
-def run_loop(ctx: ExecContext, node: dict) -> Iterator[dict]:
-    """第一次进来拆分；以后每次进来先收集上一项；然后处理下一项或收尾。"""
+def _add_number(base: str, delta: str) -> str:
+    try:
+        a = float(base or "0")
+        b = float(delta or "1")
+    except ValueError as error:
+        raise AppError(f"循环变量数值累加失败：「{base}」+「{delta}」不是数字") from error
+    total = a + b
+    return str(int(total)) if total.is_integer() else str(total)
+
+
+def _break_matched(ctx: ExecContext, config: dict) -> bool:
+    rules = config.get("breakConditions") or []
+    if not rules:
+        return False
+    checks = [compare(ctx.pool.render(rule["left"]), rule["op"], ctx.pool.render(rule["right"])) for rule in rules]
+    return any(checks) if config.get("breakMatch") == "any" else all(checks)
+
+
+def _run_condition_loop(ctx: ExecContext, node: dict) -> Iterator[dict]:
+    """条件循环：初始化变量，每轮执行循环体后更新变量，满足终止条件或达到最大次数后从「完成后」退出。"""
     config = node["config"]
+    loops = ctx.state.setdefault("loops", {})
+    progress = loops.get(node["id"])
+    limit = min(int(config.get("maxIterations") or 10), LOOP_MAX_ITEMS)
+    var_defs = config.get("variables") or []
+    if progress is None:
+        variables = {item["key"]: ctx.pool.render(item.get("initialValue", "")) for item in var_defs}
+        progress = {"mode": "condition", "iterations": 0, "vars": variables}
+        loops[node["id"]] = progress
+        outputs = {"执行次数": "0", "轮次": "0", **variables}
+        ctx.pool.set(node["id"], outputs)
+        if _break_matched(ctx, config):
+            loops.pop(node["id"], None)
+            return NodeResult(outputs, LOOP_DONE_HANDLE, detail="初始即满足终止条件，执行 0 次", output=json.dumps(outputs, ensure_ascii=False))
+    else:
+        variables = dict(progress["vars"])
+        for item in var_defs:
+            key = item["key"]
+            if item.get("updateMode") == "inc":
+                step = ctx.pool.render(item.get("updateValue") or "1").strip() or "1"
+                variables[key] = _add_number(variables.get(key, "0"), step)
+            else:
+                raw_expr = item.get("updateValue") or ""
+                if raw_expr != "":
+                    variables[key] = ctx.pool.render(raw_expr)
+        progress["vars"] = variables
+        progress["iterations"] = int(progress["iterations"]) + 1
+        done_count = progress["iterations"]
+        outputs = {"执行次数": str(done_count), "轮次": str(done_count), **variables}
+        ctx.pool.set(node["id"], outputs)
+        if _break_matched(ctx, config):
+            loops.pop(node["id"], None)
+            return NodeResult(
+                outputs, LOOP_DONE_HANDLE,
+                detail=f"第 {done_count} 轮满足终止条件，已退出",
+                output=clip(json.dumps(outputs, ensure_ascii=False)),
+            )
+        if done_count >= limit:
+            loops.pop(node["id"], None)
+            return NodeResult(
+                outputs, LOOP_DONE_HANDLE,
+                detail=f"达到最大次数 {limit}，已退出",
+                output=clip(json.dumps(outputs, ensure_ascii=False)),
+            )
+    next_round = int(progress["iterations"]) + 1
+    outputs = {"执行次数": str(progress["iterations"]), "轮次": str(next_round), **progress["vars"]}
+    return NodeResult(outputs, LOOP_BODY_HANDLE, detail=f"第 {next_round}/{limit} 轮", output=clip(json.dumps(outputs, ensure_ascii=False)))
+    yield
+
+
+def run_loop(ctx: ExecContext, node: dict) -> Iterator[dict]:
+    """第一次进来拆分；以后每次进来先收集上一项；然后处理下一项或收尾。条件模式走 _run_condition_loop。"""
+    config = node["config"]
+    if config.get("mode") == "condition":
+        return (yield from _run_condition_loop(ctx, node))
     loops = ctx.state.setdefault("loops", {})
     progress = loops.get(node["id"])
     if progress is None:
@@ -105,4 +178,46 @@ def run_loop(ctx: ExecContext, node: dict) -> Iterator[dict]:
         "结果": "", "已处理数": str(index),
     }
     return NodeResult(outputs, LOOP_BODY_HANDLE, detail=f"第 {index + 1}/{total} 项：{clip(item['name'], 40)}", output=clip(item["text"]))
+    yield
+
+
+def run_iteration(ctx: ExecContext, node: dict) -> Iterator[dict]:
+    """独立迭代：接收上游 JSON 数组，对每项执行迭代体，按输入顺序收集为 JSON 数组输出。"""
+    config = node["config"]
+    iterations = ctx.state.setdefault("iterations", {})
+    progress = iterations.get(node["id"])
+    if progress is None:
+        raw = ctx.pool.render(config["source"]).strip()
+        if not raw:
+            data: list = []
+        else:
+            try:
+                data = json.loads(raw)
+            except ValueError as error:
+                raise AppError("迭代的输入不是合法的 JSON 数组") from error
+            if not isinstance(data, list):
+                raise AppError("迭代的输入不是合法的 JSON 数组")
+        limit = min(int(config["maxItems"]), LOOP_MAX_ITEMS)
+        if len(data) > limit:
+            raise AppError(f"输入数组有 {len(data)} 项，超过了「{node['title']}」上限 {limit} 项")
+        items = [item if isinstance(item, str) else json.dumps(item, ensure_ascii=False) for item in data]
+        progress = {"items": items, "index": 0, "results": []}
+        iterations[node["id"]] = progress
+    else:
+        collected = ctx.pool.render(config["outputVar"])
+        progress["results"].append(collected)
+        progress["index"] += 1
+    items, index = progress["items"], progress["index"]
+    total = len(items)
+    if index >= total:
+        iterations.pop(node["id"], None)
+        result_json = json.dumps(progress["results"], ensure_ascii=False)
+        outputs = {"当前项": "", "索引": str(total), "总数": str(total), "结果": result_json, "已处理数": str(total)}
+        detail = f"迭代完成：共 {total} 项" if total else "输入数组为空，直接进入「完成后」"
+        return NodeResult(outputs, LOOP_DONE_HANDLE, detail=detail, output=clip(result_json) or detail)
+    outputs = {
+        "当前项": items[index], "索引": str(index), "总数": str(total),
+        "结果": "[]", "已处理数": str(index),
+    }
+    return NodeResult(outputs, LOOP_BODY_HANDLE, detail=f"迭代第 {index + 1}/{total} 项（索引 {index}）", output=clip(items[index]))
     yield

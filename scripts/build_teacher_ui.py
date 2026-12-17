@@ -336,6 +336,54 @@ REPLACEMENTS = [
         'window.__hubClearSelection=()=>x(null);',
         'window.__hubClearSelection=()=>x(null);window.__hubPatchCanvas=(id,patch)=>Z([id],patch);',
     ),
+    (
+        'o=e.data.kind,[c,d]=k.useState(8e3)',
+        'o=window.__hubOwnPanel&&window.__hubOwnPanel(e)?"hubown":e.data.kind,[c,d]=k.useState(8e3)',
+    ),
+    ('className:o==="llm"?"dfy-shell":""', 'className:o==="llm"||o==="hubown"?"dfy-shell":""'),
+    ('o==="llm"?null:n.jsxs("div",{className:"row"', 'o==="llm"||o==="hubown"?null:n.jsxs("div",{className:"row"'),
+    ('o==="llm"?null:n.jsx("p"', 'o==="llm"||o==="hubown"?null:n.jsx("p"'),
+    (
+        'o==="llm"?null:n.jsxs(n.Fragment,{children:[n.jsx("div",{className:"divider"})',
+        'o==="llm"||o==="hubown"?null:n.jsxs(n.Fragment,{children:[n.jsx("div",{className:"divider"})',
+    ),
+    ('o!=="start"&&o!=="sys"&&o!=="llm"?', 'o!=="start"&&o!=="sys"&&o!=="llm"&&o!=="hubown"?'),
+    (
+        'o==="note"?n.jsx(window.HubNotePanel,{node:e}):',
+        'o==="hubown"?n.jsx(window.HubNodePanel,{node:e}):o==="note"?n.jsx(window.HubNotePanel,{node:e}):',
+    ),
+    (
+        '{kind:"answer",name:"指定回复",icon:Ej,color:"#12b76a",cat:"基础",desc:"向用户输出固定或拼接的内容",dev:"todo"}',
+        '{kind:"answer",name:"指定回复",icon:Ej,color:"#12b76a",cat:"基础",desc:"向用户输出固定或拼接的内容",dev:"todo"},{kind:"end",name:"结束",icon:Ej,color:"#12b76a",cat:"基础",desc:"流程在这里结束",dev:"ready"}',
+    ),
+    (
+        '{kind:"var",name:"变量更新",icon:Uj,color:"#f79009",cat:"逻辑",desc:"修改全局或节点变量",dev:"todo"}',
+        '{kind:"var",name:"变量更新",icon:Uj,color:"#f79009",cat:"逻辑",desc:"修改全局或节点变量",dev:"todo"},{kind:"aggregator",name:"变量聚合",icon:Uj,color:"#f79009",cat:"逻辑",desc:"把多条分支的输出汇总成一个变量",dev:"ready"},{kind:"list_op",name:"列表操作",icon:ex,color:"#f79009",cat:"逻辑",desc:"对 JSON 数组筛选、排序和截取",dev:"ready"}',
+    ),
+    (
+        '{kind:"loop",name:"循环",icon:Aj,color:"#f79009",cat:"逻辑",desc:"对数组逐项执行子流程",dev:"todo"}',
+        '{kind:"iteration",name:"迭代",icon:Aj,color:"#0e9384",cat:"逻辑",desc:"对数组逐项执行并按顺序收集结果数组",dev:"ready"},{kind:"loop",name:"循环",icon:Aj,color:"#f79009",cat:"逻辑",desc:"对数组逐项执行子流程",dev:"todo"}',
+    ),
+    (
+        '{kind:"choice",name:"用户选择",icon:Nj,color:"#dd2590",cat:"交互",desc:"暂停流程，让用户确认或选择",dev:"todo"}',
+        '{kind:"choice",name:"用户选择",icon:Nj,color:"#dd2590",cat:"交互",desc:"暂停流程，让用户确认或选择",dev:"todo"},{kind:"handoff",name:"转人工",icon:vl,color:"#dd2590",cat:"交互",desc:"结束流程并转接人工客服",dev:"ready"}',
+    ),
+    (
+        's.kind==="ifelse"?p===0?"IF":"ELSE":`#${p+1}`',
+        's.kind==="ifelse"?(p===s.branches.length-1?"ELSE":p===0?"IF":"ELIF"):`#${p+1}`',
+    ),
+    (
+        'P=k.useCallback(_=>f(L=>Vg({..._,id:`${_.source}-${_.sourceHandle??"o"}-${_.target}`},L)),[f])',
+        'P=k.useCallback(_=>{if(window.__hubConnectCanvas&&window.__hubConnectCanvas(_))return;f(L=>Vg({..._,id:`${_.source}-${_.sourceHandle??"o"}-${_.target}`},L))},[f])',
+    ),
+    (
+        'onEdgesChange:p,onConnect:P,',
+        'onEdgesChange:p,onEdgesDelete:_=>window.__hubDeleteCanvasEdges&&window.__hubDeleteCanvasEdges(_),onConnect:P,',
+    ),
+    (
+        's("当前流程未配置系统节点")',
+        'window.__hubOpenGlobals?window.__hubOpenGlobals():s("当前流程未配置系统节点")',
+    ),
 ]
 
 RENDER = 'dv.createRoot(document.getElementById("root")).render(n.jsx(k.StrictMode,{children:n.jsx(I2,{children:n.jsx(Qj,{children:n.jsx(Gj,{children:n.jsx(CE,{})})})})}));'

@@ -24,14 +24,16 @@ from collections.abc import Iterator
 from . import guardrails
 from .app_engine import FORBIDDEN_ANSWER, TurnOutput, TurnPlan
 from .errors import AppError, redact
-from .flow_exec_ai import run_classify, run_doc_parse, run_extract, run_knowledge, run_llm
+from .flow_exec_ai import run_agent, run_classify, run_doc_parse, run_extract, run_knowledge, run_llm, run_rewrite
 from .flow_exec_basic import run_branch, run_end, run_handoff, run_reply, run_start, run_text_join
 from .flow_exec_code import run_code
+from .flow_exec_export import run_export
+from .flow_exec_subapp import run_subapp
 from .flow_exec_trigger import run_schedule, run_webhook
 from .flow_exec_common import ExecContext, NodeResult, clip, speak
 from .flow_exec_extra import run_aggregator, run_assigner, run_list_op
 from .flow_exec_http import run_http
-from .flow_exec_loop import MAX_FLOW_STEPS, run_loop
+from .flow_exec_loop import MAX_FLOW_STEPS, run_iteration, run_loop
 from .flow_exec_tool import guest_policy, load_tool, run_tool_node, tool_args
 from .flow_nodes import ENTRY_TYPES
 from .tool_runner import needs_confirm_by_default
@@ -41,10 +43,11 @@ from .process_steps import StepLog
 
 EXECUTORS = {
     "start": run_start, "trigger_schedule": run_schedule, "trigger_webhook": run_webhook,
-    "knowledge": run_knowledge, "doc_parse": run_doc_parse, "llm": run_llm,
-    "classify": run_classify, "extract": run_extract, "branch": run_branch, "text_join": run_text_join,
+    "knowledge": run_knowledge, "doc_parse": run_doc_parse, "llm": run_llm, "agent": run_agent,
+    "classify": run_classify, "extract": run_extract, "rewrite": run_rewrite,
+    "subapp": run_subapp, "export": run_export, "branch": run_branch, "text_join": run_text_join,
     "reply": run_reply, "handoff": run_handoff, "end": run_end,
-    "loop": run_loop,
+    "loop": run_loop, "iteration": run_iteration,
     "code": run_code, "http": run_http, "assigner": run_assigner, "aggregator": run_aggregator, "list_op": run_list_op,
 }
 MAX_RETRIES = 2
@@ -221,7 +224,7 @@ class FlowRun:
         for edge in self.out_edges.get(node["id"], []):
             if edge["sourceHandle"] != handle:
                 continue
-            if edge["id"] in self.back_ids and self.nodes[edge["target"]]["type"] != "loop":
+            if edge["id"] in self.back_ids and self.nodes[edge["target"]]["type"] not in ("loop", "iteration"):
                 rounds = self.state["rounds"].get(node["id"], 0) + 1
                 self.state["rounds"][node["id"]] = rounds
                 limit = node["config"].get("maxRounds", 3)

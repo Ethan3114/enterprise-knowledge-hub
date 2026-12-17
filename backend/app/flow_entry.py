@@ -39,7 +39,7 @@ def knowledge_base_ids(flow: dict) -> list[str]:
 
 def _model_label(flow: dict) -> str:
     for node in flow["nodes"]:
-        model_id = node["config"].get("modelConfigId") if node["type"] in ("llm", "classify", "extract") else None
+        model_id = node["config"].get("modelConfigId") if node["type"] in ("llm", "classify", "extract", "rewrite", "agent") else None
         bundle = get_model_bundle(model_id) if model_id else None
         if bundle:
             return bundle[1]["display_name"]
@@ -59,9 +59,9 @@ def _history(rows: list[dict]) -> list[dict]:
     return pairs[-HISTORY_PAIRS * 2:]
 
 
-def ensure_runnable(flow: dict) -> None:
-    """运行前再查一遍流程：发布之后模型、知识库、工具可能被删了。"""
-    problems = errors_only(validate_flow(flow, live_refs()))
+def ensure_runnable(flow: dict, app_id: str | None = None) -> None:
+    """运行前再查一遍流程：发布之后模型、知识库、工具、子应用可能被删了。"""
+    problems = errors_only(validate_flow(flow, live_refs(app_id)))
     if problems:
         shown = "；".join(item["message"] for item in problems[:3])
         more = f" 等共 {len(problems)} 处问题" if len(problems) > 3 else ""
@@ -73,7 +73,7 @@ def prepare(app: dict, config: dict, *, question: str, fields: dict, upload_ids:
     flow = config["flow"]
     if not any(node["type"] == "start" for node in flow["nodes"]):
         raise AppError("这个流程没有「用户输入」，不能从对话或整体调试开始。定时和 Webhook 会各自触发。")
-    ensure_runnable(flow)
+    ensure_runnable(flow, app.get("id"))
     request_text = build_request_text(config, fields, question)
     plan = TurnPlan(
         app, config, fields, request_text, knowledge_base_ids(flow), {}, {"id": "", "display_name": _model_label(flow)},
@@ -186,7 +186,7 @@ def iter_trigger_run(app: dict, config: dict, version: int, user, *, mode: str, 
                      trigger_at: str = "", webhook: dict | None = None) -> Iterator[dict]:
     """定时或 Webhook 另开的一次运行。没有人在场，表单和选择自动作答。"""
     flow = config["flow"]
-    ensure_runnable(flow)
+    ensure_runnable(flow, app.get("id"))
     plan = TurnPlan(
         app, config, {}, label, knowledge_base_ids(flow), {}, {"id": "", "display_name": _model_label(flow)},
         user, version, log_channel=mode,

@@ -207,6 +207,7 @@ def stream_agent(
     *,
     temperature: float = 0.2,
     max_tokens: int | None = None,
+    extra_body: dict | None = None,
 ) -> Iterator[tuple[str, object]]:
     """带工具的一次模型调用（function calling）。
 
@@ -217,7 +218,7 @@ def stream_agent(
     """
     import uuid
 
-    llm = chat_model(provider, model, temperature=temperature, max_tokens=max_tokens)
+    llm = chat_model(provider, model, temperature=temperature, max_tokens=max_tokens, extra_body=extra_body)
     if tools:
         llm = llm.bind_tools(tools)
     merged = None

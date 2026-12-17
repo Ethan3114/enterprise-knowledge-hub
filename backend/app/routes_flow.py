@@ -12,6 +12,7 @@
 """
 
 from fastapi import APIRouter, Depends, Request
+from fastapi.responses import FileResponse
 from pydantic import BaseModel, ConfigDict, Field
 
 from . import access
@@ -20,6 +21,7 @@ from .auth import User, current_user, require_role
 from .errors import AppError
 from .flow_debug import debug_node
 from .flow_entry import iter_flow_debug, public_run
+from .flow_exec_export import load_export_file
 from .flow_service import check_flow
 from .flow_store import get_run, list_runs
 from .routes_apps import _editable_row, _sse
@@ -55,7 +57,7 @@ def validate_app_flow(
     row = _editable_row(app_id, user)
     if row["type"] not in CANVAS_TYPES:
         raise AppError("只有 Chat Flow 或 Workflow 应用有流程图")
-    issues = check_flow(payload.flow)
+    issues = check_flow(payload.flow, app_id=app_id)
     return {"issues": issues, "ok": not any(item["level"] == "error" for item in issues)}
 
 
@@ -107,3 +109,10 @@ def read_flow_run(run_id: str, user: User = Depends(current_user)) -> dict:
             raise AppError("这次运行不存在", 404)
         _editable_row(row["app_id"], user)
     return public_run(row)
+
+
+@router.get("/flow-exports/{export_id}")
+def download_flow_export(export_id: str, user: User = Depends(current_user)) -> FileResponse:
+    """导出文件下载：校验登录态与文件归属/应用编辑权限。"""
+    path, meta = load_export_file(export_id, user)
+    return FileResponse(path, media_type=meta["mimeType"], filename=meta["filename"])

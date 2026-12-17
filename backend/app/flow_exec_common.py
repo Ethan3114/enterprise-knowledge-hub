@@ -98,9 +98,20 @@ def stream_messages(ctx: ExecContext, model_id: str | None, messages: list, *,
     return "".join(pieces).strip(), box
 
 
+def no_thinking_extra(provider: dict, model: dict) -> dict | None:
+    """模型规则支持 thinking 开关时，在短输出/结构化/工具调用场景关闭思考，避免思考占满预算或中断工具轮次。"""
+    from .model_params import rules_for
+
+    names = {rule["name"] for rule in rules_for(provider["kind"], model["model_id"])["rules"]}
+    if "thinking" in names:
+        return {"thinking": {"type": "disabled"}}
+    return None
+
+
 def stream_model(ctx: ExecContext, model_id: str | None, system: str, prompt: str, *,
                  temperature: float, max_tokens: int | None, history: list[dict] | None = None,
-                 preview_node: str | None = None) -> Iterator[dict]:
+                 preview_node: str | None = None, response_format: dict | None = None,
+                 extra_body: dict | None = None, disable_thinking: bool = False) -> Iterator[dict]:
     """调一次模型。边生成边发 preview 事件（只给「AI 对话」节点用，让访客看到文字一个个出来），
     生成结束时返回完整文字（用 `text = yield from stream_model(...)` 接收）。
 
@@ -113,9 +124,17 @@ def stream_model(ctx: ExecContext, model_id: str | None, system: str, prompt: st
         messages.append(HumanMessage(content=item["content"]) if item["role"] == "user" else _assistant(item["content"]))
     messages.append(HumanMessage(content=prompt))
     show = bool(preview_node) and not ctx.auto and not ctx.quiet and not ctx.state["settings"]["security"]["sensitiveWords"]
+    merged_extra = dict(extra_body or {})
+    if disable_thinking:
+        merged_extra.update(no_thinking_extra(provider, model) or {})
     box: dict = {}
     pieces: list[str] = []
-    for piece in clients.stream_answer(provider, model, messages, box, temperature=temperature, max_tokens=max_tokens):
+    options: dict = {"temperature": temperature, "max_tokens": max_tokens}
+    if response_format:
+        options["response_format"] = response_format
+    if merged_extra:
+        options["extra_body"] = merged_extra
+    for piece in clients.stream_answer(provider, model, messages, box, **options):
         if show:
             # reset：这是这个节点的第一段文字（重试时也会重新开始），页面据此清掉上一份草稿。
             yield {"type": "preview", "nodeId": preview_node, "text": piece, **({"reset": True} if not pieces else {})}
@@ -125,9 +144,14 @@ def stream_model(ctx: ExecContext, model_id: str | None, system: str, prompt: st
 
 
 def call_model(ctx: ExecContext, model_id: str | None, system: str, prompt: str, *,
-               temperature: float, max_tokens: int | None, history: list[dict] | None = None) -> str:
-    """调一次模型，返回完整文字（不发预览）。问题分类、信息提取走这里。"""
-    generator = stream_model(ctx, model_id, system, prompt, temperature=temperature, max_tokens=max_tokens, history=history)
+               temperature: float, max_tokens: int | None, history: list[dict] | None = None,
+               response_format: dict | None = None, extra_body: dict | None = None,
+               disable_thinking: bool = False) -> str:
+    """调一次模型，返回完整文字（不发预览）。问题分类、信息提取、问题优化走这里。"""
+    generator = stream_model(
+        ctx, model_id, system, prompt, temperature=temperature, max_tokens=max_tokens, history=history,
+        response_format=response_format, extra_body=extra_body, disable_thinking=disable_thinking,
+    )
     try:
         while True:
             next(generator)

@@ -20,7 +20,7 @@ from .flow_vars import VariablePool, system_context
 NOT_SINGLE = {
     "start_placeholder": "「选择开始方式」", "note": "「便签」",
     "end": "「结束」", "form": "「表单确认」", "choice": "「用户选择」",
-    "loop": "「循环」",
+    "loop": "「循环」", "iteration": "「迭代」",
 }
 # 手填的假数据会原样进这个节点（对话节点会整段送给模型）。单条和合计都设上限，超了直接拒绝。
 DEBUG_INPUT_MAX = 4000
