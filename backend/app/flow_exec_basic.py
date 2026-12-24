@@ -360,5 +360,20 @@ def run_handoff(ctx: ExecContext, node: dict) -> Iterator[dict]:
 
 
 def run_end(ctx: ExecContext, node: dict) -> Iterator[dict]:
+    items = (node.get("config") or {}).get("outputs") or []
+    outputs: dict[str, object] = {}
+    for item in items:
+        var_name = str(item.get("variable") or "").strip()
+        selector = str(item.get("valueSelector") or "").strip()
+        if not var_name:
+            continue
+        rendered = ctx.pool.render(selector) if "{{" in selector else (
+            ctx.pool.get(*selector.split(".", 1)) if "." in selector else selector
+        )
+        outputs[var_name] = rendered
+    if outputs:
+        ctx.state["endOutputs"] = outputs
+        summary = "；".join(f"{k}={v}" for k, v in outputs.items())
+        return NodeResult(outputs, detail=f"流程结束（{len(outputs)} 项输出）", output=clip(summary))
     return NodeResult({}, detail="流程结束")
     yield

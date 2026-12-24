@@ -244,12 +244,29 @@ def create_from_template(
 
 @router.get("/apps/{app_id}")
 def read_app(app_id: str, user: User = Depends(current_user)) -> dict:
+    from .app_versions import live_config
+
     app = _existing_app(app_id)
-    access.ensure_can_use(user, get_app_row(app_id))
+    row = get_app_row(app_id)
+    access.ensure_can_use(user, row)
+    can_edit = access.can_edit_app(user, row)
+    extra: dict = {"canEdit": can_edit, "canUse": True}
+    if app["status"] == "published":
+        live = live_config(app_id)
+        if live:
+            extra["liveFields"] = live.get("fields") or []
+            extra["liveAllowUpload"] = bool((live.get("experience") or {}).get("allowUpload"))
+            if app["type"] == "workflow":
+                nodes = (live.get("flow") or {}).get("nodes") or []
+                start = next((n for n in nodes if n.get("type") == "start"), None)
+                if start:
+                    extra["liveFields"] = (start.get("config") or {}).get("fields") or extra["liveFields"]
+                    extra["liveAllowUpload"] = bool((start.get("config") or {}).get("allowUpload")) or extra["liveAllowUpload"]
+                extra["hasManualStart"] = bool(start)
     # 只有编辑者能拿到完整配置（提示词等）；使用者只拿到展示和表单所需的部分。
-    if not access.can_edit_app(user, get_app_row(app_id)):
+    if not can_edit:
         app = {**app, "draft": _public_config(app)}
-    return app
+    return {**app, **extra}
 
 
 @router.patch("/apps/{app_id}")

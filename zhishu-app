@@ -1,0 +1,9 @@
+#!/usr/bin/env zsh
+set -eu
+ROOT="${0:A:h}"
+export TMPDIR="${TMPDIR:-$ROOT/.cache/native-dsl/tmp}"
+export TMP="${TMP:-$TMPDIR}"
+export TEMP="${TEMP:-$TMPDIR}"
+mkdir -p "$TMPDIR"
+export PYTHONDONTWRITEBYTECODE=1
+exec "$ROOT/backend/.venv/bin/python" "$ROOT/scripts/zhishu_app_cli.py" "$@"

@@ -12,7 +12,7 @@ from .app_schema import SCENES, default_agent_draft, default_draft, validate_dra
 from .app_templates import BUILTIN_KEYS, get_template, template_draft
 from .auth import User
 from .db import transaction
-from .access import visible_app_ids
+from .access import can_edit_app, can_use_app, visible_app_ids
 from .errors import AppError
 from .store import new_id, now
 
@@ -50,6 +50,16 @@ def app_out(row, *, with_draft: bool = False, ctx: dict) -> dict:
     # 比较前都补齐默认值，老版本缺少后加的配置项不算「有未发布的改动」。
     changed = bool(live_no and version["live_config"]
                    and validate_draft(json.loads(version["live_config"])) != validate_draft(draft))
+    live_cfg_raw = version["live_config"] if version and row["status"] == "published" else None
+    has_manual_start = True
+    if row["type"] == "workflow":
+        has_manual_start = False
+        if live_cfg_raw:
+            try:
+                live_nodes = ((json.loads(live_cfg_raw).get("flow") or {}).get("nodes")) or []
+                has_manual_start = any(n.get("type") == "start" for n in live_nodes)
+            except Exception:
+                has_manual_start = False
     payload = {
         "id": row["id"],
         "name": row["name"],
@@ -74,6 +84,7 @@ def app_out(row, *, with_draft: bool = False, ctx: dict) -> dict:
         "liveVersion": live_no,
         "latestVersion": version["latest_no"] if version else None,
         "hasUnpublishedChanges": changed,
+        "hasManualStart": has_manual_start,
         "stats": ctx["stats"].get(row["id"], {"runs7d": 0, "users7d": 0, "satisfaction": None}),
     }
     if with_draft:
@@ -145,6 +156,7 @@ def list_apps(*, app_type: str | None = None, scene: str | None = None, q: str |
     if viewer is not None:
         allowed = visible_app_ids(viewer, rows)
         rows = [row for row in rows if row["id"] in allowed]
+        return [{**app_out(row, ctx=ctx), "canEdit": can_edit_app(viewer, row), "canUse": can_use_app(viewer, row)} for row in rows]
     return [app_out(row, ctx=ctx) for row in rows]
 
 

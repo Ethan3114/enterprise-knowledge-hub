@@ -384,6 +384,14 @@ REPLACEMENTS = [
         's("当前流程未配置系统节点")',
         'window.__hubOpenGlobals?window.__hubOpenGlobals():s("当前流程未配置系统节点")',
     ),
+    (
+        'n.jsxs("button",{className:"btn primary",onClick:()=>g(!0),children:[n.jsx(ot,{size:16}),"新建应用"]})',
+        'n.jsxs("div",{className:"row",style:{gap:8},children:[n.jsx("button",{className:"btn",onClick:()=>window.__hubImportApp&&window.__hubImportApp(e),children:"导入应用"}),n.jsxs("button",{className:"btn primary",onClick:()=>g(!0),children:[n.jsx(ot,{size:16}),"新建应用"]})]})',
+    ),
+    (
+        'n.jsxs("button",{className:"btn",onClick:()=>i(`/chat/${s.id}`),children:[n.jsx(Zd,{size:14}),"试用线上版"]})',
+        '(s.type==="chatflow"||s.type==="workflow")?n.jsx("button",{className:"btn",onClick:()=>window.__hubExportApp&&window.__hubExportApp(s,a),children:"导出"}):null,n.jsxs("button",{className:"btn",onClick:()=>i(`/chat/${s.id}`),children:[n.jsx(Zd,{size:14}),"试用线上版"]})',
+    ),
 ]
 
 RENDER = 'dv.createRoot(document.getElementById("root")).render(n.jsx(k.StrictMode,{children:n.jsx(I2,{children:n.jsx(Qj,{children:n.jsx(Gj,{children:n.jsx(CE,{})})})})}));'
@@ -489,11 +497,15 @@ def main() -> None:
     <title>知枢 · AI 应用中台</title>
     <link rel="stylesheet" href="/teacher.css" />
     <link rel="stylesheet" href="/dify-llm.css" />
+    <link rel="stylesheet" href="/hub-ui.css" />
     <link rel="stylesheet" href="/site-apps.css" />
   </head>
   <body>
     <div id="root"></div>
     <script src="/teacher-app.js"></script>
+    <script src="/hub-ui-core.js"></script>
+    <script src="/hub-ui-start.js"></script>
+    <script src="/hub-ui-nodes.js"></script>
     <script src="/site-apps.js"></script>
   </body>
 </html>

@@ -1,0 +1,159 @@
+formatVersion: zhishu.app/v1
+app:
+  name: 三项清单逐项处理汇总工作流
+  type: workflow
+  description: 接收用户输入的列表项，使用独立迭代逐项标准化处理并按原顺序汇总数量与内容
+  scene: office
+  icon: report
+  color: "#0e9384"
+draft:
+  flow:
+    schemaVersion: 1
+    nodes:
+      - id: start
+        type: start
+        title: 开始
+        config:
+          fields:
+            - key: items
+              label: 待处理列表
+              type: textarea
+              required: true
+              placeholder: 每行输入一项，或输入 JSON 数组
+          allowUpload: false
+      - id: parse_list
+        type: code
+        title: 解析列表
+        config:
+          inputs:
+            raw: "{{开始.items}}"
+          outputs:
+            - 数组
+          code: |
+            import json
+
+            def main(raw):
+                text = str(raw or "").strip()
+                items = []
+                if text.startswith("["):
+                    parsed = json.loads(text)
+                    items = [str(x).strip() for x in parsed if str(x).strip()]
+                else:
+                    items = [line.strip() for line in text.splitlines() if line.strip()]
+                return {"数组": json.dumps(items, ensure_ascii=False)}
+      - id: iter_items
+        type: iteration
+        title: 逐项处理
+        config:
+          source: "{{解析列表.数组}}"
+          outputVar: "{{单项加工.文本}}"
+          maxItems: 10
+      - id: format_item
+        type: text_join
+        title: 单项加工
+        config:
+          template: "[#{{逐项处理.索引}}] 已核验：{{逐项处理.当前项}}"
+      - id: summarize
+        type: code
+        title: 汇总报告
+        config:
+          inputs:
+            results: "{{逐项处理.结果}}"
+            total: "{{逐项处理.总数}}"
+          outputs:
+            - 正文
+            - 数量
+          code: |
+            import json
+
+            def main(results, total):
+                arr = json.loads(str(results or "[]"))
+                lines = [f"共处理 {len(arr)} 项（声明总数 {total}）："]
+                for idx, entry in enumerate(arr, 1):
+                    lines.append(f"{idx}. {entry}")
+                return {"正文": "\n".join(lines), "数量": str(len(arr))}
+      - id: reply_summary
+        type: reply
+        title: 输出汇总
+        config:
+          content: "{{汇总报告.正文}}"
+      - id: end
+        type: end
+        title: 结束
+        config: {}
+    edges:
+      - id: e_start_parse
+        source: start
+        sourceHandle: out
+        target: parse_list
+      - id: e_parse_iter
+        source: parse_list
+        sourceHandle: out
+        target: iter_items
+      - id: e_iter_body
+        source: iter_items
+        sourceHandle: body
+        target: format_item
+      - id: e_body_back
+        source: format_item
+        sourceHandle: out
+        target: iter_items
+      - id: e_iter_done
+        source: iter_items
+        sourceHandle: done
+        target: summarize
+      - id: e_sum_reply
+        source: summarize
+        sourceHandle: out
+        target: reply_summary
+      - id: e_reply_end
+        source: reply_summary
+        sourceHandle: out
+        target: end
+    settings:
+      variables: []
+tests:
+  - id: case_three_items
+    name: 三项列表逐项处理并按顺序汇总
+    input: ""
+    fields:
+      items: |
+        合同审查
+        发票核验
+        归档入库
+    mustVisit:
+      - start
+      - parse_list
+      - iter_items
+      - format_item
+      - summarize
+      - reply_summary
+      - end
+    expectedOrder:
+      - start
+      - parse_list
+      - iter_items
+      - format_item
+      - summarize
+      - reply_summary
+      - end
+    assertions:
+      - type: contains
+        value: 共处理 3 项（声明总数 3）
+      - type: contains
+        value: "1. [#0] 已核验：合同审查"
+      - type: contains
+        value: "2. [#1] 已核验：发票核验"
+      - type: contains
+        value: "3. [#2] 已核验：归档入库"
+      - type: json_array_length
+        nodeId: iter_items
+        field: 结果
+        value: 3
+      - type: json_array_equals
+        nodeId: iter_items
+        field: 结果
+        value:
+          - "[#0] 已核验：合同审查"
+          - "[#1] 已核验：发票核验"
+          - "[#2] 已核验：归档入库"

@@ -26,6 +26,8 @@ class CaseRun:
     answer: str = ""
     citations: list[dict] = field(default_factory=list)
     tools: list[str] = field(default_factory=list)
+    visited_nodes: list[str] = field(default_factory=list)
+    branch_decisions: dict[str, str] = field(default_factory=dict)
     handoff: bool = False
     error: str = ""
     duration_ms: int = 0
@@ -68,6 +70,40 @@ def check_rules(assertions: list[dict], run: CaseRun) -> list[dict]:
         elif kind == "handoff":
             passed = run.handoff
             detail = "触发了转人工" if passed else "没有触发转人工"
+        elif kind == "no_handoff":
+            passed = not run.handoff
+            detail = "没有转人工" if passed else "不该转人工却转了"
+        elif kind == "must_visit":
+            passed = value in run.visited_nodes
+            actual = " → ".join(run.visited_nodes) or "（无）"
+            detail = f"经过了节点 {value}" if passed else f"未经过期望节点 {value}，实际路径：{actual}"
+        elif kind == "forbid_visit":
+            passed = value not in run.visited_nodes
+            actual = " → ".join(run.visited_nodes) or "（无）"
+            detail = f"未经过禁止节点 {value}" if passed else f"误经过禁止节点 {value}，实际路径：{actual}"
+        elif kind == "visit_order":
+            expected = [part.strip() for part in value.split(",") if part.strip()]
+            pos = -1
+            passed = True
+            for target in expected:
+                try:
+                    nxt = run.visited_nodes.index(target, pos + 1)
+                except ValueError:
+                    passed = False
+                    break
+                pos = nxt
+            actual = " → ".join(run.visited_nodes) or "（无）"
+            detail = "执行顺序符合预期" if passed else f"期望顺序：{' → '.join(expected)}，实际路径：{actual}"
+        elif kind == "branch_taken":
+            node_id, sep, expected_handle = value.partition("=")
+            node_id, expected_handle = node_id.strip(), expected_handle.strip()
+            actual_handle = run.branch_decisions.get(node_id)
+            passed = bool(sep and actual_handle == expected_handle)
+            detail = (
+                f"节点 {node_id} 命中出口 {expected_handle}"
+                if passed
+                else f"节点 {node_id} 期望出口 {expected_handle}，实际出口：{actual_handle or '（未执行）'}"
+            )
         else:
             passed = not run.handoff
             detail = "没有转人工" if passed else "不该转人工却转了"

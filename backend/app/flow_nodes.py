@@ -92,6 +92,9 @@ class NoteConfig(_Config):
     """便签和评论只写在画布上，不参与运行。"""
 
     text: str = Field(default="", max_length=500)
+    color: str = Field(default="#fffbe6", max_length=30)
+    width: float | None = Field(default=None, ge=120, le=800)
+    height: float | None = Field(default=None, ge=80, le=600)
 
 
 class ScheduleConfig(_Config):
@@ -216,7 +219,9 @@ class KnowledgeConfig(_Config):
 
 
 class DocParseConfig(_Config):
-    """文档解析：把用户上传的文件读成文字（没有上传文件时产出空内容）。"""
+    """文档解析：解析选定的 File / Array[File] 变量；未指定时沿用本轮全部上传文件。"""
+
+    variable_selector: str = Field(default="", max_length=200)
 
 
 class LlmMessage(_Config):
@@ -528,8 +533,17 @@ class HandoffConfig(_Config):
     reason: str = Field(default="", max_length=500)
 
 
+class EndOutput(_Config):
+    """结束节点的一个命名输出：把上游变量或模板值作为 Workflow 的结构化结果返回。"""
+
+    variable: str = Field(pattern=r"^[\w\u4e00-\u9fff]{1,40}$")
+    value_selector: str = Field(default="", max_length=200)
+
+
 class EndConfig(_Config):
-    """结束：流程在这里结束。没有可填的内容。"""
+    """结束：流程在这里结束。Workflow 可声明命名输出，留空保留原有终止行为。"""
+
+    outputs: list[EndOutput] = Field(default_factory=list, max_length=30)
 
 
 # 循环拆分方式：files=按上传的文件拆（每个文件一项）、lines=每行一项、blocks=空行隔开的每段一项、
@@ -797,7 +811,10 @@ NODE_SPECS: dict[str, NodeSpec] = {
         "知识库检索", KnowledgeConfig, False, _single, lambda c: ["引用内容", "引用数量"],
         lambda c: [("检索问题", c.get("query", ""))],
     ),
-    "doc_parse": NodeSpec("文档解析", DocParseConfig, False, _single, lambda c: ["文档内容", "文件名"], _no_text),
+    "doc_parse": NodeSpec(
+        "文档解析", DocParseConfig, False, _single, lambda c: ["文档内容", "文件名"],
+        lambda c: [("文件变量", c.get("variableSelector", ""))] if c.get("variableSelector") else [],
+    ),
     "llm": NodeSpec("LLM", LlmConfig, False, _single, _llm_outputs, _llm_texts),
     "agent": NodeSpec(
         "Agent", AgentConfig, False, _single, lambda c: ["text"],
@@ -832,7 +849,10 @@ NODE_SPECS: dict[str, NodeSpec] = {
     ),
     "reply": NodeSpec("指定回复", ReplyConfig, False, _single, _none, lambda c: [("回复内容", c.get("content", ""))]),
     "handoff": NodeSpec("转人工", HandoffConfig, True, _none, _none, lambda c: [("转人工原因", c.get("reason", ""))]),
-    "end": NodeSpec("结束", EndConfig, True, _none, _none, _no_text),
+    "end": NodeSpec(
+        "结束", EndConfig, True, _none, _none,
+        lambda c: [(f"输出 {item.get('variable', '')}", item.get("valueSelector", "")) for item in c.get("outputs", [])],
+    ),
     "loop": NodeSpec(
         "循环", LoopConfig, False, lambda c: [LOOP_BODY_HANDLE, LOOP_DONE_HANDLE],
         _loop_outputs, _loop_texts,

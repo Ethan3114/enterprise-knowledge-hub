@@ -18,6 +18,10 @@ ASSERTION_TYPES = {
     "tool_called": "调用了某个工具",
     "handoff": "触发了转人工",
     "no_handoff": "没有转人工",
+    "must_visit": "必须经过节点",
+    "forbid_visit": "禁止经过节点",
+    "visit_order": "节点执行顺序",
+    "branch_taken": "分支命中出口",
 }
 NO_VALUE_TYPES = {"has_citation", "handoff", "no_handoff"}
 

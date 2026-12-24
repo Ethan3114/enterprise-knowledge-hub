@@ -97,3 +97,47 @@ def run_summary(row) -> dict:
         "nodeCount": len(steps),
         "createdAt": row["created_at"],
     }
+
+
+_SENSITIVE_KEYS = ("authorization", "api_key", "apikey", "token", "secret", "password", "cookie", "passwd")
+
+
+def _mask_sensitive(value: object) -> object:
+    if isinstance(value, dict):
+        out = {}
+        for k, v in value.items():
+            low = str(k).lower().replace("-", "_")
+            if any(part in low for part in _SENSITIVE_KEYS) and v not in (None, ""):
+                out[k] = "***"
+            else:
+                out[k] = _mask_sensitive(v)
+        return out
+    if isinstance(value, list):
+        return [_mask_sensitive(item) for item in value]
+    return value
+
+
+def find_latest_node_step(app_id: str, node_id: str, limit: int = 50) -> dict:
+    """查找应用最近一次包含指定 nodeId 的真实运行步骤，并脱敏敏感字段。"""
+    with transaction() as connection:
+        rows = connection.execute(
+            "SELECT id, mode, status, created_at, duration_ms, state FROM flow_runs WHERE app_id = ? ORDER BY created_at DESC, rowid DESC LIMIT ?",
+            (app_id, limit),
+        ).fetchall()
+    for row in rows:
+        try:
+            state = json.loads(row["state"])
+        except Exception:
+            continue
+        steps = state.get("steps") or []
+        for step in reversed(steps):
+            if step.get("nodeId") == node_id:
+                return {
+                    "found": True,
+                    "runId": row["id"],
+                    "mode": row["mode"],
+                    "runStatus": row["status"],
+                    "createdAt": row["created_at"],
+                    "step": _mask_sensitive(step),
+                }
+    return {"found": False}

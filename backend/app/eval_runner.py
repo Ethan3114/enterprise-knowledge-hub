@@ -88,6 +88,10 @@ def ask_once(app: dict, config: dict, version_no: int, case: dict, user: User) -
             run.tools.append(step["name"])
         if step.get("kind") == "tool" and step["name"] == "转人工":
             run.handoff = True
+        if step.get("nodeId") and step.get("nodeStatus") == "succeeded":
+            run.visited_nodes.append(step["nodeId"])
+            if step.get("handle"):
+                run.branch_decisions[step["nodeId"]] = str(step["handle"])
     return run
 
 

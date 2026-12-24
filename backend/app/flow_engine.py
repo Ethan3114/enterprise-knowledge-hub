@@ -210,7 +210,10 @@ class FlowRun:
             outputs = {"选择": option["label"], "补充说明": ""}
             self.pool.set(node["id"], outputs)
             result = NodeResult(outputs, option["id"], detail=f"自动选了「{option['label']}」", output=option["label"])
-        yield self.steps.finish(step_id, result.detail, "done", duration_ms=0, output=result.output, nodeStatus="succeeded")
+        yield self.steps.finish(
+            step_id, result.detail, "done", duration_ms=0, output=result.output,
+            outputs=_record_json(result.outputs), handle=result.handle, nodeStatus="succeeded",
+        )
         return result
 
     def _pop_next(self) -> str:
@@ -292,7 +295,8 @@ class FlowRun:
         self.pool.set(node["id"], result.outputs)
         yield self.steps.finish(
             step_id, result.detail, "done", attempt=attempt, output=result.output,
-            inputs=_record_json(result.inputs), outputs=_record_json(result.outputs), nodeStatus="succeeded",
+            inputs=_record_json(result.inputs), outputs=_record_json(result.outputs),
+            handle=result.handle, nodeStatus="succeeded",
         )
         return result
 
@@ -350,13 +354,19 @@ class FlowRun:
             self.pool.set(node["id"], values)
             summary = "；".join(f"{item['label']}：{values.get(item['key'], '')}" for item in node["config"]["fields"])
             result = NodeResult(values, detail="已填写", output=clip(summary))
-            yield self.steps.finish(step_id, result.detail, "done", duration_ms=0, output=result.output, nodeStatus="succeeded")
+            yield self.steps.finish(
+                step_id, result.detail, "done", duration_ms=0, output=result.output,
+                outputs=_record_json(result.outputs), handle=result.handle, nodeStatus="succeeded",
+            )
         else:
             option = next(item for item in node["config"]["options"] if item["id"] == answer["choice"])
             outputs = {"选择": option["label"], "补充说明": answer.get("note", "")}
             self.pool.set(node["id"], outputs)
             result = NodeResult(outputs, option["id"], detail=f"选了「{option['label']}」", output=clip(outputs["补充说明"]))
-            yield self.steps.finish(step_id, result.detail, "done", duration_ms=0, output=result.output, nodeStatus="succeeded")
+            yield self.steps.finish(
+                step_id, result.detail, "done", duration_ms=0, output=result.output,
+                outputs=_record_json(result.outputs), handle=result.handle, nodeStatus="succeeded",
+            )
         self._advance(node, result.handle)
 
 

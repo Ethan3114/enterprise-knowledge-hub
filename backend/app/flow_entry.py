@@ -166,6 +166,21 @@ def iter_flow_stateless(app: dict, config: dict, version: int, *, question: str,
     yield from _drive(run, run.events(), plan, resumed=False)
 
 
+def iter_flow_workflow_live(app: dict, config: dict, version: int, *, question: str, fields: dict,
+                            upload_ids: list[str], user) -> Iterator[dict]:
+    """已发布 Workflow 的真实用户运行：只使用线上版本，支持暂停等待与 /api/runs/{runId}/resume 续答。"""
+    synced = sync_start_fields({**config, "experience": {**config["experience"]}})
+    plan = prepare(app, synced, question=question, fields=fields, upload_ids=upload_ids, user=user, version=version,
+                   channel="workbench")
+    state = new_state(synced["flow"], plan, [], "workflow")
+    state.update(channel="workbench", logPrefix="", turns=1)
+    run_id = flow_store.create_run(app_id=app["id"], app_version=version, user_id=user.id, mode="workflow",
+                                   question=plan.request_text, state=state)
+    run = FlowRun(plan, state, run_id, debug=False, auto=False)
+    yield _route(plan, run_id)
+    yield from _drive(run, run.events(), plan, resumed=False)
+
+
 # ---------- 匿名访问（分享链接 / 对外 API）：没有对话，进度存 flow_runs，续答凭证由 guest_run 管 ----------
 
 
@@ -286,7 +301,7 @@ def _drive(run: FlowRun, events: Iterator[dict], plan: TurnPlan, *, resumed: boo
         usage = state["usage"]
         yield {"type": "done", "messageId": message_id, "userMessageId": state.get("userMessageId"), "runId": run.run_id,
                "promptTokens": int(usage.get("input_tokens") or 0), "completionTokens": int(usage.get("output_tokens") or 0),
-               "durationMs": elapsed()}
+               "durationMs": elapsed(), "outputs": state.get("endOutputs") or {}}
     except GeneratorExit:
         run.output.steps.stop_open_steps("已停止生成")
         settle("cancelled", "".join(state["pieces"]) or "回答已中断", None)
@@ -315,5 +330,5 @@ def public_run(row: dict) -> dict:
         "status": row["status"], "question": row["question"], "error": row["error"], "durationMs": row["duration_ms"],
         "createdAt": row["created_at"], "steps": state["steps"], "pending": _public_pending(state["pending"]),
         "answer": "".join(state["pieces"]), "citations": state["citations"], "usage": state["usage"],
-        "handoff": state["handoff"],
+        "handoff": state["handoff"], "outputs": state.get("endOutputs") or {},
     }

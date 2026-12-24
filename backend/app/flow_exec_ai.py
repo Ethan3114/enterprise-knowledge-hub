@@ -10,7 +10,7 @@ from collections.abc import Iterator
 
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage
 
-from . import access, clients
+from . import access, agent_store, clients
 from .dialogue import _bundle, grounded_context, hit_out, retrieve_knowledge_bases
 from .errors import AppError
 from .flow_exec_common import STATE_LOCK, ExecContext, NodeResult, add_usage, call_model, clip, no_thinking_extra
@@ -54,7 +54,61 @@ def run_knowledge(ctx: ExecContext, node: dict) -> Iterator[dict]:
     return NodeResult({"引用内容": context, "引用数量": str(len(hits))}, detail=detail, output=clip(context) or detail)
 
 
+def _extract_upload_ids(raw: object) -> list[str]:
+    """从文件变量（uploadId 字符串、{id, name} 对象或 JSON 数组/列表）中提取 upload ID 列表。"""
+    if not raw:
+        return []
+    val = raw
+    if isinstance(raw, str):
+        text = raw.strip()
+        if not text:
+            return []
+        if text[0] in "[{":
+            try:
+                val = json.loads(text)
+            except Exception:
+                return [text]
+        else:
+            return [text]
+    if isinstance(val, dict):
+        uid = str(val.get("id") or val.get("uploadId") or "").strip()
+        return [uid] if uid else []
+    if isinstance(val, list):
+        ids: list[str] = []
+        for item in val:
+            ids.extend(_extract_upload_ids(item))
+        return list(dict.fromkeys(ids))
+    return []
+
+
 def run_doc_parse(ctx: ExecContext, node: dict) -> Iterator[dict]:
+    selector = str((node.get("config") or {}).get("variableSelector") or "").strip()
+    if selector:
+        rendered = ctx.pool.render(selector) if "{{" in selector else (
+            ctx.pool.get(*selector.split(".", 1)) if "." in selector else selector
+        )
+        ids = _extract_upload_ids(rendered)
+        if not ids:
+            return NodeResult({"文档内容": "", "文件名": ""}, detail="选定文件变量为空", output="", inputs={"selector": selector})
+        user = getattr(ctx.plan, "user", None)
+        if user is not None:
+            rows = agent_store.get_uploads(ids, user.id)
+        else:
+            rows = []
+        parts: list[str] = []
+        names: list[str] = []
+        for row in rows:
+            parts.append(f"【{row['name']}】\n{row['text']}")
+            names.append(row["name"])
+        if not parts:
+            return NodeResult({"文档内容": "", "文件名": ""}, detail="未找到对应上传文件", output="", inputs={"selector": selector, "ids": ids})
+        text = "\n\n".join(parts)
+        return NodeResult(
+            {"文档内容": text, "文件名": "、".join(names)},
+            detail=f"解析选定 {len(names)} 个文件、{len(text)} 字",
+            output=clip(text),
+            inputs={"selector": selector, "files": names},
+        )
     text, names = ctx.state["attachments"], ctx.state["attachmentNames"]
     if not text:
         return NodeResult({"文档内容": "", "文件名": ""}, detail="没有上传文件", output="")

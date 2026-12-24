@@ -1,0 +1,140 @@
+formatVersion: zhishu.app/v1
+app:
+  name: 售后退款与物流分流助手
+  type: chatflow
+  description: 按用户提问自动分流至售后退款或物流查询回复分支（本地规则节点，无需付费模型）
+  scene: service
+  icon: qa
+  color: "#3370ff"
+draft:
+  flow:
+    schemaVersion: 1
+    nodes:
+      - id: start
+        type: start
+        title: 开始
+        config:
+          fields: []
+          allowUpload: false
+      - id: route_intent
+        type: branch
+        title: 意图分流
+        config:
+          conditions:
+            - id: refund
+              label: 退款咨询
+              match: any
+              rules:
+                - left: "{{开始.用户问题}}"
+                  op: contains
+                  right: 退款
+                - left: "{{开始.用户问题}}"
+                  op: contains
+                  right: 退货
+            - id: logistics
+              label: 物流咨询
+              match: any
+              rules:
+                - left: "{{开始.用户问题}}"
+                  op: contains
+                  right: 物流
+                - left: "{{开始.用户问题}}"
+                  op: contains
+                  right: 快递
+      - id: reply_aftersales
+        type: reply
+        title: 售后回复
+        config:
+          content: "【售后退款指引】您的问题「{{开始.用户问题}}」已进入售后通道：请在订单详情页点击「申请退款」，核对订单号后 1-3 个工作日内原路退回。"
+      - id: reply_logistics
+        type: reply
+        title: 物流回复
+        config:
+          content: "【物流查询指引】您的问题「{{开始.用户问题}}」已进入物流通道：请提供订单号或运单号，系统将为您查询实时快递轨迹与预计送达时间。"
+      - id: reply_fallback
+        type: reply
+        title: 通用回复
+        config:
+          content: "您好，请说明您要咨询的是「退款/退货」还是「物流/快递」问题，我将为您转接对应指引。"
+      - id: end
+        type: end
+        title: 结束
+        config: {}
+    edges:
+      - id: e_start_route
+        source: start
+        sourceHandle: out
+        target: route_intent
+      - id: e_route_refund
+        source: route_intent
+        sourceHandle: refund
+        target: reply_aftersales
+      - id: e_route_logistics
+        source: route_intent
+        sourceHandle: logistics
+        target: reply_logistics
+      - id: e_route_else
+        source: route_intent
+        sourceHandle: else
+        target: reply_fallback
+      - id: e_refund_end
+        source: reply_aftersales
+        sourceHandle: out
+        target: end
+      - id: e_logistics_end
+        source: reply_logistics
+        sourceHandle: out
+        target: end
+      - id: e_fallback_end
+        source: reply_fallback
+        sourceHandle: out
+        target: end
+    settings:
+      variables: []
+tests:
+  - id: case_refund
+    name: 退款问题走售后回复分支
+    input: 如何退款
+    mustVisit:
+      - start
+      - route_intent
+      - reply_aftersales
+      - end
+    forbidVisit:
+      - reply_logistics
+      - reply_fallback
+    expectedOrder:
+      - start
+      - route_intent
+      - reply_aftersales
+      - end
+    expectedBranches:
+      route_intent: refund
+    assertions:
+      - type: contains
+        value: 售后退款指引
+      - type: not_contains
+        value: 物流查询指引
+  - id: case_logistics
+    name: 物流问题走物流回复分支
+    input: 怎么查物流
+    mustVisit:
+      - start
+      - route_intent
+      - reply_logistics
+      - end
+    forbidVisit:
+      - reply_aftersales
+      - reply_fallback
+    expectedOrder:
+      - start
+      - route_intent
+      - reply_logistics
+      - end
+    expectedBranches:
+      route_intent: logistics
+    assertions:
+      - type: contains
+        value: 物流查询指引
+      - type: not_contains
+        value: 售后退款指引

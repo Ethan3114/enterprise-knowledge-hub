@@ -11,19 +11,22 @@
 停下来的流程用现有的 POST /api/runs/{runId}/resume 继续（填表、选择、确认都走它）。
 """
 
+from typing import Any
+
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, ConfigDict, Field
 
 from . import access
-from .app_store import CANVAS_TYPES, get_app_row
+from .app_store import CANVAS_TYPES, get_app, get_app_row
+from .app_versions import live_config
 from .auth import User, current_user, require_role
 from .errors import AppError
 from .flow_debug import debug_node
-from .flow_entry import iter_flow_debug, public_run
+from .flow_entry import iter_flow_debug, iter_flow_workflow_live, public_run
 from .flow_exec_export import load_export_file
 from .flow_service import check_flow
-from .flow_store import get_run, list_runs
+from .flow_store import find_latest_node_step, get_run, list_runs
 from .routes_apps import _editable_row, _sse
 
 router = APIRouter(prefix="/api")
@@ -37,7 +40,7 @@ class FlowRunIn(BaseModel):
     model_config = ConfigDict(populate_by_name=True)
     flow: dict | None = None
     question: str = ""
-    fields: dict[str, str] = Field(default_factory=dict)
+    fields: dict[str, Any] = Field(default_factory=dict)
     upload_ids: list[str] = Field(default_factory=list, alias="uploadIds")
 
 
@@ -80,6 +83,39 @@ def debug_app_flow_node(app_id: str, payload: NodeDebugIn,
     app = get_app(app_id)
     assert app is not None
     return debug_node(app, payload.flow, payload.node_id, payload.inputs, user, needs_only=payload.needs_only)
+
+
+@router.post("/apps/{app_id}/workflow/run")
+def run_published_workflow(app_id: str, payload: FlowRunIn, user: User = Depends(current_user)):
+    """运行已发布 Workflow 的线上版本（只允许有使用权限且包含手动用户输入入口的已发布工作流）。"""
+    row = get_app_row(app_id)
+    if row is None:
+        raise AppError("应用不存在", 404)
+    access.ensure_can_use(user, row)
+    if row["type"] != "workflow":
+        raise AppError("只有 Workflow 应用使用工作流运行接口")
+    if row["status"] != "published":
+        raise AppError("应用尚未发布，请先在编排页发布后再使用", 409)
+    config = live_config(app_id)
+    if not config or not config.get("flow"):
+        raise AppError("找不到已发布版本", 409)
+    nodes = (config.get("flow") or {}).get("nodes") or []
+    if not any(n.get("type") == "start" for n in nodes):
+        raise AppError("该工作流没有手动用户输入入口，仅支持触发器运行", 409)
+    app = get_app(app_id)
+    assert app is not None
+    version = int(app.get("liveVersion") or 1)
+    return _sse(iter_flow_workflow_live(
+        app, config, version, question=payload.question, fields=payload.fields,
+        upload_ids=payload.upload_ids, user=user,
+    ))
+
+
+@router.get("/apps/{app_id}/nodes/{node_id}/last-run")
+def read_node_last_run(app_id: str, node_id: str, user: User = Depends(require_role(*access.APP_EDIT_ROLES))) -> dict:
+    """返回该节点在最近一次真实运行中的步骤记录（敏感字段已脱敏）。"""
+    _editable_row(app_id, user)
+    return find_latest_node_step(app_id, node_id)
 
 
 @router.get("/apps/{app_id}/flow-runs")

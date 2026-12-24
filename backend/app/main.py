@@ -17,6 +17,7 @@ from .routes import router
 from .routes_agent import router as agent_router
 from .routes_apps import router as apps_router
 from .routes_auth import router as auth_router
+from .routes_dsl import router as dsl_router
 from .routes_enterprise import router as enterprise_router
 from .routes_flow import router as flow_router
 from .routes_handoff import router as handoff_router
@@ -81,6 +82,7 @@ def create_app() -> FastAPI:
 
     app.include_router(router)
     app.include_router(apps_router)
+    app.include_router(dsl_router)
     app.include_router(kb_router)
     app.include_router(auth_router)
     app.include_router(enterprise_router)

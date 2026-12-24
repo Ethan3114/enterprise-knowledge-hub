@@ -419,7 +419,8 @@ window.__hubLoadCanvas = async (appId) => {
       lines.push(hubScheduleLine(config));
     } else if (node.type === "trigger_webhook") {
       entry = "webhook";
-      lines.push(config.token ? ("/api/hooks/" + config.token) : "发布后生成地址");
+      const tk = String(config.token || "");
+      lines.push(tk ? ((config.method || "POST") + " /api/hooks/" + (tk.length > 8 ? tk.slice(0, 4) + "…" + tk.slice(-4) : "***")) : "发布后生成地址");
     } else if (node.type === "start_placeholder") {
       entry = "placeholder";
       lines.push("请选择开始方式");
@@ -453,7 +454,8 @@ window.__hubLoadCanvas = async (appId) => {
       lines.push(hubLlmLine(config) || "问题优化");
       if (config.useHistory !== false) lines.push("结合历史对话");
     } else if (node.type === "subapp") {
-      lines.push(config.appId ? ("子应用：" + config.appId) : "未选已发布应用");
+      const sname = config.appId ? ((window.__hubAppNames && window.__hubAppNames[config.appId]) || (typeof an !== "undefined" && (an.find((a) => a.id === config.appId) || {}).name) || "已选子应用") : "";
+      lines.push(sname || "未选已发布应用");
     } else if (node.type === "export") {
       lines.push(((config.format || "docx").toUpperCase()) + " · " + (config.filename || "导出文档"));
     } else if (node.type === "form") {
@@ -461,7 +463,8 @@ window.__hubLoadCanvas = async (appId) => {
     } else if (node.type === "handoff") {
       lines.push(String(config.reason || "").trim().slice(0, 48) || "转接人工客服");
     } else if (node.type === "end") {
-      lines.push("结束流程");
+      const outs = (config.outputs || []).filter((o) => o && o.variable);
+      lines.push(outs.length ? ("输出 " + outs.map((o) => o.variable).join("、")) : "结束流程");
     } else if (node.type === "iteration") {
       lines.push(config.source ? ("数组：" + config.source) : "独立迭代");
     } else if (node.type === "loop") {
@@ -475,7 +478,7 @@ window.__hubLoadCanvas = async (appId) => {
       type: "flow",
       position: { x: position.x || 0, y: position.y || 0 },
       data: {
-        kind, title: node.title, hubType: node.type, entry,
+        kind, title: node.title, hubType: node.type, entry, desc: node.desc || "", config, onError: node.onError || "stop",
         lines: node.type === "llm" ? lines.filter(Boolean) : (node.type === "start" ? lines : (lines.length ? lines : [" "])),
         allowUpload: !!config.allowUpload,
         code: node.type === "code" ? String(config.code || "") : "",
@@ -952,7 +955,10 @@ function hubScheduleLine(config) {
     const days = ((config && config.weekdays) || []).map((day) => names[day] || "").join("");
     return "每周" + (days || "？") + " " + time;
   }
-  if (frequency === "monthly") return "每月 " + (((config && config.monthDays) || [1])[0]) + " 日 " + time;
+  if (frequency === "monthly") {
+    const md = ((config && config.monthDays) || [1]).slice().sort((a, b) => a - b);
+    return "每月 " + md.join("、") + " 日 " + time;
+  }
   return "每天 " + time;
 }
 
@@ -1038,22 +1044,24 @@ const HUB_ENTRY_TITLE = { start: "用户输入", trigger_schedule: "定时触发
 
 // 连续的修改（比如两个出口先后连线、边输入边自动保存）排成一队，每次都读最新草稿，不会互相覆盖。
 let hubMutateQueue = Promise.resolve();
-function hubMutateFlow(change) {
-  const run = hubMutateQueue.then(() => hubMutateFlowNow(change));
+function hubMutateFlow(change, appId) {
+  const targetAppId = appId || (window.__hubFlowApp && window.__hubFlowApp.id);
+  const run = hubMutateQueue.then(() => hubMutateFlowNow(change, targetAppId));
   hubMutateQueue = run.catch(() => {});
   return run;
 }
 
-async function hubMutateFlowNow(change) {
-  const app = window.__hubFlowApp;
-  if (!app) throw new Error("还没打开流程");
-  const loaded = await hubApi("GET", "/apps/" + encodeURIComponent(app.id) + "/draft");
+async function hubMutateFlowNow(change, appId) {
+  const targetId = appId || (window.__hubFlowApp && window.__hubFlowApp.id);
+  if (!targetId) throw new Error("还没打开流程");
+  const loaded = await hubApi("GET", "/apps/" + encodeURIComponent(targetId) + "/draft");
   const draft = loaded.draft;
   if (!draft || !draft.flow) throw new Error("这份流程还读不出来");
   change(draft.flow);
-  await hubApi("PUT", "/apps/" + encodeURIComponent(app.id) + "/draft", draft);
-  if (window.__hubLoadCanvas && window.__hubSetCanvasNodes) {
-    const view = await window.__hubLoadCanvas(app.id);
+  await hubApi("PUT", "/apps/" + encodeURIComponent(targetId) + "/draft", draft);
+  if (window.__hubDraftFlow) window.__hubDraftFlow[targetId] = draft.flow;
+  if (window.__hubFlowApp && window.__hubFlowApp.id === targetId && window.__hubLoadCanvas && window.__hubSetCanvasNodes) {
+    const view = await window.__hubLoadCanvas(targetId);
     if (view && view.nodes) {
       window.__hubSetCanvasNodes(view.nodes);
       window.__hubSetCanvasEdges(view.edges || []);
@@ -1099,7 +1107,9 @@ window.__hubAddEntry = async (kind, extra) => {
     const node = {
       id: hubId("n"), type: kind, title: hubUniqueTitle(flow.nodes, wanted),
       desc: String(extra.desc || "").slice(0, 100),
-      position: extra.position ? { x: extra.position.x || 0, y: extra.position.y || 0 } : { x: 80, y: 80 + (flow.nodes.length % 8) * 28 },
+      position: extra.position
+        ? { x: extra.position.x || 0, y: extra.position.y || 0 }
+        : (window.__hubPickPosition ? window.__hubPickPosition(flow, kind, extra) : { x: 80, y: 80 + (flow.nodes.length % 8) * 28 }),
       config, onError: "stop",
     };
     flow.nodes.push(node);
@@ -1110,12 +1120,12 @@ window.__hubAddEntry = async (kind, extra) => {
   });
 };
 
-window.__hubUpdateNode = async (nodeId, change) => {
+window.__hubUpdateNode = async (nodeId, change, appId) => {
   await hubMutateFlow((flow) => {
     const node = (flow.nodes || []).find((item) => item.id === nodeId);
     if (!node) throw new Error("这一步还没写进已保存的流程");
     change(node, flow);
-  });
+  }, appId);
 };
 
 window.__hubDeleteNode = async (nodeId) => {
@@ -2566,10 +2576,10 @@ function HubLlmPanel({ node }) {
       n.jsx("button", { type: "button", className: tab === "config" ? "dfy-tab is-on" : "dfy-tab", onClick: () => setTab("config"), children: "设置" }),
       n.jsx("button", { type: "button", className: tab === "last" ? "dfy-tab is-on" : "dfy-tab", onClick: () => setTab("last"), children: "上次运行" }),
     ] }),
-    tab === "last" ? n.jsxs("div", { className: "dfy-last", children: [
+    tab === "last" ? (window.__hubLastRunView ? n.jsx(window.__hubLastRunView, { node }) : n.jsxs("div", { className: "dfy-last", children: [
       n.jsx("p", { children: "还没有运行过这一步。" }),
       n.jsx("button", { type: "button", className: "dfy-add", onClick: () => window.__hubTryStep && window.__hubTryStep(node), children: "试这一步" }),
-    ] }) : n.jsxs("div", { className: "dfy-body", children: [
+    ] })) : n.jsxs("div", { className: "dfy-body", children: [
       field("模型", n.jsxs("div", { className: "dfy-model", children: [
         modelBar,
         n.jsx("button", {
@@ -2762,8 +2772,11 @@ function HubLlmPanel({ node }) {
       hubSwitch(onError === "retry", setRetry, "失败时重试"),
     ] }),
     n.jsxs("div", { className: "dfy-line dfy-foot", children: [
-      n.jsxs("span", { className: "dfy-line-label", children: ["异常处理", tip("出错后的处理方式。目前只有「无」，失败时重试打开后会自动再试两次。")] }),
-      n.jsx("select", { className: "dfy-mini", "aria-label": "异常处理", value: "none", onChange: () => {}, children: n.jsx("option", { value: "none", children: "无" }) }),
+      n.jsxs("span", { className: "dfy-line-label", children: ["异常处理", tip("出错后的实际处理方式：终止流程或自动重试 2 次。")] }),
+      n.jsxs("select", { className: "dfy-mini", "aria-label": "异常处理", value: onError === "retry" ? "retry" : "stop", onChange: (ev) => setRetry(ev.target.value === "retry"), children: [
+        n.jsx("option", { value: "stop", children: "终止流程" }),
+        n.jsx("option", { value: "retry", children: "失败时重试" }),
+      ] }),
     ] }),
     n.jsxs("div", { className: "dfy-next", children: [
       n.jsx("div", { className: "dfy-title", children: "下一步" }),
@@ -3474,3 +3487,270 @@ function HubStartAnswers({ app }) {
 }
 
 window.__hubStartForm = HubStartAnswers;
+
+// ---------- 原生应用 DSL 导入（应用列表）与导出（应用编辑页） ----------
+
+function hubDslCollectBindings(mask) {
+  const bindings = {};
+  mask.querySelectorAll("select[data-bind-kind]").forEach((sel) => {
+    const kind = sel.getAttribute("data-bind-kind");
+    const alias = sel.getAttribute("data-bind-alias");
+    const val = (sel.value || "").trim();
+    if (kind && alias && val) {
+      bindings[kind] = bindings[kind] || {};
+      bindings[kind][alias] = val;
+    }
+  });
+  return bindings;
+}
+
+async function hubDslPost(path, { file, yaml, targetAppId, expectedFingerprint, bindings }) {
+  let res;
+  if (file) {
+    const fd = new FormData();
+    fd.append("file", file);
+    if (targetAppId) fd.append("targetAppId", targetAppId);
+    if (expectedFingerprint) fd.append("expectedFingerprint", expectedFingerprint);
+    if (bindings && Object.keys(bindings).length) fd.append("bindings", JSON.stringify(bindings));
+    fd.append("autoLayout", "true");
+    res = await fetch("/api" + path, { method: "POST", credentials: "same-origin", body: fd });
+  } else {
+    const body = { yaml: yaml || "", autoLayout: true };
+    if (targetAppId) body.targetAppId = targetAppId;
+    if (expectedFingerprint) body.expectedFingerprint = expectedFingerprint;
+    if (bindings && Object.keys(bindings).length) body.bindings = bindings;
+    res = await fetch("/api" + path, {
+      method: "POST",
+      credentials: "same-origin",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+  }
+  const data = await res.json().catch(() => ({}));
+  return { status: res.status, data };
+}
+
+window.__hubImportApp = (go) => {
+  const editableApps = (typeof an !== "undefined" ? an : []).filter((item) => item.type === "chatflow" || item.type === "workflow");
+  const appOpts = editableApps.map((item) => '<option value="' + hubEsc(item.id) + '">' + hubEsc(item.name + "（" + item.type + "）") + "</option>").join("");
+  const mask = hubMask(
+    '<div class="row" style="margin-bottom:12px"><h2 class="grow">导入原生应用（YAML / 应用包）</h2><button type="button" class="btn sm ghost" data-act="close">关闭</button></div>' +
+    '<p class="faint" style="margin:0 0 12px">仅支持知枢原生格式（<code>zhishu.app/v1</code>）的 Chatflow 与 Workflow。导入默认新建未发布草稿，不自动执行或发布。</p>' +
+    '<div class="col" style="gap:10px">' +
+      '<label><span>选择文件（.yaml / .yml / .zip）</span><input type="file" class="input" accept=".yaml,.yml,.zip" data-dsl-file /></label>' +
+      '<label><span>或直接粘贴 app.yaml 内容</span><textarea class="textarea mono" rows="7" data-dsl-yaml placeholder="formatVersion: zhishu.app/v1&#10;app:&#10;  name: ..."></textarea></label>' +
+      '<div class="row" style="gap:12px;align-items:center">' +
+        '<label class="row" style="gap:6px"><input type="radio" name="dslMode" value="create" checked /> 新建未发布草稿</label>' +
+        '<label class="row" style="gap:6px"><input type="radio" name="dslMode" value="update" /> 更新已有应用</label>' +
+        '<select class="select" data-dsl-target style="display:none;max-width:260px">' + (appOpts || '<option value="">（暂无可更新的画布应用）</option>') + "</select>" +
+      "</div>" +
+      '<div data-dsl-preview style="margin-top:4px"></div>' +
+      '<div class="hub-form-actions">' +
+        '<button type="button" class="btn" data-act="preview">预检与预览</button>' +
+        '<button type="button" class="btn primary" data-act="commit" disabled>确认导入</button>' +
+      "</div>" +
+    "</div>"
+  );
+
+  const fileInput = mask.querySelector("[data-dsl-file]");
+  const yamlInput = mask.querySelector("[data-dsl-yaml]");
+  const targetSel = mask.querySelector("[data-dsl-target]");
+  const previewBox = mask.querySelector("[data-dsl-preview]");
+  const previewBtn = mask.querySelector("[data-act=preview]");
+  const commitBtn = mask.querySelector("[data-act=commit]");
+  let lastPreview = null;
+
+  const currentMode = () => {
+    const checked = mask.querySelector('input[name="dslMode"]:checked');
+    return checked ? checked.value : "create";
+  };
+
+  mask.querySelectorAll('input[name="dslMode"]').forEach((radio) => {
+    radio.addEventListener("change", () => {
+      targetSel.style.display = currentMode() === "update" ? "" : "none";
+      commitBtn.disabled = true;
+    });
+  });
+
+  const renderPreview = (data) => {
+    lastPreview = data;
+    const diags = data.diagnostics || [];
+    const bindings = data.bindings || [];
+    const diff = data.diff || [];
+    const accessible = data.accessibleResources || {};
+    const app = data.app;
+    const parts = [];
+    if (app) {
+      parts.push(
+        '<div class="card pad" style="margin-bottom:8px">' +
+          '<div class="row" style="gap:8px;flex-wrap:wrap">' +
+            "<strong>" + hubEsc(app.name) + "</strong>" +
+            '<span class="faint">' + hubEsc(app.type) + " · " + (app.nodeCount || 0) + " 个节点 · " + (app.edgeCount || 0) + " 条连线</span>" +
+            (data.layout && data.layout.applied ? '<span style="color:#0e9384">已自动排版 ' + (data.layout.laidOutNodeIds || []).length + " 个节点</span>" : "") +
+          "</div>" +
+        "</div>"
+      );
+    }
+    if (bindings.length) {
+      const kindLabels = { models: "模型", knowledgeBases: "知识库", tools: "工具", subapps: "子应用" };
+      const rows = bindings.map((b) => {
+        const opts = (accessible[b.kind] || []).map((item) => {
+          const sel = item.id === b.resolvedId ? " selected" : "";
+          return '<option value="' + hubEsc(item.id) + '"' + sel + ">" + hubEsc(item.name + "（" + item.id.slice(0, 8) + "）") + "</option>";
+        }).join("");
+        const statusColor = b.status === "bound" ? "#12b76a" : "#f04438";
+        return (
+          '<div class="row" style="gap:8px;align-items:center;margin:6px 0">' +
+            '<span style="min-width:130px">' + hubEsc((kindLabels[b.kind] || b.kind) + "：" + b.ref) + "</span>" +
+            '<span style="color:' + statusColor + ';min-width:64px">' + hubEsc(b.status === "bound" ? "已匹配" : "需绑定") + "</span>" +
+            '<select class="select sm" data-bind-kind="' + hubEsc(b.kind) + '" data-bind-alias="' + hubEsc(b.alias) + '">' +
+              '<option value="">-- 请选择目标资源 --</option>' + opts +
+            "</select>" +
+          "</div>"
+        );
+      }).join("");
+      parts.push('<div class="card pad" style="margin-bottom:8px"><strong>资源绑定</strong>' + rows + "</div>");
+    }
+    if (diff.length) {
+      const rows = diff.slice(0, 20).map((d) =>
+        '<div style="font-size:12px;margin:4px 0"><strong>' + hubEsc(d.label) + "</strong>：" + hubEsc(d.before) + " → " + hubEsc(d.after) + "</div>"
+      ).join("");
+      parts.push('<div class="card pad" style="margin-bottom:8px"><strong>变更差异（' + diff.length + " 项）</strong>" + rows + "</div>");
+    }
+    if (diags.length) {
+      const rows = diags.map((d) => {
+        const color = d.level === "error" ? "#f04438" : "#f79009";
+        const where = [d.nodeId ? "节点:" + d.nodeId : "", d.path || ""].filter(Boolean).join(" · ");
+        return (
+          '<div style="font-size:12px;margin:4px 0;color:' + color + '">' +
+            "[" + hubEsc(d.level) + "] " + (where ? "(" + hubEsc(where) + ") " : "") + hubEsc(d.message) +
+            (d.hint ? '<div class="faint">' + hubEsc("提示：" + d.hint) + "</div>" : "") +
+          "</div>"
+        );
+      }).join("");
+      parts.push('<div class="card pad" style="margin-bottom:8px"><strong>检查诊断</strong>' + rows + "</div>");
+    } else if (data.ok) {
+      parts.push('<div style="color:#12b76a;font-size:13px;margin:6px 0">预检通过，可以导入为草稿。</div>');
+    }
+    previewBox.innerHTML = parts.join("");
+    commitBtn.disabled = !data.ok;
+  };
+
+  const runPreview = async () => {
+    const file = fileInput.files && fileInput.files[0];
+    const yaml = yamlInput.value;
+    if (!file && !yaml.trim()) {
+      previewBox.innerHTML = '<div style="color:#f04438">请先选择 YAML/ZIP 文件或粘贴 app.yaml 内容</div>';
+      commitBtn.disabled = true;
+      return;
+    }
+    previewBtn.disabled = true;
+    previewBox.innerHTML = '<div class="faint">正在预检与解析资源…</div>';
+    try {
+      const targetAppId = currentMode() === "update" ? (targetSel.value || "") : "";
+      const bindings = hubDslCollectBindings(mask);
+      const { status, data } = await hubDslPost("/dsl/preview", { file, yaml, targetAppId, bindings });
+      if (status >= 400 && !data.diagnostics) {
+        previewBox.innerHTML = '<div style="color:#f04438">' + hubEsc(data.detail || "预检失败") + "</div>";
+        commitBtn.disabled = true;
+      } else {
+        renderPreview(data);
+      }
+    } catch (err) {
+      previewBox.innerHTML = '<div style="color:#f04438">' + hubEsc(err.message || "预检失败") + "</div>";
+      commitBtn.disabled = true;
+    } finally {
+      previewBtn.disabled = false;
+    }
+  };
+
+  previewBtn.onclick = runPreview;
+  commitBtn.onclick = async () => {
+    const file = fileInput.files && fileInput.files[0];
+    const yaml = yamlInput.value;
+    const targetAppId = currentMode() === "update" ? (targetSel.value || "") : "";
+    const expectedFingerprint = targetAppId && lastPreview && lastPreview.target ? lastPreview.target.draftFingerprint : "";
+    const bindings = hubDslCollectBindings(mask);
+    commitBtn.disabled = true;
+    try {
+      const { status, data } = await hubDslPost("/dsl/import", { file, yaml, targetAppId, expectedFingerprint, bindings });
+      if (status >= 400 || !data.ok) {
+        renderPreview(data.diagnostics ? data : { ok: false, diagnostics: [{ level: "error", message: data.detail || "导入失败" }] });
+        return;
+      }
+      if (data.app) {
+        hubApplyApp(data.app);
+        await hubRememberPrompt(data.app.id);
+        hubCloseMask();
+        if (typeof go === "function") go("/apps/" + data.app.id);
+        else location.hash = "#/apps/" + data.app.id;
+      }
+    } catch (err) {
+      previewBox.innerHTML = '<div style="color:#f04438">' + hubEsc(err.message || "导入失败") + "</div>";
+      commitBtn.disabled = false;
+    }
+  };
+};
+
+window.__hubExportApp = (app, toast) => {
+  const mask = hubMask(
+    '<div class="row" style="margin-bottom:12px"><h2 class="grow">导出原生应用</h2><button type="button" class="btn sm ghost" data-act="close">关闭</button></div>' +
+    '<p class="faint" style="margin:0 0 14px">将当前「' + hubEsc(app.name || app.id) + "」草稿导出为知枢原生格式（自动转为资源别名，不含密钥、运行记录与知识库原文）。</p>" +
+    '<div class="row" style="gap:10px">' +
+      '<button type="button" class="btn primary" data-act="export-yaml">导出单文件 YAML（app.yaml）</button>' +
+      '<button type="button" class="btn" data-act="export-zip">导出应用包 ZIP（.zip）</button>' +
+    "</div>" +
+    '<div data-exp-msg style="margin-top:10px;font-size:13px"></div>'
+  );
+  const msg = mask.querySelector("[data-exp-msg]");
+  const download = async (fmt) => {
+    msg.textContent = "正在生成导出文件…";
+    try {
+      const res = await fetch("/api/apps/" + encodeURIComponent(app.id) + "/export?format=" + encodeURIComponent(fmt), {
+        credentials: "same-origin",
+      });
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        msg.style.color = "#f04438";
+        msg.textContent = err.detail || "导出失败";
+        return;
+      }
+      const blob = await res.blob();
+      const rawName = res.headers.get("X-Export-Filename");
+      const filename = rawName ? decodeURIComponent(rawName) : (app.name || app.id) + (fmt === "zip" ? ".zhishu-app.zip" : ".app.yaml");
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+      hubCloseMask();
+      if (toast) toast("已导出 " + filename);
+    } catch (err) {
+      msg.style.color = "#f04438";
+      msg.textContent = err.message || "导出失败";
+    }
+  };
+  mask.querySelector("[data-act=export-yaml]").onclick = () => download("yaml");
+  mask.querySelector("[data-act=export-zip]").onclick = () => download("zip");
+};
+
+window.__hub = {
+  React: k, jsx: n,
+  hubApi, hubTry, hubShort, hubId, hubMutateFlow, hubModels, hubApplyApp, hubToApp,
+  hubCleanStartFields, hubStartFieldRenames, hubRenameStartFieldRefs, hubClearStartFieldRefs, hubStartFieldUsed,
+  hubUpstream, hubNodeOutputs, hubStartOutputType, hubSystemVarChoices, hubVarChoices,
+  hubReplacePlaceholder, hubDefaultConfig, hubUniqueTitle, hubScheduleLine,
+  hubOutletsOf, hubOutletIds, hubOutletLabels, hubCanvasHandle, hubWorkflowCanvas,
+  hubMask, hubCloseMask, hubLlmLine, hubGlyph, hubSwitch, flowTargets,
+  HUB_ENTRY_KIND, HUB_ENTRY_TITLE, HUB_OWN_PANEL, HUB_NO_TRY, HUB_OPS, HUB_FLOW_KIND, HUB_KIND,
+  getApps: () => (typeof an !== "undefined" ? an : []),
+  getId: () => (typeof Id !== "undefined" ? Id : []),
+  getHl: () => (typeof hl !== "undefined" ? hl : {}),
+  useParams: () => xl(),
+  useNavigate: () => Zt(),
+  useToast: () => Je(),
+  renderShell: () => hubRenderShell(),
+};
