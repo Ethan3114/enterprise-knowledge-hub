@@ -33,14 +33,17 @@ def api_token() -> str:
     return value
 
 
-def submit_pdf(path: Path, *, model_version: str, data_id: str) -> str:
+def submit_pdf(path: Path, *, model_version: str, data_id: str, filename: str | None = None) -> str:
     """申请上传地址、把这一片传上去，返回 batch_id。上传完成后由对方自动开始解析。"""
     if path.stat().st_size > MAX_PART_BYTES:
         raise AppError("这一片超过 200MB，请再拆小一点")
     token = api_token()
+    upload_name = Path(filename or path.name).name or f"{data_id}.pdf"
+    if not upload_name.lower().endswith(".pdf"):
+        upload_name = f"{Path(upload_name).stem or data_id}.pdf"
     headers = {"Authorization": f"Bearer {token}", "Content-Type": "application/json", "Accept": "*/*"}
     payload = {
-        "files": [{"name": path.name, "data_id": data_id, "is_ocr": False}],
+        "files": [{"name": upload_name, "data_id": data_id, "is_ocr": False}],
         "model_version": model_version,
         "enable_table": True,
         "enable_formula": True,

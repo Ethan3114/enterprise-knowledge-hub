@@ -11,6 +11,7 @@ from __future__ import annotations
 import hashlib
 import importlib.util
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -393,12 +394,18 @@ class ToolContext:
             raise AppError("找不到对应的文件，可能已过期或无权访问")
         row = rows[0]
         name = str(row["name"] or "file")
+        safe_name = Path(name).name or f"{fid}.bin"
+        staged = self.work_dir / f"in_{fid[:8]}_{safe_name}"
         bin_path = chat_upload_dir() / f"{fid}.bin"
         if bin_path.is_file():
-            return bin_path, name
-        tmp = self.work_dir / f"in_{fid}_{Path(name).name}"
-        tmp.write_text(str(row["text"] or ""), encoding="utf-8")
-        return tmp, name
+            if not staged.exists():
+                try:
+                    os.symlink(bin_path, staged)
+                except OSError:
+                    shutil.copy2(bin_path, staged)
+            return staged, name
+        staged.write_text(str(row["text"] or ""), encoding="utf-8")
+        return staged, name
 
     def save_file(self, name: str, content: bytes | str | Path) -> dict:
         """将工具产出的文件存入 chat_uploads，返回可供下游节点或用户下载的 File 对象。"""

@@ -57,7 +57,10 @@ def execute(args: dict, ctx) -> dict:
         pdf_path, name = ctx.read_file(args["pdf_file"])
         if not name.lower().endswith(".pdf"):
             raise AppError("MinerU 文档解析仅支持 .pdf 文件")
-        batch_id = _with_secret_token(ctx, lambda: mineru_api.submit_pdf(pdf_path, model_version="vlm", data_id=data_id))
+        batch_id = _with_secret_token(
+            ctx,
+            lambda: mineru_api.submit_pdf(pdf_path, model_version="vlm", data_id=data_id, filename=name),
+        )
         if mode == "submit":
             return {
                 "state": "submitted",
