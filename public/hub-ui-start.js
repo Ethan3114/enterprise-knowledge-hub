@@ -174,7 +174,7 @@
           }),
           n.jsxs("div", { className: "hub-kv-row", children: [
             n.jsxs("select", {
-              className: "hub-var-select", style: { flex: 1, height: 32, fontSize: 12 }, value: "",
+              className: "hub-var-select", style: { flex: 1, minWidth: 0, height: 32, fontSize: 12 }, value: "",
               "aria-label": "连接 " + outlet.label,
               onChange: (ev) => {
                 const tid = ev.target.value; ev.target.value = "";
@@ -184,7 +184,7 @@
               children: [n.jsx("option", { value: "", children: "选择已有节点…" })].concat(targets.map((t) => n.jsx("option", { value: t.id, children: t.title || t.id }, t.id))),
             }),
             n.jsxs("select", {
-              className: "hub-var-select", style: { width: 110, height: 32, fontSize: 12 }, value: "",
+              className: "hub-var-select", style: { flex: "none", width: 108, height: 32, fontSize: 12 }, value: "",
               "aria-label": "新建并连接 " + outlet.label,
               onChange: (ev) => { const kd = ev.target.value; ev.target.value = ""; addAndConnect(outlet.id, kd); },
               children: [
@@ -710,10 +710,10 @@
               : fields.map((f, idx) => {
                   const fm = fieldTypeMeta(f.type);
                   return n.jsxs("div", { className: "hub-field-row", "data-field-key": f.key, children: [
-                    n.jsxs("div", { style: { display: "flex", alignItems: "center", gap: 6, minWidth: 0 }, children: [
-                      n.jsx("span", { className: "hub-badge-type", style: { fontWeight: 700, color: "#155eef" }, children: fm.icon }),
-                      n.jsx("strong", { style: { overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }, children: f.key }),
-                      f.label && f.label !== f.key ? n.jsx("span", { className: "faint", children: "· " + f.label }) : null,
+                    n.jsxs("div", { style: { display: "flex", alignItems: "center", gap: 6, flex: 1, minWidth: 0, overflow: "hidden" }, children: [
+                      n.jsx("span", { className: "hub-badge-type", style: { fontWeight: 700, color: "#155eef", flex: "none" }, children: fm.icon }),
+                      n.jsx("strong", { style: { overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", flexShrink: 0, maxWidth: "48%" }, title: f.key, children: f.key }),
+                      f.label && f.label !== f.key ? n.jsx("span", { className: "faint", style: { overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", minWidth: 0 }, title: f.label, children: "· " + f.label }) : null,
                     ] }),
                     n.jsxs("div", { style: { display: "flex", alignItems: "center", gap: 6, flex: "none" }, children: [
                       f.required ? n.jsx("span", { className: "hub-badge-req", children: "必填" }) : null,

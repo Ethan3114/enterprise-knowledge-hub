@@ -8,8 +8,8 @@ button.nav-avatar:hover{color:#93370d}
 .hub-mask{position:fixed;inset:0;background:rgba(15,23,42,.35);display:grid;place-items:center;z-index:80;padding:24px}
 .hub-mask .login-card .btn.primary{width:auto;margin-top:0}
 .hub-form-actions{display:flex;gap:8px;justify-content:flex-end;margin-top:16px}
-.hub-panel{width:min(920px,calc(100vw - 32px));max-height:calc(100vh - 48px);overflow:auto;padding:20px 22px}
-.hub-panel h2{font-size:18px;margin:0}
+.hub-mask .hub-panel{width:min(920px,calc(100vw - 32px));height:auto;max-height:calc(100vh - 48px);overflow:auto;padding:20px 22px}
+.hub-mask .hub-panel h2{font-size:18px;margin:0}
 .hub-scroll{max-height:360px;overflow:auto}
 .hub-split{display:grid;grid-template-columns:280px 1fr;gap:16px;min-height:240px}
 .hub-pick{width:100%;text-align:left;background:#fff;border:0;border-bottom:1px solid var(--border);cursor:pointer}

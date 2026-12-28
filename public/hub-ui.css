@@ -312,7 +312,14 @@
 .hub-panel {
   display: flex;
   flex-direction: column;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
   height: 100%;
+  max-height: none;
+  padding: 0;
+  overflow: hidden;
+  box-sizing: border-box;
   background: #ffffff;
   color: #101828;
   font-size: 13px;
@@ -404,6 +411,9 @@
 .hub-panel-body {
   flex: 1 1 auto;
   overflow-y: auto;
+  overflow-x: hidden;
+  min-width: 0;
+  box-sizing: border-box;
   padding: 14px 16px 24px;
   display: flex;
   flex-direction: column;
@@ -455,6 +465,9 @@
   align-items: center;
   justify-content: space-between;
   gap: 8px;
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
   padding: 7px 10px;
   background: #f9fafb;
   border: 1px solid #eaecf0;
@@ -516,12 +529,20 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
   padding: 6px 8px;
   background: #f9fafb;
   border: 1px solid #eaecf0;
   border-radius: 8px;
   margin-bottom: 6px;
   font-size: 12px;
+}
+.hub-next-item > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 /* 4. 上次运行 */
@@ -808,7 +829,12 @@
   display: flex;
   align-items: center;
   gap: 6px;
+  min-width: 0;
+  max-width: 100%;
   margin-bottom: 6px;
+}
+.hub-kv-row > * {
+  min-width: 0;
 }
 .hub-sel-card {
   display: flex;
