@@ -424,6 +424,9 @@
         },
       };
     }
+    if (Array.isArray(val) && val.length === 0) {
+      return { kind: "empty-list", value: "无" };
+    }
     if (Array.isArray(val) && val.length > 0 && val.every(isFileLikeObj)) {
       return {
         kind: "file-list",
@@ -649,9 +652,31 @@
     ] });
   }
 
-  function HubOutputRenderer({ outputs, answer }) {
+  const OUTPUT_KEY_LABELS = {
+    markdown: { label: "Markdown 正文", hint: "解析后的正文（含表格、公式与图片引用）" },
+    merged_markdown: { label: "合并 Markdown 正文", hint: "各分片合并后的完整正文" },
+    retrieval_markdown: { label: "检索优化 Markdown", hint: "已规范化表格、适合直接导入知识库" },
+    markdown_file: { label: "Markdown 文件", hint: "" },
+    result_zip: { label: "完整解析包（.zip）", hint: "包含 Markdown 正文与全部图片目录" },
+    images: { label: "PDF 中提取的图片", hint: "原 PDF 中的图表/配图，与 Markdown 配套使用" },
+    images_zip: { label: "提取图片压缩包", hint: "" },
+    clean_pdf: { label: "去水印 PDF", hint: "已清除水印的干净 PDF 文件" },
+    summary: { label: "执行统计", hint: "工具运行的字数/图片数统计，非 AI 内容摘要" },
+    page_count: { label: "总页数", hint: "" },
+    removed_slanted: { label: "去除斜向水印", hint: "" },
+    part_count: { label: "切分片数", hint: "" },
+  };
+
+  function outputKeyMeta(key) {
+    return OUTPUT_KEY_LABELS[key] || { label: key, hint: "" };
+  }
+
+  function HubOutputRenderer({ outputs, answer, runId }) {
     const [copiedKey, setCopiedKey] = k.useState("");
+    const [expandedLists, setExpandedLists] = k.useState({});
     const keys = Object.keys(outputs || {});
+    const parsedList = keys.map((ok) => ({ key: ok, meta: outputKeyMeta(ok), parsed: parseOutputValue(outputs[ok]) }));
+    const hasDownloadable = parsedList.some((x) => ["file", "file-list", "long-text"].includes(x.parsed.kind)) || (answer && answer.length > 0);
     const copyText = (key, text) => {
       if (navigator.clipboard && navigator.clipboard.writeText) {
         navigator.clipboard.writeText(text).then(() => {
@@ -661,42 +686,83 @@
       }
     };
     return n.jsxs("div", { className: "hub-out-wrap", "data-workflow-outputs": keys.length ? "true" : undefined, children: [
-      keys.map((ok) => {
-        const parsed = parseOutputValue(outputs[ok]);
+      (runId && hasDownloadable) ? n.jsxs("div", { className: "hub-bundle-bar", children: [
+        n.jsxs("div", { style: { flex: 1, minWidth: 0 }, children: [
+          n.jsx("div", { style: { fontSize: 12, fontWeight: 700, color: "#101828" }, children: "一键打包下载全部产物" }),
+          n.jsx("div", { className: "faint", style: { fontSize: 11 }, children: "包含 Markdown 与配套图片目录（.zip）" }),
+        ] }),
+        n.jsx("a", {
+          className: "btn sm primary",
+          style: { flex: "none", textDecoration: "none" },
+          href: "/api/flow-runs/" + encodeURIComponent(runId) + "/bundle.zip",
+          download: "result-" + String(runId).slice(0, 8) + ".zip",
+          children: "打包下载 .zip",
+        }),
+      ] }) : null,
+      parsedList.map(({ key: ok, meta, parsed }) => {
+        const titleRow = n.jsxs("div", { className: "row", style: { gap: 6, minWidth: 0, flexWrap: "wrap" }, children: [
+          n.jsx("span", { className: "hub-out-key", style: { marginBottom: 0, textTransform: "none", color: "#344054", fontSize: 12 }, children: meta.label }),
+          meta.label !== ok ? n.jsx("span", { className: "hub-badge-type", style: { fontSize: 10 }, children: ok }) : null,
+        ] });
         if (parsed.kind === "file") {
           return n.jsxs("div", { className: "hub-out-block", children: [
-            n.jsx("div", { className: "hub-out-key", children: ok }),
+            titleRow,
             n.jsx(HubFileDownloadCard, { file: parsed.file }),
           ] }, ok);
         }
-        if (parsed.kind === "file-list") {
-          return n.jsxs("div", { className: "hub-out-block", children: [
-            n.jsxs("div", { className: "hub-out-key", children: [ok, " · 共 ", parsed.files.length, " 个文件"] }),
-            n.jsx("div", { style: { display: "flex", flexDirection: "column", gap: 6, maxHeight: 240, overflowY: "auto" }, children: parsed.files.map((f, i) => n.jsx(HubFileDownloadCard, { file: f }, f.id || i)) }),
+        if (parsed.kind === "empty-list") {
+          return n.jsxs("div", { className: "hub-out-kv", children: [
+            n.jsx("strong", { style: { flex: "none", color: "#344054" }, children: meta.label }),
+            n.jsx("span", { className: "faint", children: "未提取到文件" }),
           ] }, ok);
         }
-        if (parsed.kind === "long-text" || parsed.kind === "json") {
+        if (parsed.kind === "file-list") {
+          const isLong = parsed.files.length > 3;
+          const open = !isLong || !!expandedLists[ok];
+          return n.jsxs("div", { className: "hub-out-block", children: [
+            n.jsxs("div", { className: "hub-sec-head", style: { marginBottom: 2 }, children: [
+              n.jsxs("div", { className: "row", style: { gap: 6 }, children: [
+                n.jsx("span", { className: "hub-out-key", style: { marginBottom: 0, textTransform: "none", color: "#344054", fontSize: 12 }, children: meta.label + "（共 " + parsed.files.length + " 个）" }),
+              ] }),
+              isLong ? n.jsx("button", {
+                type: "button",
+                className: "btn sm ghost",
+                style: { height: 22, padding: "0 6px", fontSize: 11, color: "#155eef" },
+                onClick: () => setExpandedLists((prev) => ({ ...prev, [ok]: !prev[ok] })),
+                children: open ? "收起列表" : "展开单张下载",
+              }) : null,
+            ] }),
+            meta.hint ? n.jsx("div", { className: "faint", style: { fontSize: 11 }, children: meta.hint }) : null,
+            open ? n.jsx("div", { style: { display: "flex", flexDirection: "column", gap: 6, maxHeight: 240, overflowY: "auto", marginTop: 4 }, children: parsed.files.map((f, i) => n.jsx(HubFileDownloadCard, { file: f }, f.id || i)) }) : null,
+          ] }, ok);
+        }
+        if (parsed.kind === "long-text" || parsed.kind === "json" || /markdown|^md$|_md$/i.test(ok)) {
           const isMd = /markdown|^md$|_md$/i.test(ok);
+          const isJson = parsed.kind === "json";
           return n.jsxs("div", { className: "hub-out-block", children: [
             n.jsxs("div", { className: "hub-sec-head", style: { marginBottom: 4 }, children: [
-              n.jsx("span", { className: "hub-out-key", style: { marginBottom: 0 }, children: ok }),
-              n.jsxs("div", { style: { display: "flex", gap: 4 }, children: [
-                n.jsx("button", { type: "button", className: "btn sm ghost", style: { height: 22, padding: "0 6px", fontSize: 11 }, onClick: () => copyText(ok, parsed.value), children: copiedKey === ok ? "已复制" : "复制" }),
-                n.jsx("button", { type: "button", className: "btn sm ghost", style: { height: 22, padding: "0 6px", fontSize: 11, color: "#155eef" }, onClick: () => triggerTextDownload(ok + (parsed.kind === "json" ? ".json" : (isMd ? ".md" : ".txt")), parsed.value), children: parsed.kind === "json" ? "下载 JSON" : (isMd ? "下载 .md" : "下载文本") }),
+              titleRow,
+              n.jsxs("div", { style: { display: "flex", gap: 4, flex: "none" }, children: [
+                n.jsx("button", { type: "button", className: "btn sm", style: { height: 24, padding: "0 8px", fontSize: 11 }, onClick: () => copyText(ok, parsed.value), children: copiedKey === ok ? "已复制" : "复制" }),
+                n.jsx("button", { type: "button", className: "btn sm primary", style: { height: 24, padding: "0 8px", fontSize: 11 }, onClick: () => triggerTextDownload(ok + (isJson ? ".json" : (isMd ? ".md" : ".txt")), parsed.value), children: isJson ? "下载 JSON" : (isMd ? "下载 .md" : "下载文本") }),
               ] }),
             ] }),
+            meta.hint ? n.jsx("div", { className: "faint", style: { fontSize: 11, marginBottom: 2 }, children: meta.hint }) : null,
             n.jsx("pre", { className: "hub-pre", style: { maxHeight: 220 }, children: parsed.value }),
           ] }, ok);
         }
         return n.jsxs("div", { className: "hub-out-kv", children: [
-          n.jsx("strong", { style: { flex: "none", color: "#344054" }, children: ok }),
+          n.jsxs("div", { style: { flex: "none" }, children: [
+            n.jsx("strong", { style: { color: "#344054" }, children: meta.label }),
+            meta.hint ? n.jsx("div", { className: "faint", style: { fontSize: 10 }, children: meta.hint }) : null,
+          ] }),
           n.jsx("span", { style: { wordBreak: "break-word", color: "#101828", textAlign: "right", minWidth: 0 }, children: parsed.value === "" ? "（空）" : parsed.value }),
         ] }, ok);
       }),
       answer ? n.jsxs("div", { className: "hub-out-block", children: [
         n.jsxs("div", { className: "hub-sec-head", style: { marginBottom: 4 }, children: [
-          n.jsx("span", { className: "hub-out-key", style: { marginBottom: 0 }, children: "输出内容" }),
-          n.jsx("button", { type: "button", className: "btn sm ghost", style: { height: 22, padding: "0 6px", fontSize: 11 }, onClick: () => copyText("__answer", answer), children: copiedKey === "__answer" ? "已复制" : "复制" }),
+          n.jsx("span", { className: "hub-out-key", style: { marginBottom: 0, textTransform: "none", color: "#344054", fontSize: 12 }, children: "输出内容" }),
+          n.jsx("button", { type: "button", className: "btn sm", style: { height: 24, padding: "0 8px", fontSize: 11 }, onClick: () => copyText("__answer", answer), children: copiedKey === "__answer" ? "已复制" : "复制" }),
         ] }),
         n.jsx("div", { className: "hub-preview-box", style: { whiteSpace: "pre-wrap", maxHeight: 280, overflowY: "auto" }, children: answer }),
       ] }) : null,
@@ -723,6 +789,30 @@
     const [resumeNote, setResumeNote] = k.useState("");
     const [runErr, setRunErr] = k.useState("");
     const [openStep, setOpenStep] = k.useState("");
+    const [restoredFromHistory, setRestoredFromHistory] = k.useState(false);
+
+    k.useEffect(() => {
+      if (!app || !app.id) return undefined;
+      let alive = true;
+      H.hubTry("/apps/" + encodeURIComponent(app.id) + "/flow-runs?limit=1").then((listRes) => {
+        if (!alive || !listRes.ok || !Array.isArray(listRes.data) || !listRes.data.length) return;
+        const latest = listRes.data[0];
+        if (!latest || !latest.id) return;
+        return H.hubTry("/flow-runs/" + encodeURIComponent(latest.id)).then((detailRes) => {
+          if (!alive || !detailRes.ok || !detailRes.data) return;
+          const d = detailRes.data;
+          setRunId((cur) => cur || d.id || "");
+          setStatus((cur) => (cur === "idle" ? (d.status || "done") : cur));
+          setDurationMs((cur) => cur || Number(d.durationMs) || 0);
+          setSteps((cur) => (cur.length ? cur : (Array.isArray(d.steps) ? d.steps : [])));
+          setAnswer((cur) => cur || d.answer || "");
+          setOutputs((cur) => (Object.keys(cur || {}).length ? cur : (d.outputs || {})));
+          if (d.error) setRunErr((cur) => cur || d.error);
+          setRestoredFromHistory(true);
+        });
+      });
+      return () => { alive = false; };
+    }, [app && app.id]);
 
     const draftFlow = (window.__hubDraftFlow && app && window.__hubDraftFlow[app.id]) || null;
     const startNode = draftFlow && (draftFlow.nodes || []).find((nd) => nd.type === "start");
@@ -801,6 +891,7 @@
       setPending(null);
       setDurationMs(0);
       setRunId("");
+      setRestoredFromHistory(false);
       resetCanvasStatus();
 
       const liveFlow = (window.__hubDraftFlow && window.__hubDraftFlow[app.id]) || null;
@@ -871,11 +962,15 @@
       ] }),
       n.jsxs("div", { className: "hub-panel-tabs", role: "tablist", children: [
         n.jsx("button", { type: "button", role: "tab", "aria-selected": tab === "input", className: "hub-panel-tab" + (tab === "input" ? " is-on" : ""), onClick: () => setTab("input"), children: "输入" }),
-        n.jsx("button", { type: "button", role: "tab", "aria-selected": tab === "result", className: "hub-panel-tab" + (tab === "result" ? " is-on" : ""), onClick: () => setTab("result"), children: "结果" }),
+        n.jsx("button", { type: "button", role: "tab", "aria-selected": tab === "result", className: "hub-panel-tab" + (tab === "result" ? " is-on" : ""), onClick: () => setTab("result"), children: "结果" + (hasResult && status === "done" ? " ●" : "") }),
         n.jsx("button", { type: "button", role: "tab", "aria-selected": tab === "trace", className: "hub-panel-tab" + (tab === "trace" ? " is-on" : ""), onClick: () => setTab("trace"), children: "追踪" + (steps.length ? " (" + steps.length + ")" : "") }),
       ] }),
       n.jsxs("div", { className: "hub-panel-body", children: [
         tab === "input" ? n.jsxs("form", { onSubmit: startRun, style: { display: "flex", flexDirection: "column", gap: 12 }, children: [
+          (restoredFromHistory && status === "done" && runId) ? n.jsxs("div", { className: "hub-last-status is-done", style: { cursor: "pointer" }, onClick: () => setTab("result"), children: [
+            n.jsx("span", { children: "✓ 已自动恢复上次运行产物" }),
+            n.jsx("span", { style: { textDecoration: "underline" }, children: "查看/下载 →" }),
+          ] }) : null,
           !startNode ? n.jsx("div", { className: "hub-err", children: "当前流程没有「开始」节点，无法手动测试运行。" }) : null,
           visibleFields.map((f) => n.jsxs("div", { className: "hub-var-group", children: [
             n.jsxs("label", { className: "hub-var-label", children: [
@@ -952,7 +1047,7 @@
               n.jsx("button", { type: "button", className: "btn primary sm", disabled: running, onClick: () => resumeRun({ answer: resumeForm }), children: "提交并继续" }),
             ] }),
           ] }) : null,
-          n.jsx(HubOutputRenderer, { outputs, answer }),
+          n.jsx(HubOutputRenderer, { outputs, answer, runId }),
           hasResult ? n.jsxs("div", { className: "row", style: { gap: 8, marginTop: 4 }, children: [
             n.jsx("button", { type: "button", className: "btn sm", style: { flex: 1 }, onClick: () => setTab("input"), children: "返回输入" }),
             n.jsx("button", {
@@ -1138,7 +1233,7 @@
           runErr ? n.jsx("div", { className: "hub-err", children: runErr }) : null,
           status === "idle" ? n.jsx("div", { className: "hub-empty-box", children: "在左侧上传文件或填写参数后，点击「开始运行」即可在此查看并下载结果。" }) : null,
           status === "running" ? n.jsx("div", { className: "hub-last-status is-other", children: "工作流正在执行，请稍候…" }) : null,
-          n.jsx(HubOutputRenderer, { outputs, answer }),
+          n.jsx(HubOutputRenderer, { outputs, answer, runId }),
           steps.length ? n.jsxs("div", { style: { borderTop: "1px solid #eaecf0", paddingTop: 10 }, children: [
             n.jsx("div", { className: "hub-sec-title", style: { marginBottom: 6 }, children: "执行步骤" }),
             steps.map((st, idx) => n.jsxs("div", { className: "hub-sys-row", children: [

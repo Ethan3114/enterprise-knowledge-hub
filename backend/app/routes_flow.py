@@ -11,10 +11,14 @@
 停下来的流程用现有的 POST /api/runs/{runId}/resume 继续（填表、选择、确认都走它）。
 """
 
+import io
+import json
+import zipfile
 from typing import Any
+from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, Request
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel, ConfigDict, Field
 
 from . import access
@@ -145,6 +149,106 @@ def read_flow_run(run_id: str, user: User = Depends(current_user)) -> dict:
             raise AppError("这次运行不存在", 404)
         _editable_row(row["app_id"], user)
     return public_run(row)
+
+
+def _bundle_entry_name(item: dict, fallback_idx: int) -> str:
+    raw = str(item.get("originalName") or item.get("name") or f"file_{fallback_idx}").strip()
+    if "/" in raw or "\\" in raw:
+        raw = raw.replace("\\", "/").rsplit("/", 1)[-1]
+    if not item.get("originalName") and item.get("partId"):
+        prefix = f"{item['partId']}_"
+        if raw.startswith(prefix) and len(raw) > len(prefix):
+            raw = raw[len(prefix):]
+    return raw or f"file_{fallback_idx}"
+
+
+@router.get("/flow-runs/{run_id}/bundle.zip")
+def download_flow_run_bundle(run_id: str, user: User = Depends(current_user)) -> Response:
+    """把一次运行的所有产出（Markdown 正文、PDF、提取的图片目录等）一键打包为 .zip 下载。"""
+    from .uploads import load_download_file
+
+    row = get_run(run_id)
+    if row is None:
+        raise AppError("这次运行不存在", 404)
+    app_row = get_app_row(row["app_id"])
+    if row["user_id"] != user.id:
+        if app_row is None:
+            raise AppError("这次运行不存在", 404)
+        _editable_row(row["app_id"], user)
+
+    state = row["state"] or {}
+    outputs = state.get("endOutputs") or {}
+    answer = "".join(state.get("pieces") or []).strip()
+    if not outputs and not answer:
+        raise AppError("这次运行没有可下载的输出产物", 404)
+
+    buf = io.BytesIO()
+    meta_summary: dict[str, object] = {}
+    written_names: set[str] = set()
+
+    def _add_unique(zf: zipfile.ZipFile, arcname: str, data: bytes) -> None:
+        name = arcname
+        stem, dot, ext = name.rpartition(".")
+        if not dot:
+            stem, ext = name, ""
+        i = 2
+        while name in written_names:
+            name = f"{stem}_{i}.{ext}" if ext else f"{stem}_{i}"
+            i += 1
+        written_names.add(name)
+        zf.writestr(name, data)
+
+    def _is_file_obj(val: object) -> bool:
+        return isinstance(val, dict) and bool(val.get("id")) and bool(val.get("name") or val.get("downloadUrl"))
+
+    with zipfile.ZipFile(buf, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+        for key, raw in outputs.items():
+            val: object = raw
+            if isinstance(raw, str):
+                trimmed = raw.strip()
+                if (trimmed.startswith("{") and trimmed.endswith("}")) or (trimmed.startswith("[") and trimmed.endswith("]")):
+                    try:
+                        val = json.loads(trimmed)
+                    except Exception:
+                        val = raw
+            if _is_file_obj(val):
+                try:
+                    fpath, fname = load_download_file(str(val["id"]), user)  # type: ignore[index]
+                    _add_unique(zf, fname or f"{key}.bin", fpath.read_bytes())
+                except AppError:
+                    meta_summary[key] = f"文件已过期或不可用（{val.get('name') or val.get('id')}）"  # type: ignore[union-attr]
+            elif isinstance(val, list) and val and all(_is_file_obj(x) for x in val):
+                folder = "images" if "image" in key.lower() or "img" in key.lower() else key
+                for idx, item in enumerate(val, 1):
+                    try:
+                        fpath, _ = load_download_file(str(item["id"]), user)
+                        arc = f"{folder}/{_bundle_entry_name(item, idx)}"
+                        _add_unique(zf, arc, fpath.read_bytes())
+                    except AppError:
+                        continue
+            elif isinstance(val, str):
+                is_md = any(tok in key.lower() for tok in ("markdown", "md"))
+                if is_md or len(val) > 120 or "\n" in val:
+                    ext = "md" if is_md else "txt"
+                    _add_unique(zf, f"{key}.{ext}", val.encode("utf-8"))
+                else:
+                    meta_summary[key] = val
+            else:
+                meta_summary[key] = val
+
+        if answer and not any(k.endswith(".md") for k in written_names):
+            _add_unique(zf, "result.md", answer.encode("utf-8"))
+        if meta_summary:
+            _add_unique(zf, "summary.json", json.dumps(meta_summary, ensure_ascii=False, indent=2).encode("utf-8"))
+
+    app_name = (app_row["name"] if app_row else "workflow").strip() or "workflow"
+    safe_ascii = f"result-{run_id[:8]}.zip"
+    utf8_name = quote(f"{app_name}_{run_id[:8]}.zip")
+    return Response(
+        content=buf.getvalue(),
+        media_type="application/zip",
+        headers={"Content-Disposition": f"attachment; filename=\"{safe_ascii}\"; filename*=UTF-8''{utf8_name}"},
+    )
 
 
 @router.get("/flow-exports/{export_id}")

@@ -2685,11 +2685,43 @@ window.__hubRuns = async (app) => {
         const detail = mask.querySelector("[data-act=detail]");
         detail.textContent = "正在读取…";
         try {
-          const data = await hubApi("GET", "/flow-runs/" + encodeURIComponent(button.getAttribute("data-id")));
+          const runIdVal = button.getAttribute("data-id");
+          const data = await hubApi("GET", "/flow-runs/" + encodeURIComponent(runIdVal));
           const steps = (data.steps || []).map((step) => (
             "<li><strong>" + hubEsc(step.name || "步骤") + "</strong> " + hubEsc(step.detail || step.status || "") + "</li>"
           )).join("");
-          detail.innerHTML = "<p>" + hubEsc(data.question || "") + "</p><ul>" + (steps || "<li>没有步骤</li>") + "</ul>"
+          const outs = data.outputs || {};
+          const outKeys = Object.keys(outs);
+          const hasBundle = outKeys.length > 0 || !!data.answer;
+          const outHtml = outKeys.map((kName) => {
+            const raw = outs[kName];
+            let parsed = raw;
+            if (typeof raw === "string") {
+              const t = raw.trim();
+              if ((t.startsWith("{") && t.endsWith("}")) || (t.startsWith("[") && t.endsWith("]"))) {
+                try { parsed = JSON.parse(t); } catch { parsed = raw; }
+              }
+            }
+            if (parsed && typeof parsed === "object" && !Array.isArray(parsed) && parsed.id && (parsed.downloadUrl || parsed.name)) {
+              const url = parsed.downloadUrl || ("/api/uploads/" + encodeURIComponent(parsed.id) + "/download");
+              return '<div class="hub-field-row"><strong>' + hubEsc(kName) + '</strong><a class="btn sm primary" style="text-decoration:none" href="' + hubEsc(url) + '" download="' + hubEsc(parsed.name || kName) + '">下载 ' + hubEsc(parsed.name || "文件") + '</a></div>';
+            }
+            if (Array.isArray(parsed) && parsed.length && parsed[0] && parsed[0].id) {
+              return '<div class="hub-field-row"><strong>' + hubEsc(kName) + '</strong><span class="faint">共 ' + parsed.length + ' 个文件（已包含在上方 .zip 打包下载中）</span></div>';
+            }
+            const text = typeof parsed === "string" ? parsed : JSON.stringify(parsed);
+            if (text.length > 160 || /markdown|^md$/i.test(kName)) {
+              return '<div style="margin:8px 0"><div style="font-size:12px;font-weight:600;margin-bottom:4px">' + hubEsc(kName) + '（' + text.length + ' 字）</div><pre class="hub-out" style="max-height:180px;overflow:auto">' + hubEsc(text.slice(0, 1200)) + (text.length > 1200 ? "\n…（完整内容请点上方打包下载）" : "") + '</pre></div>';
+            }
+            return '<div class="hub-field-row"><strong>' + hubEsc(kName) + '</strong><span>' + hubEsc(text) + '</span></div>';
+          }).join("");
+          const bundleBar = hasBundle
+            ? '<div class="hub-bundle-bar" style="margin-bottom:10px"><div style="flex:1"><strong>一键打包下载全部产物</strong><div class="faint" style="font-size:11px">含 Markdown 正文与图片目录（.zip）</div></div><a class="btn sm primary" style="text-decoration:none" href="/api/flow-runs/' + encodeURIComponent(runIdVal) + '/bundle.zip" download="result-' + hubEsc(runIdVal.slice(0, 8)) + '.zip">打包下载 .zip</a></div>'
+            : "";
+          detail.innerHTML = bundleBar
+            + (data.question ? "<p style=\"margin-bottom:8px\">" + hubEsc(data.question) + "</p>" : "")
+            + outHtml
+            + "<div style=\"font-size:12px;font-weight:600;margin:10px 0 4px\">执行步骤</div><ul>" + (steps || "<li>没有步骤</li>") + "</ul>"
             + (data.answer ? "<pre class=\"hub-out\">" + hubEsc(data.answer) + "</pre>" : "")
             + (data.error ? "<p class=\"hub-invite-error\">" + hubEsc(data.error) + "</p>" : "");
         } catch (err) {
@@ -2697,6 +2729,8 @@ window.__hubRuns = async (app) => {
         }
       };
     });
+    const firstBtn = list.querySelector("[data-id]");
+    if (firstBtn) firstBtn.click();
   } catch (err) {
     mask.querySelector("[data-act=list]").innerHTML = '<p class="hub-invite-error">' + hubEsc(err.message || "没有读取") + "</p>";
   }

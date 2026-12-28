@@ -943,6 +943,17 @@
   gap: 10px;
   min-width: 0;
 }
+.hub-bundle-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 12px;
+  background: #eff4ff;
+  border: 1px solid #c5d7ff;
+  border-radius: 10px;
+  min-width: 0;
+}
 .hub-out-block {
   display: flex;
   flex-direction: column;
