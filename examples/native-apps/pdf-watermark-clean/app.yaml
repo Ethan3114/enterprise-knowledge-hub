@@ -1,0 +1,65 @@
+formatVersion: zhishu.app/v1
+app:
+  name: PDF 去水印助手
+  type: workflow
+  description: 场景 A：上传带水印的 PDF，自动去除斜向文字、重复浅色文字、水印图层与半透明小图，直接输出可下载的干净 PDF 文件。
+  scene: office
+  icon: copy
+  color: "#3370ff"
+resources:
+  tools:
+    pdf_strip_watermark:
+      key: pdf_strip_watermark
+      name: PDF 去水印
+draft:
+  experience:
+    allowUpload: true
+  flow:
+    schemaVersion: 1
+    nodes:
+      - id: start
+        type: start
+        title: 开始
+        config:
+          fields:
+            - key: pdf_file
+              label: 待去水印 PDF
+              type: file
+              required: true
+              fileTypes:
+                - document
+              extensions:
+                - pdf
+          allowUpload: true
+      - id: strip
+        type: tool
+        title: PDF 去水印
+        config:
+          toolId: "@pdf_strip_watermark"
+          args:
+            pdf_file: "{{开始.pdf_file}}"
+          confirm: false
+      - id: end
+        type: end
+        title: 结束
+        config:
+          outputs:
+            - variable: clean_pdf
+              valueSelector: "{{PDF 去水印.clean_pdf}}"
+            - variable: page_count
+              valueSelector: "{{PDF 去水印.page_count}}"
+            - variable: removed_slanted
+              valueSelector: "{{PDF 去水印.removed_slanted}}"
+            - variable: summary
+              valueSelector: "{{PDF 去水印.summary}}"
+    edges:
+      - id: e_start_strip
+        source: start
+        sourceHandle: out
+        target: strip
+      - id: e_strip_end
+        source: strip
+        sourceHandle: out
+        target: end
+    settings:
+      variables: []

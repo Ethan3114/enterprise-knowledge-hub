@@ -1,0 +1,185 @@
+formatVersion: zhishu.app/v1
+app:
+  name: 超长 PDF 完整清洗
+  type: workflow
+  description: 场景 C：适合超长规范或大型技术文档，自动执行去水印、按页数与体积物理拆页、迭代逐片 MinerU 解析、按序合并 Markdown，并可按需转为知识库 RAG 检索稿。
+  scene: compliance
+  icon: article
+  color: "#6757e8"
+resources:
+  tools:
+    pdf_strip_watermark:
+      key: pdf_strip_watermark
+      name: PDF 去水印
+    pdf_split:
+      key: pdf_split
+      name: PDF 物理拆页
+    mineru_parse_pdf:
+      key: mineru_parse_pdf
+      name: MinerU 文档解析
+    markdown_merge_assets:
+      key: markdown_merge_assets
+      name: 多片 Markdown 与图片合并
+    markdown_table_normalize:
+      key: markdown_table_normalize
+      name: 检索稿与表格规范化
+draft:
+  experience:
+    allowUpload: true
+  flow:
+    schemaVersion: 1
+    nodes:
+      - id: start
+        type: start
+        title: 开始
+        config:
+          fields:
+            - key: pdf_file
+              label: 超长 PDF 原件
+              type: file
+              required: true
+              fileTypes:
+                - document
+              extensions:
+                - pdf
+            - key: max_pages
+              label: 每片最大页数
+              type: number
+              required: false
+              default: 200
+            - key: normalize_for_rag
+              label: 转为知识库检索稿
+              type: checkbox
+              required: false
+              defaultChecked: false
+          allowUpload: true
+      - id: strip
+        type: tool
+        title: PDF 去水印
+        config:
+          toolId: "@pdf_strip_watermark"
+          args:
+            pdf_file: "{{开始.pdf_file}}"
+          confirm: false
+      - id: split
+        type: tool
+        title: PDF 物理拆页
+        config:
+          toolId: "@pdf_split"
+          args:
+            pdf_file: "{{PDF 去水印.clean_pdf}}"
+            max_pages: "{{开始.max_pages}}"
+            max_mb: "200"
+          confirm: false
+      - id: iter_parse
+        type: iteration
+        title: 逐片解析
+        config:
+          source: "{{PDF 物理拆页.parts}}"
+          outputVar: "{{MinerU 文档解析.markdown}}"
+          maxItems: 20
+      - id: parse_part
+        type: tool
+        title: MinerU 文档解析
+        config:
+          toolId: "@mineru_parse_pdf"
+          args:
+            pdf_file: "{{逐片解析.当前项}}"
+            mode: sync
+            data_id: "p{{逐片解析.索引}}"
+          confirm: false
+      - id: merge
+        type: tool
+        title: 多片合并
+        config:
+          toolId: "@markdown_merge_assets"
+          args:
+            markdown_list: "{{逐片解析.结果}}"
+            filename: merged_doc
+          confirm: false
+      - id: check_rag
+        type: branch
+        title: 是否转检索稿
+        config:
+          conditions:
+            - id: to_rag
+              label: 生成检索稿
+              match: all
+              rules:
+                - left: "{{开始.normalize_for_rag}}"
+                  op: eq
+                  right: "true"
+      - id: normalize_rag
+        type: tool
+        title: 检索稿规范化
+        config:
+          toolId: "@markdown_table_normalize"
+          args:
+            markdown: "{{多片合并.merged_markdown}}"
+            filename: retrieval_doc
+          confirm: false
+      - id: end_rag
+        type: end
+        title: 结束（含检索稿）
+        config:
+          outputs:
+            - variable: merged_file
+              valueSelector: "{{多片合并.merged_file}}"
+            - variable: retrieval_file
+              valueSelector: "{{检索稿规范化.retrieval_file}}"
+            - variable: summary
+              valueSelector: "{{检索稿规范化.summary}}"
+      - id: end_md
+        type: end
+        title: 结束（原始合并稿）
+        config:
+          outputs:
+            - variable: merged_file
+              valueSelector: "{{多片合并.merged_file}}"
+            - variable: merged_markdown
+              valueSelector: "{{多片合并.merged_markdown}}"
+            - variable: summary
+              valueSelector: "{{多片合并.summary}}"
+    edges:
+      - id: e_start_strip
+        source: start
+        sourceHandle: out
+        target: strip
+      - id: e_strip_split
+        source: strip
+        sourceHandle: out
+        target: split
+      - id: e_split_iter
+        source: split
+        sourceHandle: out
+        target: iter_parse
+      - id: e_iter_body
+        source: iter_parse
+        sourceHandle: body
+        target: parse_part
+      - id: e_body_back
+        source: parse_part
+        sourceHandle: out
+        target: iter_parse
+      - id: e_iter_merge
+        source: iter_parse
+        sourceHandle: done
+        target: merge
+      - id: e_merge_branch
+        source: merge
+        sourceHandle: out
+        target: check_rag
+      - id: e_branch_rag
+        source: check_rag
+        sourceHandle: to_rag
+        target: normalize_rag
+      - id: e_rag_end
+        source: normalize_rag
+        sourceHandle: out
+        target: end_rag
+      - id: e_branch_md
+        source: check_rag
+        sourceHandle: else
+        target: end_md
+    settings:
+      variables: []

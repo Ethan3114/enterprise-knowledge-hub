@@ -1,0 +1,80 @@
+formatVersion: zhishu.app/v1
+app:
+  name: 标准 PDF 文档解析
+  type: workflow
+  description: 场景 B：适合 200 页以内的标准 PDF 文档，先自动去水印，再调用 MinerU 精准解析为 Markdown（保留表格与公式）并单独输出提取图片。
+  scene: compliance
+  icon: report
+  color: "#0e9384"
+resources:
+  tools:
+    pdf_strip_watermark:
+      key: pdf_strip_watermark
+      name: PDF 去水印
+    mineru_parse_pdf:
+      key: mineru_parse_pdf
+      name: MinerU 文档解析
+draft:
+  experience:
+    allowUpload: true
+  flow:
+    schemaVersion: 1
+    nodes:
+      - id: start
+        type: start
+        title: 开始
+        config:
+          fields:
+            - key: pdf_file
+              label: 待解析 PDF（≤200页）
+              type: file
+              required: true
+              fileTypes:
+                - document
+              extensions:
+                - pdf
+          allowUpload: true
+      - id: strip
+        type: tool
+        title: PDF 去水印
+        config:
+          toolId: "@pdf_strip_watermark"
+          args:
+            pdf_file: "{{开始.pdf_file}}"
+          confirm: false
+      - id: parse
+        type: tool
+        title: MinerU 文档解析
+        config:
+          toolId: "@mineru_parse_pdf"
+          args:
+            pdf_file: "{{PDF 去水印.clean_pdf}}"
+            mode: sync
+            data_id: p1
+          confirm: false
+      - id: end
+        type: end
+        title: 结束
+        config:
+          outputs:
+            - variable: markdown
+              valueSelector: "{{MinerU 文档解析.markdown}}"
+            - variable: images
+              valueSelector: "{{MinerU 文档解析.images}}"
+            - variable: summary
+              valueSelector: "{{MinerU 文档解析.summary}}"
+    edges:
+      - id: e_start_strip
+        source: start
+        sourceHandle: out
+        target: strip
+      - id: e_strip_parse
+        source: strip
+        sourceHandle: out
+        target: parse
+      - id: e_parse_end
+        source: parse
+        sourceHandle: out
+        target: end
+    settings:
+      variables: []
