@@ -43,8 +43,14 @@ def run_tool_node(ctx: ExecContext, node: dict, *, approved: bool | None = None)
     if node["config"]["confirm"] and approved is None and (ctx.debug or ctx.auto):
         return NodeResult({"结果": SKIPPED}, detail="调试模式：未真正执行", output=SKIPPED)
     user = ctx.user
-    result = run_tool(tool, args, app_id=ctx.plan.app["id"], user_id=user.id if user else None,
-                      actor=user.name if user else "", source="flow")
+    result = run_tool(
+        tool, args,
+        app_id=ctx.plan.app["id"],
+        user_id=user.id if user else None,
+        actor=user.name if user else "",
+        source="flow",
+        credential_id=node["config"].get("credentialId"),
+    )
     if not result.ok:
         raise AppError(f"工具「{tool['name']}」调用失败：{clip(result.error or result.summary, 120)}")
     outputs: dict[str, object] = {"结果": result.output}

@@ -15,19 +15,26 @@ from .errors import AppError
 from .store_tools import (
     clean_http_tool,
     create_secret,
+    create_tool_credential,
     delete_secret,
     delete_tool,
+    delete_tool_credential,
     get_tool,
+    get_tool_credential,
+    get_tool_credential_values,
     get_tool_row,
     insert_github_tool,
     insert_http_tool,
     list_secrets,
+    list_tool_credentials,
     list_tools,
+    record_credential_check,
     set_enabled,
     tools_by_ids,
     update_github_tool,
     update_http_tool,
     update_secret,
+    update_tool_credential,
 )
 from .tool_runner import run_tool
 
@@ -317,4 +324,131 @@ def change_secret(secret_id: str, payload: SecretPatch, user: User = Depends(req
 def remove_secret(secret_id: str, user: User = Depends(require_role("admin"))) -> dict:
     name = delete_secret(secret_id)
     audit.record(user, "删除密钥", "secret", secret_id, name)
+    return {"deleted": True}
+
+
+# ---------- 工具服务账号（外部凭据池） ----------
+
+
+class ToolCredentialIn(BaseModel):
+    model_config = ConfigDict(populate_by_name=True)
+    tool_key: str = Field(alias="toolKey")
+    name: str
+    values: dict[str, str] = Field(default_factory=dict)
+    note: str = ""
+    is_default: bool = Field(default=False, alias="isDefault")
+    enabled: bool = True
+    verify: bool = False
+
+
+class ToolCredentialPatch(BaseModel):
+    model_config = ConfigDict(populate_by_name=True)
+    name: str | None = None
+    values: dict[str, str] | None = None
+    note: str | None = None
+    is_default: bool | None = Field(default=None, alias="isDefault")
+    enabled: bool | None = None
+    verify: bool = False
+
+
+class ToolCredentialVerifyIn(BaseModel):
+    model_config = ConfigDict(populate_by_name=True)
+    tool_key: str = Field(alias="toolKey")
+    values: dict[str, str] = Field(default_factory=dict)
+
+
+def _find_tool_by_key(tool_key: str) -> dict:
+    found = next((t for t in list_tools() if t["key"] == tool_key), None)
+    if found is None:
+        raise AppError(f"找不到工具「{tool_key}」", 404)
+    return found
+
+
+@router.get("/tool-credentials")
+def read_tool_credentials(tool_key: str | None = None, _user: User = Depends(require_role(*EDITORS))) -> list[dict]:
+    return list_tool_credentials(tool_key=tool_key)
+
+
+@router.post("/tool-credentials/verify")
+def verify_unsaved_tool_credential(
+    payload: ToolCredentialVerifyIn, _user: User = Depends(require_role(*EDITORS))
+) -> dict:
+    tool = _find_tool_by_key(payload.tool_key)
+    ok, msg = github_tools.verify_tool_credential(tool, payload.values)
+    return {"ok": ok, "message": msg}
+
+
+@router.post("/tool-credentials")
+def add_tool_credential(
+    payload: ToolCredentialIn, user: User = Depends(require_role(*EDITORS))
+) -> dict:
+    tool = _find_tool_by_key(payload.tool_key)
+    check_res: tuple[bool, str] | None = None
+    if payload.verify:
+        ok, msg = github_tools.verify_tool_credential(tool, payload.values)
+        if not ok:
+            raise AppError(msg)
+        check_res = (ok, msg)
+    created = create_tool_credential(
+        tool_key=tool["key"],
+        name=payload.name,
+        values=payload.values,
+        note=payload.note,
+        is_default=payload.is_default,
+        enabled=payload.enabled,
+        created_by=user.id,
+        created_by_name=user.name,
+        check_result=check_res,
+    )
+    audit.record(user, "新增工具服务账号", "tool_credential", created["id"], f"{tool['name']} / {created['name']}")
+    return created
+
+
+@router.patch("/tool-credentials/{cred_id}")
+def change_tool_credential(
+    cred_id: str, payload: ToolCredentialPatch, user: User = Depends(require_role(*EDITORS))
+) -> dict:
+    existing = get_tool_credential(cred_id)
+    if existing is None:
+        raise AppError("服务账号不存在", 404)
+    tool = _find_tool_by_key(existing["toolKey"])
+    check_res: tuple[bool, str] | None = None
+    if payload.verify:
+        _, current_vals = get_tool_credential_values(cred_id)
+        merged = dict(current_vals)
+        for k, v in (payload.values or {}).items():
+            if str(v or "").strip():
+                merged[k] = str(v).strip()
+        ok, msg = github_tools.verify_tool_credential(tool, merged)
+        if not ok:
+            raise AppError(msg)
+        check_res = (ok, msg)
+    updated = update_tool_credential(
+        cred_id,
+        name=payload.name,
+        values=payload.values,
+        note=payload.note,
+        is_default=payload.is_default,
+        enabled=payload.enabled,
+        check_result=check_res,
+    )
+    audit.record(user, "更新工具服务账号", "tool_credential", cred_id, f"{tool['name']} / {updated['name']}")
+    return updated
+
+
+@router.post("/tool-credentials/{cred_id}/verify")
+def verify_saved_tool_credential(
+    cred_id: str, _user: User = Depends(require_role(*EDITORS))
+) -> dict:
+    tool_key, vals = get_tool_credential_values(cred_id)
+    tool = _find_tool_by_key(tool_key)
+    ok, msg = github_tools.verify_tool_credential(tool, vals)
+    updated = record_credential_check(cred_id, ok, msg)
+    return {"ok": ok, "message": msg, "credential": updated}
+
+
+@router.delete("/tool-credentials/{cred_id}")
+def remove_tool_credential(cred_id: str, user: User = Depends(require_role(*EDITORS))) -> dict:
+    name = delete_tool_credential(cred_id)
+    audit.record(user, "删除工具服务账号", "tool_credential", cred_id, name)
     return {"deleted": True}

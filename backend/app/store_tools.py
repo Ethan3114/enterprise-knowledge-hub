@@ -145,6 +145,316 @@ def secret_value(secret_id: str) -> str:
     return secret_box.decrypt(row["value"])
 
 
+# ---------- 工具服务账号（外部凭据池） ----------
+
+
+def _mask_secret_value(raw: str) -> str:
+    text = (raw or "").strip()
+    if not text:
+        return ""
+    if len(text) <= 8:
+        return "••••" + text[-2:] if len(text) >= 4 else "••••"
+    return f"{text[:4]}••••••{text[-4:]}"
+
+
+def _clean_credential_name(value: str) -> str:
+    name = (value or "").strip()
+    if not name or len(name) > 50:
+        raise AppError("账号名称需要在 1 到 50 个字符之间")
+    return name
+
+
+def _clean_credential_values(raw: dict[str, object]) -> dict[str, str]:
+    if not isinstance(raw, dict):
+        raise AppError("凭据字段格式不正确")
+    cleaned: dict[str, str] = {}
+    for key, val in raw.items():
+        k = str(key or "").strip()
+        if not k or len(k) > 40:
+            continue
+        v = str(val or "").strip()
+        if len(v) > 4000:
+            raise AppError(f"凭据字段「{k}」的值太长了")
+        if v:
+            cleaned[k] = v
+    return cleaned
+
+
+def _credential_app_usage(connection) -> dict[str, list[str]]:
+    """每个服务账号被哪些应用的工具节点显式指定。"""
+    usage: dict[str, list[str]] = {}
+    rows = connection.execute(
+        """
+        SELECT apps.name, apps.draft_config, live.config AS live_config
+        FROM apps LEFT JOIN app_versions live ON live.id = apps.live_version_id
+        WHERE apps.type IN ('chatflow', 'workflow')
+        """
+    ).fetchall()
+    for row in rows:
+        pinned: set[str] = set()
+        for raw in (row["draft_config"], row["live_config"]):
+            if not raw:
+                continue
+            parsed = json.loads(raw)
+            for node in (parsed.get("flow") or {}).get("nodes", []):
+                if node.get("type") == "tool":
+                    cid = (node.get("config") or {}).get("credentialId")
+                    if cid:
+                        pinned.add(str(cid))
+        for cid in pinned:
+            usage.setdefault(cid, []).append(row["name"])
+    return usage
+
+
+def credential_out(row, used_by: list[str] | None = None) -> dict:
+    """服务账号给前端看的结构：绝不返回明文，只返回脱敏尾号和校验状态。"""
+    try:
+        masked = json.loads(row["masked_preview"] or "{}")
+    except Exception:
+        masked = {}
+    return {
+        "id": row["id"],
+        "toolKey": row["tool_key"],
+        "name": row["name"],
+        "maskedPreview": masked if isinstance(masked, dict) else {},
+        "isDefault": bool(row["is_default"]),
+        "enabled": bool(row["enabled"]),
+        "note": row["note"],
+        "lastCheckedAt": row["last_checked_at"],
+        "lastCheckOk": None if row["last_check_ok"] is None else bool(row["last_check_ok"]),
+        "lastCheckMsg": row["last_check_msg"] or "",
+        "usedByApps": used_by or [],
+        "createdByName": row["created_by_name"],
+        "createdAt": row["created_at"],
+        "updatedAt": row["updated_at"],
+    }
+
+
+def list_tool_credentials(tool_key: str | None = None) -> list[dict]:
+    with transaction() as connection:
+        usage = _credential_app_usage(connection)
+        if tool_key:
+            rows = connection.execute(
+                "SELECT * FROM tool_credentials WHERE tool_key = ? ORDER BY is_default DESC, created_at, rowid",
+                (tool_key,),
+            ).fetchall()
+        else:
+            rows = connection.execute(
+                "SELECT * FROM tool_credentials ORDER BY tool_key, is_default DESC, created_at, rowid"
+            ).fetchall()
+    return [credential_out(row, usage.get(row["id"])) for row in rows]
+
+
+def get_tool_credential(cred_id: str) -> dict | None:
+    with transaction() as connection:
+        row = connection.execute("SELECT * FROM tool_credentials WHERE id = ?", (cred_id,)).fetchone()
+        usage = _credential_app_usage(connection) if row else {}
+    return credential_out(row, usage.get(cred_id)) if row else None
+
+
+def get_tool_credential_values(cred_id: str) -> tuple[str, dict[str, str]]:
+    """解密取出某个账号的字段字典（仅用于运行期执行或连通性校验，绝不落日志）。"""
+    with transaction() as connection:
+        row = connection.execute("SELECT tool_key, encrypted_values FROM tool_credentials WHERE id = ?", (cred_id,)).fetchone()
+    if row is None:
+        raise AppError("服务账号不存在", 404)
+    raw = json.loads(secret_box.decrypt(row["encrypted_values"]))
+    return str(row["tool_key"]), raw if isinstance(raw, dict) else {}
+
+
+def create_tool_credential(
+    *,
+    tool_key: str,
+    name: str,
+    values: dict[str, object],
+    note: str = "",
+    is_default: bool = False,
+    enabled: bool = True,
+    created_by: str | None = None,
+    created_by_name: str = "",
+    check_result: tuple[bool, str] | None = None,
+) -> dict:
+    clean_key = (tool_key or "").strip()
+    if not clean_key:
+        raise AppError("缺少工具标识")
+    clean_name = _clean_credential_name(name)
+    cleaned = _clean_credential_values(values)
+    if not cleaned:
+        raise AppError("请至少填写一项凭据令牌")
+    masked = {k: _mask_secret_value(v) for k, v in cleaned.items()}
+    encrypted = secret_box.encrypt(json.dumps(cleaned, ensure_ascii=False))
+    cred_id = new_id()
+    ts = now()
+    checked_at = ts if check_result is not None else None
+    check_ok = (1 if check_result[0] else 0) if check_result is not None else None
+    check_msg = (check_result[1] or "")[:200] if check_result is not None else ""
+    try:
+        with transaction() as connection:
+            has_any = connection.execute(
+                "SELECT 1 FROM tool_credentials WHERE tool_key = ? AND enabled = 1 LIMIT 1", (clean_key,)
+            ).fetchone()
+            make_default = bool(enabled and (is_default or not has_any))
+            if make_default:
+                connection.execute("UPDATE tool_credentials SET is_default = 0 WHERE tool_key = ?", (clean_key,))
+            connection.execute(
+                """
+                INSERT INTO tool_credentials(
+                  id, tool_key, name, encrypted_values, masked_preview,
+                  is_default, enabled, note, last_checked_at, last_check_ok, last_check_msg,
+                  created_by, created_by_name, created_at, updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    cred_id, clean_key, clean_name, encrypted, json.dumps(masked, ensure_ascii=False),
+                    1 if make_default else 0, 1 if enabled else 0, note.strip()[:120],
+                    checked_at, check_ok, check_msg, created_by, created_by_name, ts, ts,
+                ),
+            )
+    except sqlite3.IntegrityError as error:
+        raise AppError(f"该工具下已有同名账号「{clean_name}」", 409) from error
+    return get_tool_credential(cred_id)  # type: ignore[return-value]
+
+
+def update_tool_credential(
+    cred_id: str,
+    *,
+    name: str | None = None,
+    values: dict[str, object] | None = None,
+    note: str | None = None,
+    is_default: bool | None = None,
+    enabled: bool | None = None,
+    check_result: tuple[bool, str] | None = None,
+) -> dict:
+    with transaction() as connection:
+        row = connection.execute("SELECT * FROM tool_credentials WHERE id = ?", (cred_id,)).fetchone()
+        if row is None:
+            raise AppError("服务账号不存在", 404)
+        tool_key = row["tool_key"]
+        new_name = _clean_credential_name(name) if name is not None else row["name"]
+        new_note = note.strip()[:120] if note is not None else row["note"]
+        new_enabled = bool(enabled) if enabled is not None else bool(row["enabled"])
+        new_default = bool(is_default) if is_default is not None else bool(row["is_default"])
+        if not new_enabled:
+            new_default = False
+
+        enc = row["encrypted_values"]
+        masked_json = row["masked_preview"]
+        if values is not None:
+            existing = json.loads(secret_box.decrypt(row["encrypted_values"]))
+            if not isinstance(existing, dict):
+                existing = {}
+            merged = dict(existing)
+            for k, v in values.items():
+                sk = str(k or "").strip()
+                sv = str(v or "").strip()
+                if sk and sv:
+                    if len(sv) > 4000:
+                        raise AppError(f"凭据字段「{sk}」的值太长了")
+                    merged[sk] = sv
+            if not merged:
+                raise AppError("请至少保留一项凭据令牌")
+            enc = secret_box.encrypt(json.dumps(merged, ensure_ascii=False))
+            masked_json = json.dumps({k: _mask_secret_value(str(v)) for k, v in merged.items()}, ensure_ascii=False)
+
+        ts = now()
+        checked_at = ts if check_result is not None else row["last_checked_at"]
+        check_ok = (1 if check_result[0] else 0) if check_result is not None else row["last_check_ok"]
+        check_msg = (check_result[1] or "")[:200] if check_result is not None else row["last_check_msg"]
+
+        try:
+            if new_default:
+                connection.execute("UPDATE tool_credentials SET is_default = 0 WHERE tool_key = ?", (tool_key,))
+            connection.execute(
+                """
+                UPDATE tool_credentials
+                SET name = ?, encrypted_values = ?, masked_preview = ?,
+                    is_default = ?, enabled = ?, note = ?,
+                    last_checked_at = ?, last_check_ok = ?, last_check_msg = ?, updated_at = ?
+                WHERE id = ?
+                """,
+                (
+                    new_name, enc, masked_json, 1 if new_default else 0, 1 if new_enabled else 0,
+                    new_note, checked_at, check_ok, check_msg, ts, cred_id,
+                ),
+            )
+            # 若取消了默认或停用了原默认账号，自动提升同工具下另一个可用账号为默认
+            if not new_default:
+                has_def = connection.execute(
+                    "SELECT 1 FROM tool_credentials WHERE tool_key = ? AND is_default = 1 AND enabled = 1", (tool_key,)
+                ).fetchone()
+                if not has_def:
+                    nxt = connection.execute(
+                        "SELECT id FROM tool_credentials WHERE tool_key = ? AND enabled = 1 ORDER BY created_at, rowid LIMIT 1",
+                        (tool_key,),
+                    ).fetchone()
+                    if nxt:
+                        connection.execute("UPDATE tool_credentials SET is_default = 1 WHERE id = ?", (nxt["id"],))
+        except sqlite3.IntegrityError as error:
+            raise AppError(f"该工具下已有同名账号「{new_name}」", 409) from error
+    return get_tool_credential(cred_id)  # type: ignore[return-value]
+
+
+def record_credential_check(cred_id: str, ok: bool, message: str) -> dict:
+    with transaction() as connection:
+        row = connection.execute("SELECT 1 FROM tool_credentials WHERE id = ?", (cred_id,)).fetchone()
+        if row is None:
+            raise AppError("服务账号不存在", 404)
+        connection.execute(
+            "UPDATE tool_credentials SET last_checked_at = ?, last_check_ok = ?, last_check_msg = ?, updated_at = ? WHERE id = ?",
+            (now(), 1 if ok else 0, (message or "")[:200], now(), cred_id),
+        )
+    return get_tool_credential(cred_id)  # type: ignore[return-value]
+
+
+def delete_tool_credential(cred_id: str) -> str:
+    with transaction() as connection:
+        row = connection.execute("SELECT tool_key, name, is_default FROM tool_credentials WHERE id = ?", (cred_id,)).fetchone()
+        if row is None:
+            raise AppError("服务账号不存在", 404)
+        used = _credential_app_usage(connection).get(cred_id)
+        if used:
+            raise AppError(f"这个服务账号还被应用「{'、'.join(used)}」的节点显式指定，请先切换节点账号后再删除", 409)
+        connection.execute("DELETE FROM tool_credentials WHERE id = ?", (cred_id,))
+        if row["is_default"]:
+            nxt = connection.execute(
+                "SELECT id FROM tool_credentials WHERE tool_key = ? AND enabled = 1 ORDER BY created_at, rowid LIMIT 1",
+                (row["tool_key"],),
+            ).fetchone()
+            if nxt:
+                connection.execute("UPDATE tool_credentials SET is_default = 1 WHERE id = ?", (nxt["id"],))
+    return row["name"]
+
+
+def resolve_tool_credential(tool_key: str, credential_id: str | None = None) -> tuple[dict[str, str] | None, str | None]:
+    """运行期解析服务账号：显式指定 credential_id 时严格校验；否则取该工具的默认启用账号。"""
+    with transaction() as connection:
+        if credential_id:
+            row = connection.execute(
+                "SELECT tool_key, name, encrypted_values, enabled FROM tool_credentials WHERE id = ?",
+                (credential_id,),
+            ).fetchone()
+            if row is None:
+                raise AppError("节点指定的服务账号已被删除，请在节点面板重新选择账号")
+            if row["tool_key"] != tool_key:
+                raise AppError("节点指定的服务账号不属于当前工具，请重新选择")
+            if not row["enabled"]:
+                raise AppError(f"节点指定的服务账号「{row['name']}」已停用，请启用或切换其他账号")
+            raw = json.loads(secret_box.decrypt(row["encrypted_values"]))
+            return (raw if isinstance(raw, dict) else {}), str(row["name"])
+        row = connection.execute(
+            """
+            SELECT name, encrypted_values FROM tool_credentials
+            WHERE tool_key = ? AND enabled = 1
+            ORDER BY is_default DESC, created_at, rowid LIMIT 1
+            """,
+            (tool_key,),
+        ).fetchone()
+        if row is None:
+            return None, None
+        raw = json.loads(secret_box.decrypt(row["encrypted_values"]))
+        return (raw if isinstance(raw, dict) else {}), str(row["name"])
+
+
 # ---------- 工具库 ----------
 
 
@@ -263,6 +573,13 @@ def tool_out(row, ctx: dict) -> dict:
             "retries": config.get("retries", 0),
         }
     stat = ctx["stats"].get(row["id"], {"total": 0, "ok": 0, "ms": 0})
+    sec_defs = config.get("secrets", []) if row["kind"] == "github" else []
+    requires_auth = bool(sec_defs)
+    creds = ctx.get("credentials", {}).get(row["key"], [])
+    enabled_creds = [c for c in creds if c.get("enabled")]
+    default_cred = next((c for c in enabled_creds if c.get("isDefault")), enabled_creds[0] if enabled_creds else None)
+    legacy_bound = bool(row["kind"] == "github" and any((config.get("secretBindings") or {}).values()))
+    auth_status = "none" if not requires_auth else ("configured" if (default_cred or legacy_bound) else "unconfigured")
     return {
         "id": row["id"],
         "key": row["key"],
@@ -278,6 +595,10 @@ def tool_out(row, ctx: dict) -> dict:
         "outputs": outputs,
         "source": source_meta,
         "sideEffect": side_effect,
+        "requiresAuth": requires_auth,
+        "authStatus": auth_status,
+        "credentials": creds,
+        "defaultCredential": default_cred,
         "config": public_config,
         "stats": {
             "calls7d": stat["total"],
@@ -335,9 +656,16 @@ def _context(connection) -> dict:
             (since,),
         )
     }
+    cred_usage = _credential_app_usage(connection)
+    creds_by_key: dict[str, list[dict]] = {}
+    for crow in connection.execute(
+        "SELECT * FROM tool_credentials ORDER BY tool_key, is_default DESC, created_at, rowid"
+    ):
+        creds_by_key.setdefault(crow["tool_key"], []).append(credential_out(crow, cred_usage.get(crow["id"])))
     return {
         "users": {row["id"]: row["name"] for row in connection.execute("SELECT id, name FROM users")},
         "secrets": {row["id"]: row["name"] for row in connection.execute("SELECT id, name FROM secrets")},
+        "credentials": creds_by_key,
         "stats": stats,
         "usage": _app_usage(connection),
     }
@@ -486,7 +814,7 @@ def reset_tools() -> None:
     from .demo_data import reset_demo_data
 
     with transaction() as connection:
-        for table in ("agent_runs", "flow_runs", "guest_runs", "handoffs", "notifications", "chat_uploads", "tool_calls", "secrets"):
+        for table in ("agent_runs", "flow_runs", "guest_runs", "handoffs", "notifications", "chat_uploads", "tool_calls", "secrets", "tool_credentials"):
             connection.execute(f"DELETE FROM {table}")
         connection.execute("DELETE FROM tools WHERE builtin = 0")
         connection.execute("UPDATE tools SET enabled = 1")

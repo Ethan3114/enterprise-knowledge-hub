@@ -17,6 +17,28 @@ CREATE TABLE IF NOT EXISTS secrets (
   updated_at TEXT NOT NULL
 );
 
+-- 工具服务账号（外部凭据池）：对标模型供应商多账号管理，按 tool_key 分组管理多个命名账号。
+-- encrypted_values 存 secret_box 加密后的 JSON 密文；masked_preview 仅存脱敏尾号；接口与日志永不返回明文。
+CREATE TABLE IF NOT EXISTS tool_credentials (
+  id TEXT PRIMARY KEY,
+  tool_key TEXT NOT NULL,
+  name TEXT NOT NULL,
+  encrypted_values TEXT NOT NULL,
+  masked_preview TEXT NOT NULL DEFAULT '{}',
+  is_default INTEGER NOT NULL DEFAULT 0,
+  enabled INTEGER NOT NULL DEFAULT 1,
+  note TEXT NOT NULL DEFAULT '',
+  last_checked_at TEXT,
+  last_check_ok INTEGER,
+  last_check_msg TEXT NOT NULL DEFAULT '',
+  created_by TEXT,
+  created_by_name TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  UNIQUE(tool_key, name)
+);
+CREATE INDEX IF NOT EXISTS idx_tool_credentials_key ON tool_credentials(tool_key);
+
 -- 工具库：kind 是 system（内置工具，代码实现）或 http（用户配置的 HTTP 请求）。
 -- key 是给模型看的英文调用名；config 是 JSON，HTTP 工具的鉴权只引用密钥的 id，不存密钥本身。
 CREATE TABLE IF NOT EXISTS tools (

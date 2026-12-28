@@ -1584,11 +1584,295 @@
     };
   };
 
+  /* ---------- 8. 工具服务账号体系（对标 Dify 多凭据/账号管理） ---------- */
+  window.__hubOpenToolAccountModal = (tool, existingCred, opts) => {
+    const options = opts || {};
+    const toast = options.toast;
+    const onSaved = options.onSaved;
+    const isEdit = !!(existingCred && existingCred.id);
+    const secDefs = (tool && tool.config && Array.isArray(tool.config.secrets) && tool.config.secrets.length)
+      ? tool.config.secrets
+      : [{ name: "api_token", required: true, description: "外部服务访问令牌" }];
+    const maskedPrev = (existingCred && existingCred.maskedPreview) || {};
+
+    const mask = document.createElement("div");
+    mask.className = "hub-var-mask";
+    mask.setAttribute("data-hub-modal", "tool-account");
+    mask.innerHTML =
+      '<div class="hub-var-modal" role="dialog" aria-modal="true" aria-label="' + (isEdit ? "编辑服务账号" : "添加服务账号") + '">' +
+        '<h2 class="hub-var-title">' + (isEdit ? "编辑服务账号" : "添加服务账号") + ' · ' + escHtml(tool.name || tool.key) + '</h2>' +
+        '<div class="hub-var-body">' +
+          '<div class="hub-var-group">' +
+            '<label class="hub-var-label">账号名称 <span style="color:#d92d20">*</span></label>' +
+            '<input class="hub-var-input" data-f="name" placeholder="例如：MinerU 默认账号 / 研发部生产账号" value="' + escHtml(isEdit ? existingCred.name : ((tool.name || tool.key) + " 账号")) + '" />' +
+          '</div>' +
+          secDefs.map((sd) => {
+            const curMask = maskedPrev[sd.name] || "";
+            const ph = isEdit && curMask
+              ? ("留空保持当前令牌不变（当前：" + curMask + "）")
+              : (sd.description || ("请输入 " + sd.name));
+            return '<div class="hub-var-group">' +
+              '<label class="hub-var-label">' + escHtml(sd.name) + (sd.required && !isEdit ? ' <span style="color:#d92d20">*</span>' : "") + '</label>' +
+              '<input class="hub-var-input" type="password" autocomplete="new-password" data-sec-input="' + escHtml(sd.name) + '" placeholder="' + escHtml(ph) + '" />' +
+              (sd.description ? '<div class="faint" style="font-size:11px">' + escHtml(sd.description) + '</div>' : "") +
+            '</div>';
+          }).join("") +
+          '<div class="hub-var-group">' +
+            '<label class="hub-var-label">备注（可选）</label>' +
+            '<input class="hub-var-input" data-f="note" placeholder="例如：配额上限、所属部门或到期时间" value="' + escHtml((existingCred && existingCred.note) || "") + '" />' +
+          '</div>' +
+          '<label class="hub-var-check-row">' +
+            '<input type="checkbox" data-f="isDefault" ' + ((!isEdit || existingCred.isDefault) ? "checked" : "") + ' />' +
+            '设为该工具的默认调用账号' +
+          '</label>' +
+          '<div data-f="verify-msg" style="display:none"></div>' +
+          '<div class="hub-err" data-f="err" style="display:none"></div>' +
+        '</div>' +
+        '<div class="hub-var-foot">' +
+          '<button type="button" class="hub-btn-cancel" data-act="cancel">取消</button>' +
+          '<button type="button" class="hub-btn-cancel" data-act="verify">测试连通性</button>' +
+          '<button type="button" class="hub-btn-save" data-act="save">' + (isEdit ? "保存修改" : "保存账号") + '</button>' +
+        '</div>' +
+      '</div>';
+    document.body.appendChild(mask);
+    const close = () => { document.removeEventListener("keydown", onKey, true); mask.remove(); };
+    const onKey = (ev) => { if (ev.key === "Escape") { ev.preventDefault(); close(); } };
+    document.addEventListener("keydown", onKey, true);
+    mask.addEventListener("mousedown", (ev) => { if (ev.target === mask) close(); });
+    mask.querySelector("[data-act=cancel]").onclick = close;
+
+    const errEl = mask.querySelector("[data-f=err]");
+    const vMsgEl = mask.querySelector("[data-f=verify-msg]");
+    const verifyBtn = mask.querySelector("[data-act=verify]");
+    const saveBtn = mask.querySelector("[data-act=save]");
+
+    const collectValues = () => {
+      const vals = {};
+      mask.querySelectorAll("[data-sec-input]").forEach((inp) => {
+        const v = inp.value.trim();
+        if (v) vals[inp.getAttribute("data-sec-input")] = v;
+      });
+      return vals;
+    };
+
+    const showVerify = (ok, msg) => {
+      vMsgEl.style.display = "block";
+      vMsgEl.className = "hub-last-status " + (ok ? "is-done" : "is-failed");
+      vMsgEl.textContent = (ok ? "✓ " : "✗ ") + msg;
+    };
+
+    verifyBtn.onclick = async () => {
+      errEl.style.display = "none";
+      const vals = collectValues();
+      verifyBtn.disabled = true;
+      verifyBtn.textContent = "测试中…";
+      try {
+        let res;
+        if (isEdit && !Object.keys(vals).length) {
+          res = await H.hubApi("POST", "/tool-credentials/" + encodeURIComponent(existingCred.id) + "/verify", {});
+        } else {
+          res = await H.hubApi("POST", "/tool-credentials/verify", { toolKey: tool.key, values: vals });
+        }
+        showVerify(!!res.ok, res.message || (res.ok ? "校验通过" : "校验失败"));
+      } catch (err) {
+        showVerify(false, err.message || "测试失败");
+      } finally {
+        verifyBtn.disabled = false;
+        verifyBtn.textContent = "测试连通性";
+      }
+    };
+
+    saveBtn.onclick = async () => {
+      errEl.style.display = "none";
+      const name = mask.querySelector("[data-f=name]").value.trim();
+      const note = mask.querySelector("[data-f=note]").value.trim();
+      const isDefault = !!mask.querySelector("[data-f=isDefault]").checked;
+      const values = collectValues();
+      if (!name) {
+        errEl.textContent = "请填写账号名称";
+        errEl.style.display = "block";
+        return;
+      }
+      if (!isEdit && !Object.keys(values).length) {
+        errEl.textContent = "请至少填写一项凭据令牌";
+        errEl.style.display = "block";
+        return;
+      }
+      saveBtn.disabled = true;
+      saveBtn.textContent = "保存中…";
+      try {
+        let saved;
+        if (isEdit) {
+          saved = await H.hubApi("PATCH", "/tool-credentials/" + encodeURIComponent(existingCred.id), {
+            name,
+            note,
+            isDefault,
+            values: Object.keys(values).length ? values : undefined,
+          });
+        } else {
+          saved = await H.hubApi("POST", "/tool-credentials", {
+            toolKey: tool.key,
+            name,
+            values,
+            note,
+            isDefault,
+          });
+        }
+        await reloadToolsList();
+        if (toast) toast((isEdit ? "已更新账号「" : "已添加账号「") + saved.name + "」");
+        if (onSaved) onSaved(saved);
+        close();
+      } catch (err) {
+        errEl.textContent = err.message || "保存失败";
+        errEl.style.display = "block";
+      } finally {
+        saveBtn.disabled = false;
+        saveBtn.textContent = isEdit ? "保存修改" : "保存账号";
+      }
+    };
+  };
+
+  function HubToolAccountsTab({ toast }) {
+    const [tools, setTools] = k.useState([]);
+    const [loading, setLoading] = k.useState(true);
+    const [busyId, setBusyId] = k.useState("");
+    const [err, setErr] = k.useState("");
+
+    const refresh = async () => {
+      setErr("");
+      try {
+        const res = await H.hubApi("GET", "/tools");
+        setTools(Array.isArray(res) ? res : []);
+      } catch (e) {
+        setErr(e.message || "加载工具账号失败");
+      } finally {
+        setLoading(false);
+      }
+    };
+
+    k.useEffect(() => { refresh(); }, []);
+
+    const authTools = tools.filter((t) => t.requiresAuth || (t.config && Array.isArray(t.config.secrets) && t.config.secrets.length > 0));
+
+    const verifyCred = async (cred) => {
+      setBusyId(cred.id);
+      try {
+        const res = await H.hubApi("POST", "/tool-credentials/" + encodeURIComponent(cred.id) + "/verify", {});
+        await refresh();
+        await reloadToolsList();
+        if (toast) toast((res.ok ? "✓ " : "✗ ") + (res.message || "校验完成"));
+      } catch (e) {
+        if (toast) toast(e.message || "校验失败");
+      } finally {
+        setBusyId("");
+      }
+    };
+
+    const patchCred = async (cred, body, okMsg) => {
+      setBusyId(cred.id);
+      try {
+        await H.hubApi("PATCH", "/tool-credentials/" + encodeURIComponent(cred.id), body);
+        await refresh();
+        await reloadToolsList();
+        if (toast && okMsg) toast(okMsg);
+      } catch (e) {
+        if (toast) toast(e.message || "操作失败");
+      } finally {
+        setBusyId("");
+      }
+    };
+
+    const removeCred = async (cred) => {
+      if (!window.confirm("确定删除服务账号「" + cred.name + "」？")) return;
+      setBusyId(cred.id);
+      try {
+        await H.hubApi("DELETE", "/tool-credentials/" + encodeURIComponent(cred.id));
+        await refresh();
+        await reloadToolsList();
+        if (toast) toast("已删除服务账号「" + cred.name + "」");
+      } catch (e) {
+        if (toast) toast(e.message || "删除失败");
+      } finally {
+        setBusyId("");
+      }
+    };
+
+    if (loading) return n.jsx("p", { className: "faint", children: "正在加载外部服务工具账号…" });
+
+    return n.jsxs("div", { className: "col", style: { gap: 16 }, "data-tool-accounts-tab": "true", children: [
+      n.jsx("p", { className: "muted", style: { margin: 0, fontSize: 13 }, children: "对标模型供应商管理：凡是调用外部 API（如 MinerU）的工具均可在此配置多个命名账号，加密存储且永不回显明文；在工作流工具节点里可按需指定调用账号。" }),
+      err ? n.jsx("div", { className: "hub-err", children: err }) : null,
+      !authTools.length
+        ? n.jsx("div", { className: "hub-empty-box", children: "当前没有声明外部令牌（secrets）的工具。从 GitHub 注册需要外部鉴权的工具后，会自动出现在此处。" })
+        : authTools.map((tool) => {
+            const creds = Array.isArray(tool.credentials) ? tool.credentials : [];
+            const enabledCount = creds.filter((c) => c.enabled).length;
+            const secDefs = (tool.config && tool.config.secrets) || [];
+            return n.jsxs("div", { className: "card pad hub-cred-group", "data-cred-tool": tool.key, children: [
+              n.jsxs("div", { className: "row", style: { alignItems: "flex-start", gap: 12 }, children: [
+                n.jsxs("div", { className: "grow", children: [
+                  n.jsxs("div", { className: "row", style: { gap: 8, flexWrap: "wrap" }, children: [
+                    n.jsx("strong", { style: { fontSize: 15 }, children: tool.name }),
+                    n.jsx("span", { className: "hub-badge-type", children: tool.key }),
+                    enabledCount > 0
+                      ? n.jsx("span", { className: "tag green", children: "已配置 " + enabledCount + " 个可用账号" })
+                      : n.jsx("span", { className: "tag orange", children: "未配置账号" }),
+                  ] }),
+                  tool.description ? n.jsx("p", { className: "faint", style: { margin: "6px 0 0", fontSize: 12 }, children: tool.description }) : null,
+                  secDefs.length ? n.jsxs("div", { className: "row", style: { gap: 6, marginTop: 6, flexWrap: "wrap" }, children: [
+                    n.jsx("span", { className: "faint", style: { fontSize: 11 }, children: "鉴权字段：" }),
+                    secDefs.map((s) => n.jsx("span", { className: "hub-chip", children: s.name + (s.required ? " *" : "") }, s.name)),
+                  ] }) : null,
+                ] }),
+                n.jsx("button", {
+                  type: "button",
+                  className: "btn sm primary",
+                  style: { flex: "none" },
+                  onClick: () => window.__hubOpenToolAccountModal(tool, null, { toast, onSaved: () => refresh() }),
+                  children: "+ 添加账号",
+                }),
+              ] }),
+              creds.length === 0
+                ? n.jsx("div", { className: "hub-empty-box", style: { marginTop: 12, padding: "14px 12px" }, children: "暂无已配置账号。点击右上角「+ 添加账号」填入令牌并测试连通性。" })
+                : n.jsx("div", { className: "col", style: { gap: 8, marginTop: 12 }, children: creds.map((cred) => {
+                    const busy = busyId === cred.id;
+                    const masks = Object.entries(cred.maskedPreview || {});
+                    return n.jsxs("div", { className: "hub-cred-row", "data-cred-id": cred.id, children: [
+                      n.jsxs("div", { className: "grow", style: { minWidth: 0 }, children: [
+                        n.jsxs("div", { className: "row", style: { gap: 6, flexWrap: "wrap" }, children: [
+                          n.jsx("strong", { style: { fontSize: 13 }, children: cred.name }),
+                          cred.isDefault ? n.jsx("span", { className: "tag blue", children: "默认" }) : null,
+                          !cred.enabled ? n.jsx("span", { className: "tag orange", children: "已停用" }) : null,
+                          cred.lastCheckOk === true ? n.jsx("span", { className: "tag green", title: cred.lastCheckMsg, children: "✓ 校验通过" })
+                            : cred.lastCheckOk === false ? n.jsx("span", { className: "tag red", title: cred.lastCheckMsg, children: "✗ 校验失败" })
+                            : null,
+                        ] }),
+                        n.jsxs("div", { className: "row", style: { gap: 8, marginTop: 4, flexWrap: "wrap" }, children: [
+                          masks.map(([kName, mVal]) => n.jsx("span", { className: "hub-cred-mask", children: kName + ": " + mVal }, kName)),
+                          cred.note ? n.jsx("span", { className: "faint", style: { fontSize: 12 }, children: cred.note }) : null,
+                          cred.lastCheckOk === false && cred.lastCheckMsg ? n.jsx("span", { style: { fontSize: 11, color: "#d92d20" }, children: cred.lastCheckMsg }) : null,
+                        ] }),
+                      ] }),
+                      n.jsxs("div", { className: "row", style: { gap: 6, flex: "none", flexWrap: "wrap" }, children: [
+                        n.jsx("button", { type: "button", className: "btn sm", disabled: busy, onClick: () => verifyCred(cred), children: busy ? "处理中…" : "测试连通" }),
+                        !cred.isDefault && cred.enabled ? n.jsx("button", { type: "button", className: "btn sm", disabled: busy, onClick: () => patchCred(cred, { isDefault: true }, "已设为默认账号"), children: "设为默认" }) : null,
+                        n.jsx("button", { type: "button", className: "btn sm ghost", disabled: busy, onClick: () => patchCred(cred, { enabled: !cred.enabled }, cred.enabled ? "已停用账号" : "已启用账号"), children: cred.enabled ? "停用" : "启用" }),
+                        n.jsx("button", { type: "button", className: "btn sm ghost", disabled: busy, onClick: () => window.__hubOpenToolAccountModal(tool, cred, { toast, onSaved: () => refresh() }), children: "编辑" }),
+                        n.jsx("button", { type: "button", className: "btn sm ghost danger", disabled: busy, onClick: () => removeCred(cred), children: "删除" }),
+                      ] }),
+                    ] }, cred.id);
+                  }) }),
+            ] }, tool.id);
+          }),
+    ] });
+  }
+  window.HubToolAccountsTab = HubToolAccountsTab;
+
   /* 导出给 hub-ui-start.js 和 hub-ui-nodes.js */
   window.__hubCore = {
     scheduleNodeSave, flushNodeSave, cancelNodeSave,
     collectBodyChildren, typedVarChoices, insertAtCursor,
     HubVarPicker, HubVarInput, renderVarChips, HubLastRunView,
-    escHtml,
+    reloadToolsList, escHtml,
   };
 })();

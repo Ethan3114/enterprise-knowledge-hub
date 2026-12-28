@@ -1024,3 +1024,35 @@
   border-color: #c5d7ff;
   background: #fafcff;
 }
+
+/* 9. 工具服务账号体系 */
+.hub-cred-group {
+  border: 1px solid #eaecf0;
+  border-radius: 12px;
+}
+.hub-cred-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 12px;
+  background: #f9fafb;
+  border: 1px solid #eaecf0;
+  border-radius: 10px;
+  min-width: 0;
+}
+.hub-cred-row:hover {
+  border-color: #d0d5dd;
+  background: #f5f8ff;
+}
+.hub-cred-mask {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 7px;
+  border-radius: 6px;
+  background: #ffffff;
+  border: 1px solid #eaecf0;
+  font-size: 11px;
+  color: #475467;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+}

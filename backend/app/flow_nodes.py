@@ -476,6 +476,7 @@ class ToolConfig(_Config):
     """调用工具：把变量填进工具参数，调用工具库里的工具，产出结果。"""
 
     tool_id: str | None = None
+    credential_id: str | None = None
     args: dict[str, str] = Field(default_factory=dict)
     confirm: bool = False
 

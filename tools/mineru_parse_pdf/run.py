@@ -46,6 +46,33 @@ def _collect_result(zip_url: str, data_id: str, ctx) -> tuple[str, list[dict]]:
     return markdown, images_out
 
 
+def validate_credentials(secrets: dict) -> dict:
+    """轻量校验 MinerU API Token 是否有效（只探测查询接口，不消耗解析额度）。"""
+    import httpx
+
+    token = str((secrets or {}).get("mineru_token") or "").strip()
+    if not token:
+        return {"ok": False, "message": "请填写 mineru_token"}
+    headers = {"Authorization": f"Bearer {token}", "Accept": "*/*"}
+    try:
+        with httpx.Client(timeout=12) as client:
+            resp = client.get(f"{mineru_api.API}/extract-results/batch/zhishu-auth-probe", headers=headers)
+    except httpx.HTTPError as err:
+        return {"ok": False, "message": f"无法连接 MinerU 服务：{err}"}
+    if resp.status_code in {401, 403}:
+        return {"ok": False, "message": "MinerU Token 无效或已过期（HTTP 401/403）"}
+    try:
+        body = resp.json()
+    except ValueError:
+        return {"ok": False, "message": f"MinerU 返回无法识别的响应（HTTP {resp.status_code}）"}
+    code = str(body.get("code") or "")
+    msg = str(body.get("msg") or "")
+    low = msg.lower()
+    if code in {"A0202", "A0211", "401", "403"} or "token" in low or "unauthorized" in low or "过期" in msg or "无效" in msg or "认证" in msg:
+        return {"ok": False, "message": f"MinerU 鉴权失败：{msg or code}"}
+    return {"ok": True, "message": "MinerU 账号令牌校验通过"}
+
+
 def execute(args: dict, ctx) -> dict:
     mode = str(args.get("mode") or "sync").strip()
     data_id = str(args.get("data_id") or "p1").strip() or "p1"

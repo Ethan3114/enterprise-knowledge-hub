@@ -25,7 +25,7 @@ from . import agent_store
 from .config import data_dir, files_dir
 from .errors import AppError
 from .store import now
-from .store_tools import KEY_PATTERN, RESERVED_KEYS, get_secret, secret_value
+from .store_tools import KEY_PATTERN, RESERVED_KEYS, get_secret, resolve_tool_credential, secret_value
 from .tool_params import clean_parameters
 from .tool_registry import get_system_tool
 from .uploads import chat_upload_dir
@@ -366,14 +366,29 @@ def _extract_file_id(file_ref: object) -> str:
 class ToolContext:
     """传递给 GitHub 工具 execute(args, ctx) 的受控运行时上下文。"""
 
-    def __init__(self, *, user_id: str | None, actor: str, secret_bindings: dict[str, str], work_dir: Path) -> None:
+    def __init__(
+        self,
+        *,
+        user_id: str | None,
+        actor: str,
+        secret_bindings: dict[str, str],
+        credential_values: dict[str, str] | None = None,
+        credential_name: str | None = None,
+        work_dir: Path,
+    ) -> None:
         self.user_id = user_id or ""
         self.actor = actor
         self._secret_bindings = dict(secret_bindings)
+        self._credential_values = dict(credential_values or {})
+        self.credential_name = credential_name or ""
         self.work_dir = work_dir
         self._resolved_secrets: list[str] = []
 
     def get_secret(self, name: str) -> str:
+        if name in self._credential_values and self._credential_values[name]:
+            val = self._credential_values[name]
+            self._resolved_secrets.append(val)
+            return val
         secret_id = self._secret_bindings.get(name)
         if not secret_id:
             return ""
@@ -434,10 +449,9 @@ class ToolContext:
         }
 
 
-def run_github_tool(tool: dict, args: dict, *, user_id: str | None, actor: str) -> tuple[dict, str, list[str]]:
-    """校验快照哈希并执行 GitHub 工具的 execute(args, ctx)。返回 (data, summary, used_secrets)。"""
-    config = tool["config"]
-    source = config.get("source") or {}
+def _load_tool_module(tool: dict):
+    config = tool.get("config") or {}
+    source = config.get("source") or tool.get("source") or {}
     key = tool["key"]
     commit_sha = str(source.get("commitSha") or "")
     expected_hash = str(source.get("codeSha256") or "")
@@ -456,9 +470,56 @@ def run_github_tool(tool: dict, args: dict, *, user_id: str | None, actor: str) 
         raise AppError(f"无法加载工具入口 {entrypoint}")
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
+    return module, commit_sha
+
+
+def verify_tool_credential(tool: dict, values: dict[str, str]) -> tuple[bool, str]:
+    """校验服务账号凭据有效性：优先调用工具入口中的 validate_credentials(secrets)，否则检查必填字段完整性。"""
+    sec_defs = (tool.get("config") or {}).get("secrets") or []
+    clean_vals = {str(k).strip(): str(v).strip() for k, v in (values or {}).items() if str(k).strip() and str(v).strip()}
+    missing = [s["name"] for s in sec_defs if s.get("required") and not clean_vals.get(s["name"])]
+    if missing:
+        return False, f"缺少必填凭据字段：{', '.join(missing)}"
+    if not clean_vals:
+        return False, "请至少填写一项凭据令牌"
+
+    def _mask(msg: str) -> str:
+        out = str(msg or "")
+        for v in clean_vals.values():
+            if v and len(v) >= 4:
+                out = out.replace(v, "***")
+        return out[:200]
+
+    if tool.get("kind") == "github":
+        try:
+            module, _ = _load_tool_module(tool)
+            validator = getattr(module, "validate_credentials", None)
+            if callable(validator):
+                res = validator(clean_vals)
+                if isinstance(res, tuple) and len(res) >= 2:
+                    return bool(res[0]), _mask(str(res[1]))
+                if isinstance(res, dict):
+                    return bool(res.get("ok")), _mask(str(res.get("message") or ("校验通过" if res.get("ok") else "校验失败")))
+                return bool(res), "凭据校验通过" if res else "凭据校验失败"
+        except AppError as err:
+            return False, _mask(err.message)
+        except Exception as err:
+            return False, _mask(f"校验异常：{err}")
+    return True, "必填凭据字段完整（该工具未提供在线探活接口）"
+
+
+def run_github_tool(
+    tool: dict, args: dict, *, user_id: str | None, actor: str, credential_id: str | None = None
+) -> tuple[dict, str, list[str]]:
+    """校验快照哈希并执行 GitHub 工具的 execute(args, ctx)。返回 (data, summary, used_secrets)。"""
+    config = tool["config"]
+    key = tool["key"]
+    module, commit_sha = _load_tool_module(tool)
     fn = getattr(module, "execute", None)
     if not callable(fn):
-        raise AppError(f"工具入口 {entrypoint} 必须定义 execute(args, ctx) 函数")
+        raise AppError(f"工具入口 {config.get('entrypoint') or 'run.py'} 必须定义 execute(args, ctx) 函数")
+
+    cred_values, cred_name = resolve_tool_credential(key, credential_id)
 
     base_tmp = files_dir() / "tool-tmp"
     base_tmp.mkdir(parents=True, exist_ok=True)
@@ -467,6 +528,8 @@ def run_github_tool(tool: dict, args: dict, *, user_id: str | None, actor: str) 
         user_id=user_id,
         actor=actor,
         secret_bindings=config.get("secretBindings") or {},
+        credential_values=cred_values,
+        credential_name=cred_name,
         work_dir=work_dir,
     )
     try:
@@ -476,4 +539,6 @@ def run_github_tool(tool: dict, args: dict, *, user_id: str | None, actor: str) 
     if not isinstance(result, dict):
         result = {"result": result}
     summary = str(result.get("summary") or f"执行完成（{key}@{commit_sha[:7]}）")
+    if cred_name and f"账号：{cred_name}" not in summary:
+        summary = f"{summary}（账号：{cred_name}）"
     return result, summary, ctx._resolved_secrets

@@ -525,11 +525,55 @@
     /* --- tool --- */
     if (type === "tool") {
       const tool = lists.tools.find((x) => x.id === cfg.toolId);
+      const reloadToolsHere = () => {
+        H.hubTry("/tools").then((toolRes) => {
+          if (toolRes.ok && Array.isArray(toolRes.data)) {
+            setLists((prev) => ({ ...prev, tools: toolRes.data.filter((x) => x.enabled !== false) }));
+          }
+        });
+      };
       parts.push(sec("工具", n.jsxs("select", {
         className: "hub-var-select", "aria-label": "工具", value: cfg.toolId || "",
-        onChange: (e) => updateCfg({ ...cfg, toolId: e.target.value || null, args: {} }),
+        onChange: (e) => updateCfg({ ...cfg, toolId: e.target.value || null, credentialId: null, args: {} }),
         children: [n.jsx("option", { value: "", children: "选择工具" })].concat(lists.tools.map((t) => n.jsx("option", { value: t.id, children: t.name }, t.id))),
       })));
+      if (tool && (tool.requiresAuth || (tool.config && Array.isArray(tool.config.secrets) && tool.config.secrets.length > 0))) {
+        const enabledCreds = (tool.credentials || []).filter((c) => c.enabled);
+        const defCred = tool.defaultCredential || enabledCreds.find((c) => c.isDefault) || enabledCreds[0] || null;
+        const legacyBound = !!(tool.config && tool.config.secretBindings && Object.keys(tool.config.secretBindings).length > 0);
+        const defLabel = defCred
+          ? ("跟随工具默认账号（" + defCred.name + "）")
+          : (legacyBound ? "跟随工具默认（旧密钥绑定）" : "未配置账号（尝试服务端默认）");
+        const openAddAccount = () => {
+          if (!window.__hubOpenToolAccountModal) return;
+          window.__hubOpenToolAccountModal(tool, null, {
+            onSaved: (saved) => {
+              reloadToolsHere();
+              if (saved && saved.id) set("credentialId", saved.id);
+            },
+          });
+        };
+        parts.push(sec("调用账号", n.jsxs("div", { style: { display: "flex", flexDirection: "column", gap: 6 }, children: [
+          n.jsxs("div", { className: "hub-kv-row", style: { marginBottom: 0 }, children: [
+            n.jsxs("select", {
+              className: "hub-var-select",
+              style: { flex: 1, minWidth: 0, height: 34, fontSize: 12 },
+              "aria-label": "调用账号",
+              value: cfg.credentialId || "",
+              onChange: (e) => set("credentialId", e.target.value || null),
+              children: [
+                n.jsx("option", { value: "", children: defLabel }),
+                enabledCreds.map((c) => n.jsx("option", { value: c.id, children: c.name + (c.isDefault ? "（默认）" : "") }, c.id)),
+              ],
+            }),
+            n.jsx("button", { type: "button", className: "btn sm", style: { flex: "none", height: 34 }, onClick: openAddAccount, children: "+ 新增" }),
+          ] }),
+          (!defCred && !legacyBound && !cfg.credentialId) ? n.jsxs("div", { className: "hub-err", style: { marginTop: 0, background: "#fffaeb", borderColor: "#fedf89", color: "#93370d", display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }, children: [
+            n.jsx("span", { style: { fontSize: 11 }, children: "尚未配置外部服务账号，建议点击新增并测试连通性。" }),
+            n.jsx("button", { type: "button", className: "btn sm", style: { flex: "none", height: 24, fontSize: 11 }, onClick: openAddAccount, children: "去配置" }),
+          ] }) : null,
+        ] })));
+      }
       if (tool && tool.kind === "github" && tool.source) {
         parts.push(n.jsxs("div", { className: "hub-preview-box", style: { fontSize: 12 }, "data-github-source": tool.source.commitSha, children: [
           n.jsxs("div", { className: "row", style: { justifyContent: "space-between", alignItems: "center" }, children: [

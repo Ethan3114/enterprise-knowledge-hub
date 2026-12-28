@@ -58,7 +58,8 @@ def needs_confirm_by_default(tool: dict) -> bool:
 
 
 def run_tool(tool: dict, args: object, *, app_id: str | None, user_id: str | None, actor: str,
-             source: str = "agent", transport: httpx.BaseTransport | None = None) -> ToolResult:
+             source: str = "agent", transport: httpx.BaseTransport | None = None,
+             credential_id: str | None = None) -> ToolResult:
     """执行工具并记一条调用记录。永远不抛异常：失败也是一种结果。"""
     started = time.perf_counter()
     secrets_to_mask: list[str] = []
@@ -69,7 +70,9 @@ def run_tool(tool: dict, args: object, *, app_id: str | None, user_id: str | Non
         elif tool["kind"] == "github":
             from .github_tools import run_github_tool
 
-            data, summary, used_secrets = run_github_tool(tool, clean, user_id=user_id, actor=actor)
+            data, summary, used_secrets = run_github_tool(
+                tool, clean, user_id=user_id, actor=actor, credential_id=credential_id
+            )
             secrets_to_mask.extend(used_secrets)
             result = ToolResult(True, _clip(json.dumps(data, ensure_ascii=False)), summary, data=data)
         else:

@@ -787,8 +787,10 @@ def extract_resources_for_export(draft: dict[str, Any]) -> tuple[dict[str, Any],
             cfg["modelConfigId"] = _alias_for("models", str(cfg["modelConfigId"]))
         if ntype == "knowledge" and cfg.get("knowledgeBaseIds"):
             cfg["knowledgeBaseIds"] = [_alias_for("knowledgeBases", str(k)) for k in cfg["knowledgeBaseIds"]]
-        if ntype == "tool" and cfg.get("toolId"):
-            cfg["toolId"] = _alias_for("tools", str(cfg["toolId"]))
+        if ntype == "tool":
+            if cfg.get("toolId"):
+                cfg["toolId"] = _alias_for("tools", str(cfg["toolId"]))
+            cfg.pop("credentialId", None)
         if ntype == "agent" and cfg.get("toolIds"):
             cfg["toolIds"] = [_alias_for("tools", str(t)) for t in cfg["toolIds"]]
         if ntype == "subapp" and cfg.get("appId"):

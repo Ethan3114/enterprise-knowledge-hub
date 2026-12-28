@@ -261,3 +261,147 @@ def test_markdown_merge_and_normalize_tools(client, actors):
     n_data = json.loads(n_res["output"])
     assert "编号：A1；要求：合格" in n_data["retrieval_markdown"]
     assert "编号：A2；要求：复检" in n_data["retrieval_markdown"]
+
+
+def test_tool_service_accounts_lifecycle_and_node_override(client, actors, monkeypatch):
+    import os
+    from app import mineru_api, store_tools
+
+    reg = client.post(
+        "/api/tools/github",
+        headers=actors["dev"],
+        json={"repo": "Ethan3114/enterprise-knowledge-hub", "path": "tools/mineru_parse_pdf", "ref": "main", "sourceMode": "local"},
+    )
+    assert reg.status_code == 200, reg.text
+    tool = reg.json()
+    assert tool["requiresAuth"] is True
+    assert tool["authStatus"] == "unconfigured"
+
+    # 1. 创建两个命名账号（第一个自动成为默认）
+    tok1 = "mineru_prod_token_1234567890abcd"
+    tok2 = "mineru_dev_token_zzzz99998888wxyz"
+    c1 = client.post(
+        "/api/tool-credentials",
+        headers=actors["dev"],
+        json={"toolKey": "mineru_parse_pdf", "name": "生产默认账号", "values": {"mineru_token": tok1}, "note": "主配额"},
+    )
+    assert c1.status_code == 200, c1.text
+    cred1 = c1.json()
+    assert cred1["isDefault"] is True
+    assert cred1["maskedPreview"]["mineru_token"] == "mine••••••abcd"
+    assert tok1 not in c1.text
+
+    c2 = client.post(
+        "/api/tool-credentials",
+        headers=actors["dev"],
+        json={"toolKey": "mineru_parse_pdf", "name": "研发测试账号", "values": {"mineru_token": tok2}, "isDefault": False},
+    )
+    assert c2.status_code == 200, c2.text
+    cred2 = c2.json()
+    assert cred2["isDefault"] is False
+    assert tok2 not in c2.text
+
+    # 工具详情自动展示已授权与默认账号
+    refreshed_tool = client.get(f"/api/tools/{tool['id']}", headers=actors["dev"]).json()
+    assert refreshed_tool["authStatus"] == "configured"
+    assert refreshed_tool["defaultCredential"]["id"] == cred1["id"]
+    assert len(refreshed_tool["credentials"]) == 2
+
+    # 2. 轮换备注而不传 values，原有密文保留不变
+    patched = client.patch(
+        f"/api/tool-credentials/{cred1['id']}",
+        headers=actors["dev"],
+        json={"note": "更新备注", "values": {"mineru_token": ""}},
+    )
+    assert patched.status_code == 200
+    assert store_tools.resolve_tool_credential("mineru_parse_pdf", cred1["id"])[0]["mineru_token"] == tok1
+
+    # 3. 工作流节点显式指定研发测试账号，验证：
+    #    a) 被节点引用时禁止删除（409）
+    #    b) 实际执行时注入的是 cred2 的令牌，且提交给 MinerU 的文件名保留 .pdf 后缀（不是 .bin）
+    #    c) 导出 DSL 时剥离 credentialId
+    app = client.post(
+        "/api/apps",
+        headers=actors["dev"],
+        json={"name": "MinerU 账号切换测试", "type": "workflow", "description": "验证账号切换"},
+    ).json()
+    draft = client.get(f"/api/apps/{app['id']}", headers=actors["dev"]).json()["draft"]
+    draft["experience"]["allowUpload"] = True
+    draft["flow"] = {
+        "schemaVersion": 1,
+        "nodes": [
+            {
+                "id": "st", "type": "start", "title": "开始", "desc": "", "position": {"x": 80, "y": 120},
+                "config": {
+                    "fields": [{"key": "pdf_file", "label": "PDF", "type": "file", "required": True, "extensions": ["pdf"]}],
+                    "allowUpload": True,
+                },
+                "onError": "stop",
+            },
+            {
+                "id": "t_mineru", "type": "tool", "title": "MinerU解析", "desc": "", "position": {"x": 400, "y": 120},
+                "config": {
+                    "toolId": tool["id"],
+                    "credentialId": cred2["id"],
+                    "args": {"pdf_file": "{{开始.pdf_file}}", "mode": "submit", "data_id": "p1"},
+                    "confirm": False,
+                },
+                "onError": "stop",
+            },
+            {
+                "id": "en", "type": "end", "title": "结束", "desc": "", "position": {"x": 720, "y": 120},
+                "config": {"outputs": [{"variable": "batch_id", "valueSelector": "{{MinerU解析.batch_id}}"}]},
+                "onError": "stop",
+            },
+        ],
+        "edges": [
+            {"id": "e1", "source": "st", "sourceHandle": "out", "target": "t_mineru"},
+            {"id": "e2", "source": "t_mineru", "sourceHandle": "out", "target": "en"},
+        ],
+        "settings": {"variables": []},
+    }
+    assert client.put(f"/api/apps/{app['id']}/draft", headers=actors["dev"], json=draft).status_code == 200
+
+    # 被节点引用时删除返回 409
+    del_blocked = client.delete(f"/api/tool-credentials/{cred2['id']}", headers=actors["dev"])
+    assert del_blocked.status_code == 409
+
+    # 导出 DSL 不包含 credentialId 和明文
+    exp = client.get(f"/api/apps/{app['id']}/export?format=yaml", headers=actors["dev"])
+    assert exp.status_code == 200
+    assert cred2["id"] not in exp.text
+    assert tok2 not in exp.text
+
+    # 拦截 mineru_api.submit_pdf 验证真实令牌与 .pdf 文件名
+    captured: dict[str, str] = {}
+
+    def fake_submit(path, *, model_version, data_id, filename=None):
+        captured["token"] = os.environ.get("MINERU_API_TOKEN", "")
+        captured["path_name"] = path.name
+        captured["filename"] = filename or ""
+        return "batch_mock_001"
+
+    monkeypatch.setattr(mineru_api, "submit_pdf", fake_submit)
+
+    up = client.post(
+        "/api/uploads",
+        headers=actors["dev"],
+        files={"file": ("测试报告.pdf", _make_watermarked_pdf(1), "application/pdf")},
+    ).json()
+    run_res = client.post(
+        f"/api/apps/{app['id']}/flow/run",
+        headers=actors["dev"],
+        json={"question": "", "fields": {"pdf_file": up}, "uploadIds": []},
+    )
+    assert run_res.status_code == 200, run_res.text
+    events = read_events(run_res)
+    assert not [e for e in events if e["type"] == "error"], events
+    assert captured["token"] == tok2
+    assert captured["path_name"].endswith(".pdf")
+    assert captured["filename"] == "测试报告.pdf"
+    done = next(e for e in events if e["type"] == "done")
+    assert done["outputs"]["batch_id"] == "batch_mock_001"
+    # 步骤详情显示账号名但绝不含明文令牌
+    full_stream = json.dumps(events, ensure_ascii=False)
+    assert "研发测试账号" in full_stream
+    assert tok2 not in full_stream
