@@ -74,7 +74,7 @@ def prepare(app: dict, config: dict, *, question: str, fields: dict, upload_ids:
     if not any(node["type"] == "start" for node in flow["nodes"]):
         raise AppError("这个流程没有「用户输入」，不能从对话或整体调试开始。定时和 Webhook 会各自触发。")
     ensure_runnable(flow, app.get("id"))
-    request_text = build_request_text(config, fields, question)
+    request_text = build_request_text(config, fields, question, allow_empty_question=(app.get("type") == "workflow"))
     plan = TurnPlan(
         app, config, fields, request_text, knowledge_base_ids(flow), {}, {"id": "", "display_name": _model_label(flow)},
         user, version, conversation_id=conversation_id, message_id=message_id, log_channel=channel,

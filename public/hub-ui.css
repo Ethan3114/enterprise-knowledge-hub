@@ -865,18 +865,162 @@
   background: #f5f8ff;
 }
 
-/* 8. Workflow 已发布运行页 */
+/* 8. Workflow 已发布运行页 & 文件输入/输出卡片 & 调试追踪 */
 .hub-wf-page {
-  max-width: 960px;
+  max-width: 1020px;
   margin: 0 auto;
   padding: 28px 24px;
   display: flex;
   flex-direction: column;
-  gap: 20px;
+  gap: 18px;
 }
 .hub-wf-grid {
   display: grid;
-  grid-template-columns: minmax(300px, 380px) 1fr;
+  grid-template-columns: minmax(320px, 390px) minmax(0, 1fr);
   gap: 20px;
   align-items: start;
+}
+.hub-file-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+.hub-file-drop {
+  width: 100%;
+  min-height: 58px;
+  padding: 10px 12px;
+  border: 1.5px dashed #d0d5dd;
+  border-radius: 10px;
+  background: #f9fafb;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  cursor: pointer;
+  transition: border-color 0.15s, background 0.15s;
+  box-sizing: border-box;
+}
+.hub-file-drop:hover:not(:disabled) {
+  border-color: #155eef;
+  background: #eff4ff;
+}
+.hub-file-drop:disabled {
+  opacity: 0.6;
+  cursor: wait;
+}
+.hub-file-chip {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 10px;
+  background: #f5f8ff;
+  border: 1px solid #d1e0ff;
+  border-radius: 8px;
+  min-width: 0;
+  box-sizing: border-box;
+}
+.hub-file-chip-icon {
+  flex: none;
+  font-size: 15px;
+}
+.hub-file-chip-meta {
+  flex: 1;
+  min-width: 0;
+}
+.hub-file-chip-name {
+  font-size: 12px;
+  font-weight: 600;
+  color: #101828;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.hub-out-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+.hub-out-block {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+.hub-out-key {
+  font-size: 11px;
+  font-weight: 700;
+  color: #667085;
+  text-transform: uppercase;
+  letter-spacing: 0.02em;
+}
+.hub-out-file {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 10px;
+  background: #f9fafb;
+  border: 1px solid #eaecf0;
+  border-radius: 10px;
+  min-width: 0;
+  box-sizing: border-box;
+}
+.hub-out-file:hover {
+  border-color: #d1e0ff;
+  background: #f5f8ff;
+}
+.hub-out-file-badge {
+  flex: none;
+  min-width: 34px;
+  height: 30px;
+  padding: 0 5px;
+  border-radius: 7px;
+  background: #eff4ff;
+  border: 1px solid #d1e0ff;
+  color: #155eef;
+  font-size: 10px;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+.hub-out-file-meta {
+  flex: 1;
+  min-width: 0;
+}
+.hub-out-file-name {
+  font-size: 12px;
+  font-weight: 600;
+  color: #101828;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.hub-out-kv {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 7px 10px;
+  background: #f9fafb;
+  border: 1px solid #eaecf0;
+  border-radius: 8px;
+  font-size: 12px;
+  min-width: 0;
+}
+.hub-trace-card {
+  padding: 9px 10px;
+  border: 1px solid #eaecf0;
+  border-radius: 10px;
+  background: #ffffff;
+  cursor: pointer;
+  min-width: 0;
+  transition: border-color 0.12s, background 0.12s;
+}
+.hub-trace-card:hover {
+  border-color: #c5d7ff;
+  background: #fafcff;
 }

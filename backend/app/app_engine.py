@@ -13,6 +13,7 @@
   iter_app_conversation_turn    对话里的一轮：消息、过程步骤、引用都会存下来
 """
 
+import json
 import re
 import time
 from collections.abc import Iterator
@@ -68,13 +69,44 @@ def render_prompt(template: str, variables: dict[str, str]) -> str:
     return _VARIABLE.sub(replace, template)
 
 
-def build_request_text(draft: dict, fields: dict, question: str) -> str:
+def _format_field_summary(item: dict, raw: object) -> str:
+    kind = item.get("type") or "text"
+    if raw is None:
+        return ""
+    if kind == "checkbox":
+        if isinstance(raw, bool):
+            return "是" if raw else "否"
+        text = str(raw).strip()
+        return text
+    if kind == "number":
+        if isinstance(raw, (int, float)) and not isinstance(raw, bool):
+            return str(raw)
+        return str(raw).strip()
+    if kind == "file":
+        if isinstance(raw, dict):
+            return str(raw.get("name") or raw.get("id") or "").strip()
+        return str(raw).strip()
+    if kind == "file-list":
+        if isinstance(raw, list):
+            names = [str(x.get("name") or x.get("id") or "").strip() for x in raw if isinstance(x, dict)]
+            return "、".join(n for n in names if n)
+        return str(raw).strip()
+    if kind == "json_object":
+        if isinstance(raw, dict):
+            return json.dumps(raw, ensure_ascii=False) if raw else ""
+        return str(raw).strip()
+    return str(raw).strip()
+
+
+def build_request_text(draft: dict, fields: dict, question: str, *, allow_empty_question: bool = False) -> str:
     """把用户填的表单（或直接输入的问题）整理成一段「请求文本」，用来检索和提问。"""
     lines: list[str] = []
     for item in draft["fields"]:
-        value = str(fields.get(item["key"]) or "").strip()
+        raw = fields.get(item["key"])
+        value = _format_field_summary(item, raw)
         if item["required"] and not value:
-            raise AppError(f"请填写{item['label']}")
+            verb = "上传" if item.get("type") in {"file", "file-list"} else "填写"
+            raise AppError(f"请{verb}{item['label']}")
         if value and item["type"] == "select" and value not in item["options"]:
             raise AppError(f"「{item['label']}」请从选项里选择")
         if value:
@@ -83,8 +115,10 @@ def build_request_text(draft: dict, fields: dict, question: str) -> str:
     if draft["fields"]:
         if question:
             lines.append(f"补充说明：{question}")
-        return "\n".join(lines)
+        return "\n".join(lines) or ("（工作流运行）" if allow_empty_question else "")
     if not question:
+        if allow_empty_question:
+            return "（工作流运行）"
         raise AppError("请输入问题")
     return question
 

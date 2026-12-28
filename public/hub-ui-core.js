@@ -391,6 +391,619 @@
     }
   }
 
+  function fmtFileSize(bytes) {
+    const nBytes = Number(bytes);
+    if (!Number.isFinite(nBytes) || nBytes < 0) return "";
+    if (nBytes < 1024) return nBytes + " B";
+    if (nBytes < 1024 * 1024) return (nBytes / 1024).toFixed(1) + " KB";
+    return (nBytes / (1024 * 1024)).toFixed(2) + " MB";
+  }
+
+  function isFileLikeObj(v) {
+    if (!v || typeof v !== "object" || Array.isArray(v)) return false;
+    if (typeof v.downloadUrl === "string" && v.downloadUrl) return true;
+    if (typeof v.id === "string" && v.id && typeof v.name === "string" && v.name && (v.transferMethod === "tool_file" || v.extension != null || v.size != null)) return true;
+    return false;
+  }
+
+  function parseOutputValue(raw) {
+    if (raw == null) return { kind: "empty", value: "" };
+    let val = raw;
+    if (typeof raw === "string") {
+      const trimmed = raw.trim();
+      if ((trimmed.startsWith("{") && trimmed.endsWith("}")) || (trimmed.startsWith("[") && trimmed.endsWith("]"))) {
+        try { val = JSON.parse(trimmed); } catch { val = raw; }
+      }
+    }
+    if (isFileLikeObj(val)) {
+      return {
+        kind: "file",
+        file: {
+          ...val,
+          downloadUrl: val.downloadUrl || ("/api/uploads/" + encodeURIComponent(val.id) + "/download"),
+        },
+      };
+    }
+    if (Array.isArray(val) && val.length > 0 && val.every(isFileLikeObj)) {
+      return {
+        kind: "file-list",
+        files: val.map((item) => ({
+          ...item,
+          downloadUrl: item.downloadUrl || ("/api/uploads/" + encodeURIComponent(item.id) + "/download"),
+        })),
+      };
+    }
+    if (typeof val === "string") {
+      return { kind: val.length > 160 || val.indexOf("\n") >= 0 ? "long-text" : "text", value: val };
+    }
+    if (typeof val === "object") {
+      return { kind: "json", value: JSON.stringify(val, null, 2) };
+    }
+    return { kind: "text", value: String(val) };
+  }
+
+  function triggerTextDownload(filename, text) {
+    const blob = new Blob([text], { type: "text/markdown;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+
+  async function uploadSingleFile(file) {
+    const fd = new FormData();
+    fd.append("file", file);
+    const res = await fetch("/api/uploads", { method: "POST", credentials: "same-origin", body: fd });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.detail || "文件上传失败");
+    return data;
+  }
+
+  function initFieldValues(fields) {
+    const init = {};
+    (fields || []).forEach((f) => {
+      if (f.type === "checkbox") init[f.key] = f.defaultChecked === true;
+      else if (f.type === "file") init[f.key] = null;
+      else if (f.type === "file-list") init[f.key] = [];
+      else if (f.default != null && f.default !== "") init[f.key] = String(f.default);
+      else init[f.key] = "";
+    });
+    return init;
+  }
+
+  function buildPayloadFields(allFields, values) {
+    const payload = {};
+    (allFields || []).forEach((f) => {
+      if (f.hidden) {
+        if (f.type === "checkbox" && f.defaultChecked != null) payload[f.key] = f.defaultChecked;
+        else if (f.default != null) payload[f.key] = f.default;
+        return;
+      }
+      const v = values[f.key];
+      if (f.type === "json_object" && typeof v === "string") {
+        const t = v.trim();
+        if (!t) { payload[f.key] = ""; return; }
+        try { payload[f.key] = JSON.parse(t); } catch { payload[f.key] = t; }
+        return;
+      }
+      if (f.type === "file") {
+        payload[f.key] = v || "";
+        return;
+      }
+      if (f.type === "file-list") {
+        payload[f.key] = Array.isArray(v) ? v : [];
+        return;
+      }
+      payload[f.key] = v;
+    });
+    return payload;
+  }
+
+  function HubFileUploadField({ field, value, onChange, onError }) {
+    const multi = field.type === "file-list";
+    const [busy, setBusy] = k.useState(false);
+    const inputRef = k.useRef(null);
+    const exts = Array.isArray(field.extensions) ? field.extensions.filter(Boolean) : [];
+    const accept = exts.length
+      ? exts.map((e) => (String(e).startsWith(".") ? e : "." + e)).join(",")
+      : undefined;
+    const files = multi ? (Array.isArray(value) ? value : []) : (value ? [value] : []);
+
+    const handleFiles = async (fileList) => {
+      const arr = Array.from(fileList || []);
+      if (!arr.length) return;
+      setBusy(true);
+      try {
+        const uploaded = [];
+        for (const f of arr) {
+          const saved = await uploadSingleFile(f);
+          uploaded.push(saved);
+        }
+        if (multi) onChange(files.concat(uploaded));
+        else onChange(uploaded[uploaded.length - 1]);
+      } catch (err) {
+        if (onError) onError(err.message || "上传失败");
+      } finally {
+        setBusy(false);
+        if (inputRef.current) inputRef.current.value = "";
+      }
+    };
+
+    const removeAt = (idx) => {
+      if (multi) onChange(files.filter((_, i) => i !== idx));
+      else onChange(null);
+    };
+
+    return n.jsxs("div", { className: "hub-file-field", children: [
+      n.jsx("input", {
+        ref: inputRef,
+        type: "file",
+        multiple: multi,
+        accept: accept,
+        style: { display: "none" },
+        "aria-label": field.label || field.key,
+        onChange: (e) => handleFiles(e.target.files),
+      }),
+      files.map((item, idx) => n.jsxs("div", { className: "hub-file-chip", children: [
+        n.jsx("span", { className: "hub-file-chip-icon", children: "📄" }),
+        n.jsxs("div", { className: "hub-file-chip-meta", children: [
+          n.jsx("div", { className: "hub-file-chip-name", title: item.name, children: item.name || item.id }),
+          item.size != null ? n.jsx("div", { className: "faint", style: { fontSize: 11 }, children: fmtFileSize(item.size) }) : null,
+        ] }),
+        n.jsx("button", { type: "button", className: "btn sm ghost", style: { padding: "0 6px", height: 22, color: "#667085", flex: "none" }, "aria-label": "移除文件", onClick: () => removeAt(idx), children: "×" }),
+      ] }, item.id || idx)),
+      (!files.length || multi) ? n.jsxs("button", {
+        type: "button",
+        className: "hub-file-drop",
+        disabled: busy,
+        onClick: () => inputRef.current && inputRef.current.click(),
+        children: [
+          n.jsx("span", { style: { fontSize: 13, fontWeight: 500, color: "#155eef" }, children: busy ? "正在上传…" : (files.length ? "+ 继续上传文件" : "点击上传文件") }),
+          exts.length ? n.jsx("span", { className: "faint", style: { fontSize: 11 }, children: "支持 " + exts.map((e) => "." + String(e).replace(/^\./, "")).join(" / ") }) : null,
+        ],
+      }) : n.jsx("button", {
+        type: "button",
+        className: "btn sm ghost",
+        style: { marginTop: 4, fontSize: 12, color: "#155eef", padding: "0 6px", height: 24 },
+        disabled: busy,
+        onClick: () => inputRef.current && inputRef.current.click(),
+        children: busy ? "正在上传…" : "重新选择文件",
+      }),
+    ] });
+  }
+
+  function HubFieldInputControl({ field, value, onChange, onError }) {
+    const label = field.label || field.key;
+    if (field.type === "file" || field.type === "file-list") {
+      return n.jsx(HubFileUploadField, { field, value, onChange, onError });
+    }
+    if (field.type === "textarea" || field.type === "json_object") {
+      return n.jsx("textarea", {
+        className: "hub-var-textarea",
+        "aria-label": label,
+        placeholder: field.placeholder || (field.type === "json_object" ? '{"key": "value"}' : ""),
+        value: typeof value === "string" ? value : (value ? JSON.stringify(value, null, 2) : ""),
+        onChange: (e) => onChange(e.target.value),
+      });
+    }
+    if (field.type === "select") {
+      return n.jsxs("select", {
+        className: "hub-var-select",
+        "aria-label": label,
+        value: value || "",
+        onChange: (e) => onChange(e.target.value),
+        children: [n.jsx("option", { value: "", children: field.placeholder || "请选择" })].concat(
+          (field.options || []).map((opt) => n.jsx("option", { value: opt, children: opt }, opt))
+        ),
+      });
+    }
+    if (field.type === "multiselect") {
+      const selected = String(value || "").split("、").filter(Boolean);
+      const toggle = (opt) => {
+        const next = selected.includes(opt) ? selected.filter((x) => x !== opt) : selected.concat([opt]);
+        onChange(next.join("、"));
+      };
+      return n.jsx("div", { style: { display: "flex", flexWrap: "wrap", gap: 6 }, children: (field.options || []).map((opt) => n.jsx("button", {
+        type: "button",
+        className: "btn sm" + (selected.includes(opt) ? " primary" : ""),
+        style: { height: 26, fontSize: 12 },
+        onClick: () => toggle(opt),
+        children: opt,
+      }, opt)) });
+    }
+    if (field.type === "checkbox") {
+      return n.jsxs("label", { className: "hub-var-check-row", children: [
+        n.jsx("input", { type: "checkbox", checked: !!value, onChange: (e) => onChange(e.target.checked) }),
+        field.placeholder || "开启",
+      ] });
+    }
+    return n.jsx("input", {
+      className: "hub-var-input",
+      type: field.type === "number" ? "number" : "text",
+      "aria-label": label,
+      placeholder: field.placeholder || "",
+      value: value == null ? "" : value,
+      onChange: (e) => onChange(e.target.value),
+    });
+  }
+
+  function HubFileDownloadCard({ file }) {
+    const ext = (file.extension || (file.name && file.name.includes(".") ? file.name.split(".").pop() : "") || "FILE").toUpperCase();
+    return n.jsxs("div", { className: "hub-out-file", children: [
+      n.jsx("span", { className: "hub-out-file-badge", children: ext.slice(0, 4) }),
+      n.jsxs("div", { className: "hub-out-file-meta", children: [
+        n.jsx("div", { className: "hub-out-file-name", title: file.name, children: file.name || file.id }),
+        file.size != null ? n.jsx("div", { className: "faint", style: { fontSize: 11 }, children: fmtFileSize(file.size) }) : null,
+      ] }),
+      n.jsx("a", {
+        className: "btn sm primary",
+        style: { flex: "none", height: 26, padding: "0 10px", fontSize: 12, textDecoration: "none" },
+        href: file.downloadUrl,
+        download: file.name || "download",
+        children: "下载",
+      }),
+    ] });
+  }
+
+  function HubOutputRenderer({ outputs, answer }) {
+    const [copiedKey, setCopiedKey] = k.useState("");
+    const keys = Object.keys(outputs || {});
+    const copyText = (key, text) => {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(text).then(() => {
+          setCopiedKey(key);
+          setTimeout(() => setCopiedKey((cur) => (cur === key ? "" : cur)), 1600);
+        }).catch(() => {});
+      }
+    };
+    return n.jsxs("div", { className: "hub-out-wrap", "data-workflow-outputs": keys.length ? "true" : undefined, children: [
+      keys.map((ok) => {
+        const parsed = parseOutputValue(outputs[ok]);
+        if (parsed.kind === "file") {
+          return n.jsxs("div", { className: "hub-out-block", children: [
+            n.jsx("div", { className: "hub-out-key", children: ok }),
+            n.jsx(HubFileDownloadCard, { file: parsed.file }),
+          ] }, ok);
+        }
+        if (parsed.kind === "file-list") {
+          return n.jsxs("div", { className: "hub-out-block", children: [
+            n.jsxs("div", { className: "hub-out-key", children: [ok, " · 共 ", parsed.files.length, " 个文件"] }),
+            n.jsx("div", { style: { display: "flex", flexDirection: "column", gap: 6, maxHeight: 240, overflowY: "auto" }, children: parsed.files.map((f, i) => n.jsx(HubFileDownloadCard, { file: f }, f.id || i)) }),
+          ] }, ok);
+        }
+        if (parsed.kind === "long-text" || parsed.kind === "json") {
+          const isMd = /markdown|^md$|_md$/i.test(ok);
+          return n.jsxs("div", { className: "hub-out-block", children: [
+            n.jsxs("div", { className: "hub-sec-head", style: { marginBottom: 4 }, children: [
+              n.jsx("span", { className: "hub-out-key", style: { marginBottom: 0 }, children: ok }),
+              n.jsxs("div", { style: { display: "flex", gap: 4 }, children: [
+                n.jsx("button", { type: "button", className: "btn sm ghost", style: { height: 22, padding: "0 6px", fontSize: 11 }, onClick: () => copyText(ok, parsed.value), children: copiedKey === ok ? "已复制" : "复制" }),
+                n.jsx("button", { type: "button", className: "btn sm ghost", style: { height: 22, padding: "0 6px", fontSize: 11, color: "#155eef" }, onClick: () => triggerTextDownload(ok + (parsed.kind === "json" ? ".json" : (isMd ? ".md" : ".txt")), parsed.value), children: parsed.kind === "json" ? "下载 JSON" : (isMd ? "下载 .md" : "下载文本") }),
+              ] }),
+            ] }),
+            n.jsx("pre", { className: "hub-pre", style: { maxHeight: 220 }, children: parsed.value }),
+          ] }, ok);
+        }
+        return n.jsxs("div", { className: "hub-out-kv", children: [
+          n.jsx("strong", { style: { flex: "none", color: "#344054" }, children: ok }),
+          n.jsx("span", { style: { wordBreak: "break-word", color: "#101828", textAlign: "right", minWidth: 0 }, children: parsed.value === "" ? "（空）" : parsed.value }),
+        ] }, ok);
+      }),
+      answer ? n.jsxs("div", { className: "hub-out-block", children: [
+        n.jsxs("div", { className: "hub-sec-head", style: { marginBottom: 4 }, children: [
+          n.jsx("span", { className: "hub-out-key", style: { marginBottom: 0 }, children: "输出内容" }),
+          n.jsx("button", { type: "button", className: "btn sm ghost", style: { height: 22, padding: "0 6px", fontSize: 11 }, onClick: () => copyText("__answer", answer), children: copiedKey === "__answer" ? "已复制" : "复制" }),
+        ] }),
+        n.jsx("div", { className: "hub-preview-box", style: { whiteSpace: "pre-wrap", maxHeight: 280, overflowY: "auto" }, children: answer }),
+      ] }) : null,
+    ] });
+  }
+
+  /* ---------- 4. 编排页「运行调试」真实面板（对齐 Dify：输入 / 结果 / 追踪） ---------- */
+  function HubDebugPanel({ app, nodes, onClose, onPick }) {
+    const navigate = H.useNavigate();
+    const isWorkflow = app && app.type === "workflow";
+    const [tab, setTab] = k.useState("input");
+    const [question, setQuestion] = k.useState("");
+    const [values, setValues] = k.useState({});
+    const [uploads, setUploads] = k.useState([]);
+    const [running, setRunning] = k.useState(false);
+    const [status, setStatus] = k.useState("idle");
+    const [runId, setRunId] = k.useState("");
+    const [durationMs, setDurationMs] = k.useState(0);
+    const [steps, setSteps] = k.useState([]);
+    const [answer, setAnswer] = k.useState("");
+    const [outputs, setOutputs] = k.useState({});
+    const [pending, setPending] = k.useState(null);
+    const [resumeForm, setResumeForm] = k.useState({});
+    const [resumeNote, setResumeNote] = k.useState("");
+    const [runErr, setRunErr] = k.useState("");
+    const [openStep, setOpenStep] = k.useState("");
+
+    const draftFlow = (window.__hubDraftFlow && app && window.__hubDraftFlow[app.id]) || null;
+    const startNode = draftFlow && (draftFlow.nodes || []).find((nd) => nd.type === "start");
+    const allFields = (startNode && startNode.config && Array.isArray(startNode.config.fields)) ? startNode.config.fields : [];
+    const visibleFields = allFields.filter((f) => !f.hidden);
+    const allowUpload = !!(startNode && startNode.config && startNode.config.allowUpload);
+    const fieldSig = allFields.map((f) => f.key + ":" + f.type + ":" + (f.default ?? "") + ":" + (f.defaultChecked ?? "")).join("|");
+
+    k.useEffect(() => {
+      const defaults = initFieldValues(allFields);
+      setValues((prev) => {
+        const next = { ...defaults };
+        Object.keys(next).forEach((kName) => {
+          if (prev[kName] !== undefined && prev[kName] !== "" && prev[kName] !== null) next[kName] = prev[kName];
+        });
+        return next;
+      });
+    }, [app && app.id, fieldSig]);
+
+    const resetCanvasStatus = () => {
+      if (!window.__hubPatchCanvas || !nodes) return;
+      nodes.forEach((nd) => window.__hubPatchCanvas(nd.id, { status: undefined, ms: undefined }));
+    };
+
+    const consumeStream = async (res) => {
+      await readSseStream(res, (msg) => {
+        if (msg.runId) setRunId(msg.runId);
+        if (msg.type === "step") {
+          const stObj = msg.step || msg;
+          setSteps((prev) => {
+            const next = prev.slice();
+            const idx = next.findIndex((s) => s.id === stObj.id);
+            if (idx >= 0) next[idx] = { ...next[idx], ...stObj };
+            else next.push(stObj);
+            return next;
+          });
+          if (stObj.nodeId && window.__hubPatchCanvas) {
+            const mapped = stObj.status === "done" ? "success" : stObj.status === "failed" ? "failed" : stObj.status === "waiting" ? "waiting" : "running";
+            window.__hubPatchCanvas(stObj.nodeId, { status: mapped, ms: stObj.durationMs != null ? stObj.durationMs : undefined });
+          }
+        } else if ((msg.type === "token" || msg.type === "delta") && msg.text) {
+          setAnswer((prev) => prev + msg.text);
+        } else if (msg.type === "input_required") {
+          setPending(msg);
+          setStatus("waiting");
+          setTab("result");
+        } else if (msg.type === "paused") {
+          setStatus("waiting");
+          setTab("result");
+        } else if (msg.type === "done") {
+          setStatus("done");
+          if (msg.durationMs != null) setDurationMs(msg.durationMs);
+          if (msg.outputs) setOutputs(msg.outputs);
+          setPending(null);
+          setTab("result");
+        } else if (msg.type === "error") {
+          setStatus("failed");
+          setRunErr(msg.message || "执行出错");
+          setTab("result");
+        }
+      });
+    };
+
+    const startRun = async (ev) => {
+      if (ev && ev.preventDefault) ev.preventDefault();
+      if (running || !app) return;
+      if (window.__hubFlushSaves) {
+        try { await window.__hubFlushSaves(); } catch {}
+      }
+      setRunning(true);
+      setStatus("running");
+      setRunErr("");
+      setAnswer("");
+      setOutputs({});
+      setSteps([]);
+      setPending(null);
+      setDurationMs(0);
+      setRunId("");
+      resetCanvasStatus();
+
+      const liveFlow = (window.__hubDraftFlow && window.__hubDraftFlow[app.id]) || null;
+      const payloadFields = buildPayloadFields(allFields, values);
+      try {
+        const res = await fetch("/api/apps/" + encodeURIComponent(app.id) + "/flow/run", {
+          method: "POST",
+          credentials: "same-origin",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            flow: liveFlow || undefined,
+            question: isWorkflow ? "" : question,
+            fields: payloadFields,
+            uploadIds: uploads.map((u) => u.id),
+          }),
+        });
+        if (!res.ok) {
+          const err = await res.json().catch(() => ({}));
+          throw new Error(err.detail || "运行失败");
+        }
+        setTab("trace");
+        await consumeStream(res);
+      } catch (err) {
+        setStatus("failed");
+        setRunErr(err.message || "运行失败");
+      } finally {
+        setRunning(false);
+      }
+    };
+
+    const resumeRun = async (payload) => {
+      if (!runId || running) return;
+      setRunning(true);
+      setStatus("running");
+      setRunErr("");
+      try {
+        const res = await fetch("/api/runs/" + encodeURIComponent(runId) + "/resume", {
+          method: "POST",
+          credentials: "same-origin",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload),
+        });
+        if (!res.ok) {
+          const err = await res.json().catch(() => ({}));
+          throw new Error(err.detail || "继续运行失败");
+        }
+        setPending(null);
+        await consumeStream(res);
+      } catch (err) {
+        setStatus("failed");
+        setRunErr(err.message || "继续运行失败");
+      } finally {
+        setRunning(false);
+      }
+    };
+
+    const runningStep = steps.find((s) => s.status === "running");
+    const totalMs = durationMs || steps.reduce((acc, s) => acc + (Number(s.durationMs) || 0), 0);
+    const hasResult = status !== "idle" || Object.keys(outputs || {}).length > 0 || !!answer || !!runErr;
+
+    return n.jsxs("div", { className: "hub-panel", "data-debug-panel": isWorkflow ? "workflow" : "chatflow", children: [
+      n.jsxs("div", { className: "hub-panel-head", style: { borderBottom: "1px solid #eaecf0", paddingBottom: 10 }, children: [
+        n.jsx("span", { className: "hub-panel-icon", style: { background: "#155eef" }, children: "▶" }),
+        n.jsx("strong", { style: { fontSize: 14, flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }, children: "测试运行" }),
+        n.jsx("span", { className: "tag orange", style: { flex: "none" }, children: "草稿" }),
+        n.jsx("button", { type: "button", className: "btn sm ghost", style: { flex: "none", padding: "0 8px", height: 26, fontSize: 12 }, onClick: () => window.__hubRuns && window.__hubRuns(app), children: "记录" }),
+        n.jsx("button", { type: "button", className: "dfy-head-btn", "aria-label": "关闭调试", onClick: () => { resetCanvasStatus(); if (onClose) onClose(); }, children: "×" }),
+      ] }),
+      n.jsxs("div", { className: "hub-panel-tabs", role: "tablist", children: [
+        n.jsx("button", { type: "button", role: "tab", "aria-selected": tab === "input", className: "hub-panel-tab" + (tab === "input" ? " is-on" : ""), onClick: () => setTab("input"), children: "输入" }),
+        n.jsx("button", { type: "button", role: "tab", "aria-selected": tab === "result", className: "hub-panel-tab" + (tab === "result" ? " is-on" : ""), onClick: () => setTab("result"), children: "结果" }),
+        n.jsx("button", { type: "button", role: "tab", "aria-selected": tab === "trace", className: "hub-panel-tab" + (tab === "trace" ? " is-on" : ""), onClick: () => setTab("trace"), children: "追踪" + (steps.length ? " (" + steps.length + ")" : "") }),
+      ] }),
+      n.jsxs("div", { className: "hub-panel-body", children: [
+        tab === "input" ? n.jsxs("form", { onSubmit: startRun, style: { display: "flex", flexDirection: "column", gap: 12 }, children: [
+          !startNode ? n.jsx("div", { className: "hub-err", children: "当前流程没有「开始」节点，无法手动测试运行。" }) : null,
+          visibleFields.map((f) => n.jsxs("div", { className: "hub-var-group", children: [
+            n.jsxs("label", { className: "hub-var-label", children: [
+              f.label || f.key,
+              f.required ? n.jsx("span", { style: { color: "#d92d20" }, children: "*" }) : null,
+              n.jsx("span", { className: "hub-badge-type", style: { marginLeft: "auto" }, children: f.key }),
+            ] }),
+            n.jsx(HubFieldInputControl, {
+              field: f,
+              value: values[f.key],
+              onChange: (val) => setValues((prev) => ({ ...prev, [f.key]: val })),
+              onError: setRunErr,
+            }),
+          ] }, f.key)),
+          !isWorkflow ? n.jsxs("div", { className: "hub-var-group", children: [
+            n.jsx("label", { className: "hub-var-label", children: "用户问题" }),
+            n.jsx("textarea", {
+              className: "hub-var-textarea",
+              "aria-label": "用户问题",
+              placeholder: "输入测试问题…",
+              value: question,
+              onChange: (e) => setQuestion(e.target.value),
+            }),
+          ] }) : null,
+          (allowUpload && (!isWorkflow || !visibleFields.some((f) => f.type === "file" || f.type === "file-list"))) ? n.jsxs("div", { className: "hub-var-group", children: [
+            n.jsx("label", { className: "hub-var-label", children: "附加文件" }),
+            n.jsx(HubFileUploadField, {
+              field: { key: "__uploads", label: "附加文件", type: "file-list" },
+              value: uploads,
+              onChange: (list) => setUploads(Array.isArray(list) ? list : []),
+              onError: setRunErr,
+            }),
+          ] }) : null,
+          (isWorkflow && startNode && !visibleFields.length && !allowUpload)
+            ? n.jsx("div", { className: "hub-empty-box", children: "此工作流无需输入参数，直接点击下方按钮运行。" })
+            : null,
+          runErr ? n.jsx("div", { className: "hub-err", children: runErr }) : null,
+          n.jsx("button", {
+            type: "submit",
+            className: "hub-btn-save",
+            style: { width: "100%", marginTop: 4 },
+            disabled: running || !startNode,
+            children: running ? "正在运行…" : (status === "done" ? "重新运行" : "开始运行"),
+          }),
+        ] }) : null,
+
+        tab === "result" ? n.jsxs("div", { style: { display: "flex", flexDirection: "column", gap: 12 }, children: [
+          !hasResult ? n.jsx("div", { className: "hub-empty-box", children: "先在「输入」中填写参数并点击「开始运行」。" }) : null,
+          status === "running" ? n.jsx("div", { className: "hub-last-status is-other", children: "正在运行…" + (runningStep ? "（" + (runningStep.name || runningStep.nodeId) + "）" : "") }) : null,
+          status === "done" ? n.jsxs("div", { className: "hub-last-status is-done", children: [
+            n.jsx("span", { children: "✓ 运行成功" }),
+            n.jsx("span", { children: steps.length + " 步 · " + (totalMs / 1000).toFixed(1) + "s" }),
+          ] }) : null,
+          runErr ? n.jsx("div", { className: "hub-err", children: runErr }) : null,
+          pending ? n.jsxs("div", { className: "card pad", style: { borderColor: "#fcceee", background: "var(--pink-50)" }, children: [
+            n.jsx("strong", { style: { fontSize: 13, display: "block", marginBottom: 8 }, children: pending.title || "流程暂停，等待人工输入" }),
+            pending.kind === "confirm" ? n.jsxs("div", { className: "row", children: [
+              n.jsx("button", { type: "button", className: "btn primary sm", disabled: running, onClick: () => resumeRun({ approve: true }), children: "确认执行" }),
+              n.jsx("button", { type: "button", className: "btn sm", disabled: running, onClick: () => resumeRun({ approve: false }), children: "取消" }),
+            ] }) : pending.kind === "choice" ? n.jsxs("div", { style: { display: "flex", flexDirection: "column", gap: 6 }, children: [
+              (pending.options || []).map((opt) => n.jsx("button", {
+                type: "button",
+                className: "btn sm",
+                disabled: running,
+                onClick: () => resumeRun({ choice: opt.id || opt.label, note: resumeNote }),
+                children: opt.label || opt.id,
+              }, opt.id || opt.label)),
+              pending.allowNote ? n.jsx("input", { className: "hub-var-input", placeholder: "补充说明（可选）", value: resumeNote, onChange: (e) => setResumeNote(e.target.value) }) : null,
+            ] }) : n.jsxs("div", { style: { display: "flex", flexDirection: "column", gap: 8 }, children: [
+              (pending.fields || []).map((pf) => n.jsxs("div", { className: "hub-var-group", children: [
+                n.jsx("label", { className: "hub-var-label", children: pf.label || pf.key }),
+                n.jsx(HubFieldInputControl, { field: pf, value: resumeForm[pf.key], onChange: (v) => setResumeForm((prev) => ({ ...prev, [pf.key]: v })), onError: setRunErr }),
+              ] }, pf.key)),
+              n.jsx("button", { type: "button", className: "btn primary sm", disabled: running, onClick: () => resumeRun({ answer: resumeForm }), children: "提交并继续" }),
+            ] }),
+          ] }) : null,
+          n.jsx(HubOutputRenderer, { outputs, answer }),
+          hasResult ? n.jsxs("div", { className: "row", style: { gap: 8, marginTop: 4 }, children: [
+            n.jsx("button", { type: "button", className: "btn sm", style: { flex: 1 }, onClick: () => setTab("input"), children: "返回输入" }),
+            n.jsx("button", {
+              type: "button",
+              className: "btn sm",
+              style: { flex: 1 },
+              onClick: () => navigate(isWorkflow ? "/workflow/" + app.id : "/chat/" + app.id),
+              children: isWorkflow ? "打开线上工作流页" : "打开对话页",
+            }),
+          ] }) : null,
+        ] }) : null,
+
+        tab === "trace" ? n.jsxs("div", { style: { display: "flex", flexDirection: "column", gap: 8 }, children: [
+          !steps.length ? n.jsx("div", { className: "hub-empty-box", children: "暂无执行步骤，运行后会按节点顺序显示追踪详情。" }) : null,
+          steps.map((st, idx) => {
+            const expanded = openStep === st.id;
+            const badgeCls = st.status === "done" ? "green" : st.status === "failed" ? "red" : st.status === "running" ? "blue" : "orange";
+            const badgeTxt = st.status === "done" ? "成功" : st.status === "failed" ? "失败" : st.status === "running" ? "运行中" : (st.status || "等待");
+            return n.jsxs("div", {
+              className: "hub-trace-card",
+              onClick: () => {
+                setOpenStep(expanded ? "" : st.id);
+                if (st.nodeId && onPick) onPick(st.nodeId);
+              },
+              children: [
+                n.jsxs("div", { className: "row", style: { gap: 6, minWidth: 0 }, children: [
+                  n.jsx("span", { className: "hub-badge-type", style: { flex: "none" }, children: "#" + (idx + 1) }),
+                  n.jsx("strong", { style: { flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", fontSize: 12 }, children: st.name || st.nodeId || "步骤" }),
+                  st.durationMs != null ? n.jsx("span", { className: "faint", style: { flex: "none", fontSize: 11 }, children: st.durationMs + "ms" }) : null,
+                  n.jsx("span", { className: "tag " + badgeCls, style: { flex: "none", height: 20, fontSize: 11, padding: "0 6px" }, children: badgeTxt }),
+                ] }),
+                st.detail ? n.jsx("div", { className: "faint", style: { fontSize: 11, marginTop: 4, wordBreak: "break-word" }, children: st.detail }) : null,
+                expanded && (st.output || st.inputs) ? n.jsxs("div", { style: { marginTop: 8, display: "flex", flexDirection: "column", gap: 6 }, onClick: (e) => e.stopPropagation(), children: [
+                  st.inputs ? n.jsxs("div", { children: [
+                    n.jsx("div", { className: "faint", style: { fontSize: 11, marginBottom: 2 }, children: "输入" }),
+                    n.jsx("pre", { className: "hub-pre", style: { maxHeight: 140 }, children: fmtJson(st.inputs) }),
+                  ] }) : null,
+                  st.output ? n.jsxs("div", { children: [
+                    n.jsx("div", { className: "faint", style: { fontSize: 11, marginBottom: 2 }, children: "输出" }),
+                    n.jsx("pre", { className: "hub-pre", style: { maxHeight: 160 }, children: fmtJson(st.output) }),
+                  ] }) : null,
+                ] }) : null,
+              ],
+            }, st.id || idx);
+          }),
+        ] }) : null,
+      ] }),
+    ] });
+  }
+  window.HubDebugPanel = HubDebugPanel;
+
   function HubWorkflowRunPage() {
     const params = H.useParams();
     const navigate = H.useNavigate();
@@ -401,6 +1014,7 @@
     const [uploads, setUploads] = k.useState([]);
     const [running, setRunning] = k.useState(false);
     const [runId, setRunId] = k.useState("");
+    const [durationMs, setDurationMs] = k.useState(0);
     const [steps, setSteps] = k.useState([]);
     const [answer, setAnswer] = k.useState("");
     const [outputs, setOutputs] = k.useState({});
@@ -409,18 +1023,12 @@
 
     k.useEffect(() => {
       let alive = true;
-      setApp(null); setLoadErr(""); setStatus("idle"); setSteps([]); setAnswer(""); setOutputs({}); setRunErr("");
+      setApp(null); setLoadErr(""); setStatus("idle"); setSteps([]); setAnswer(""); setOutputs({}); setRunErr(""); setDurationMs(0);
       H.hubApi("GET", "/apps/" + encodeURIComponent(appId)).then((data) => {
         if (!alive) return;
         setApp(data);
         const flds = data.liveFields || (data.draft && data.draft.fields) || [];
-        const init = {};
-        flds.forEach((f) => {
-          if (f.type === "checkbox") init[f.key] = f.defaultChecked === true;
-          else if (f.default != null) init[f.key] = String(f.default);
-          else init[f.key] = "";
-        });
-        setValues(init);
+        setValues(initFieldValues(flds));
       }).catch((err) => { if (alive) setLoadErr(err.message || "加载应用失败"); });
       return () => { alive = false; };
     }, [appId]);
@@ -431,42 +1039,16 @@
     const isPublished = app.status === "published";
     const isWorkflow = app.type === "workflow";
     const hasStart = app.hasManualStart !== false;
-    const fields = (app.liveFields || []).filter((f) => !f.hidden);
-    const allowUpload = !!app.liveAllowUpload;
+    const allFields = isPublished ? (app.liveFields || []) : ((app.draft && app.draft.fields) || []);
+    const fields = allFields.filter((f) => !f.hidden);
+    const allowUpload = isPublished ? !!app.liveAllowUpload : !!(app.draft && app.draft.experience && app.draft.experience.allowUpload);
     const canRun = isPublished && isWorkflow && hasStart && !running;
-
-    const uploadFile = async (file, fieldKey, multi) => {
-      const fd = new FormData();
-      fd.append("file", file);
-      const res = await fetch("/api/uploads", { method: "POST", credentials: "same-origin", body: fd });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(data.detail || "上传失败");
-      if (fieldKey) {
-        setValues((prev) => {
-          if (multi) {
-            const cur = Array.isArray(prev[fieldKey]) ? prev[fieldKey] : [];
-            return { ...prev, [fieldKey]: cur.concat([data]) };
-          }
-          return { ...prev, [fieldKey]: data };
-        });
-      } else {
-        setUploads((prev) => prev.concat([data]));
-      }
-    };
 
     const runWorkflow = async (ev) => {
       ev.preventDefault();
       if (!canRun) return;
-      setRunning(true); setStatus("running"); setRunErr(""); setAnswer(""); setOutputs({}); setSteps([]); setRunId("");
-      const payloadFields = {};
-      (app.liveFields || []).forEach((f) => {
-        if (f.hidden) {
-          if (f.type === "checkbox" && f.defaultChecked != null) payloadFields[f.key] = f.defaultChecked;
-          else if (f.default != null) payloadFields[f.key] = f.default;
-        } else {
-          payloadFields[f.key] = values[f.key];
-        }
-      });
+      setRunning(true); setStatus("running"); setRunErr(""); setAnswer(""); setOutputs({}); setSteps([]); setRunId(""); setDurationMs(0);
+      const payloadFields = buildPayloadFields(allFields, values);
       try {
         const res = await fetch("/api/apps/" + encodeURIComponent(app.id) + "/workflow/run", {
           method: "POST",
@@ -485,13 +1067,14 @@
             setSteps((prev) => {
               const next = prev.slice();
               const i = next.findIndex((s) => s.id === stObj.id);
-              if (i >= 0) next[i] = stObj; else next.push(stObj);
+              if (i >= 0) next[i] = { ...next[i], ...stObj }; else next.push(stObj);
               return next;
             });
           } else if ((msg.type === "token" || msg.type === "delta") && msg.text) {
             setAnswer((prev) => prev + msg.text);
           } else if (msg.type === "done") {
             setStatus("done");
+            if (msg.durationMs != null) setDurationMs(msg.durationMs);
             if (msg.outputs) setOutputs(msg.outputs);
           } else if (msg.type === "paused") {
             setStatus("waiting");
@@ -508,61 +1091,60 @@
       }
     };
 
-    const outKeys = Object.keys(outputs || {});
+    const totalMs = durationMs || steps.reduce((acc, s) => acc + (Number(s.durationMs) || 0), 0);
     return n.jsxs("div", { className: "hub-wf-page", "data-workflow-run-page": app.id, children: [
       n.jsxs("div", { className: "row", style: { alignItems: "center", gap: 12 }, children: [
         n.jsx("button", { type: "button", className: "btn sm ghost", onClick: () => navigate("/apps"), children: "← 返回" }),
         n.jsx("h1", { style: { margin: 0, fontSize: 20 }, children: app.name }),
-        app.liveVersion ? n.jsx("span", { className: "tag", children: "已发布 v" + app.liveVersion }) : null,
+        n.jsx("span", { className: "tag blue", children: "Workflow" }),
+        isPublished && app.liveVersion ? n.jsx("span", { className: "tag green", children: "线上 v" + app.liveVersion }) : n.jsx("span", { className: "tag orange", children: "草稿未发布" }),
+        n.jsx("span", { className: "grow" }),
+        n.jsx("button", { type: "button", className: "btn sm", onClick: () => navigate("/apps/" + app.id), children: "前往编排" }),
       ] }),
       app.description ? n.jsx("p", { className: "faint", style: { margin: 0 }, children: app.description }) : null,
-      !isPublished ? n.jsx("div", { className: "hub-err", children: "该应用尚未发布，无法通过 Web App 运行。请先在编排页发布。" }) : null,
-      isPublished && !hasStart ? n.jsx("div", { className: "hub-err", children: "该工作流没有手动用户输入入口，仅支持触发器运行。" }) : null,
+      !isPublished ? n.jsxs("div", { className: "hub-err", style: { background: "#fffaeb", borderColor: "#fedf89", color: "#93370d", display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12 }, children: [
+        n.jsx("span", { children: "该工作流尚未发布，线上运行页需先发布才可使用；你也可以在编排页点「运行调试」直接测试草稿。" }),
+        n.jsx("button", { type: "button", className: "btn sm primary", style: { flex: "none" }, onClick: () => navigate("/apps/" + app.id), children: "去编排页发布" }),
+      ] }) : null,
+      isPublished && !hasStart ? n.jsx("div", { className: "hub-err", children: "该工作流没有手动用户输入入口，仅支持定时或 Webhook 触发运行。" }) : null,
       n.jsxs("div", { className: "hub-wf-grid", children: [
-        n.jsxs("form", { className: "card pad", onSubmit: runWorkflow, children: [
-          n.jsx("strong", { style: { display: "block", marginBottom: 12 }, children: "输入参数" }),
-          fields.length ? fields.map((f) => n.jsxs("div", { className: "hub-var-group", style: { marginBottom: 12 }, children: [
+        n.jsxs("form", { className: "card pad", onSubmit: runWorkflow, style: { display: "flex", flexDirection: "column", gap: 12 }, children: [
+          n.jsx("strong", { style: { fontSize: 15 }, children: "输入" }),
+          fields.length ? fields.map((f) => n.jsxs("div", { className: "hub-var-group", children: [
             n.jsxs("label", { className: "hub-var-label", children: [f.label || f.key, f.required ? n.jsx("span", { style: { color: "#d92d20" }, children: "*" }) : null] }),
-            f.type === "textarea" ? n.jsx("textarea", { className: "hub-var-textarea", "aria-label": f.label || f.key, placeholder: f.placeholder || "", value: values[f.key] || "", onChange: (e) => setValues({ ...values, [f.key]: e.target.value }) })
-              : f.type === "select" ? n.jsxs("select", { className: "hub-var-select", "aria-label": f.label || f.key, value: values[f.key] || "", onChange: (e) => setValues({ ...values, [f.key]: e.target.value }), children: [n.jsx("option", { value: "", children: "请选择" }), (f.options || []).map((opt) => n.jsx("option", { value: opt, children: opt }, opt))] })
-              : f.type === "checkbox" ? n.jsxs("label", { className: "hub-var-check-row", children: [n.jsx("input", { type: "checkbox", checked: !!values[f.key], onChange: (e) => setValues({ ...values, [f.key]: e.target.checked }) }), f.placeholder || "是"] })
-              : (f.type === "file" || f.type === "file-list") ? n.jsxs("div", { children: [
-                  n.jsx("input", { type: "file", multiple: f.type === "file-list", onChange: (e) => { Array.from(e.target.files || []).forEach((file) => uploadFile(file, f.key, f.type === "file-list").catch((err) => setRunErr(err.message))); } }),
-                  values[f.key] ? n.jsx("div", { className: "faint", style: { fontSize: 12, marginTop: 4 }, children: Array.isArray(values[f.key]) ? values[f.key].map((u) => u.name).join("、") : values[f.key].name }) : null,
-                ] })
-              : n.jsx("input", { className: "hub-var-input", type: f.type === "number" ? "number" : "text", "aria-label": f.label || f.key, placeholder: f.placeholder || "", value: values[f.key] == null ? "" : values[f.key], onChange: (e) => setValues({ ...values, [f.key]: e.target.value }) }),
+            n.jsx(HubFieldInputControl, {
+              field: f,
+              value: values[f.key],
+              onChange: (val) => setValues((prev) => ({ ...prev, [f.key]: val })),
+              onError: setRunErr,
+            }),
           ] }, f.key)) : n.jsx("p", { className: "faint", style: { fontSize: 12 }, children: "无需填写额外输入参数。" }),
-          allowUpload ? n.jsxs("div", { className: "hub-var-group", style: { marginBottom: 12 }, children: [
+          (allowUpload && !fields.some((f) => f.type === "file" || f.type === "file-list")) ? n.jsxs("div", { className: "hub-var-group", children: [
             n.jsx("label", { className: "hub-var-label", children: "上传文件" }),
-            n.jsx("input", { type: "file", multiple: true, onChange: (e) => { Array.from(e.target.files || []).forEach((file) => uploadFile(file, null, false).catch((err) => setRunErr(err.message))); } }),
-            uploads.length ? n.jsx("div", { className: "faint", style: { fontSize: 12, marginTop: 4 }, children: uploads.map((u) => u.name).join("、") }) : null,
+            n.jsx(HubFileUploadField, {
+              field: { key: "__uploads", label: "上传文件", type: "file-list" },
+              value: uploads,
+              onChange: (list) => setUploads(Array.isArray(list) ? list : []),
+              onError: setRunErr,
+            }),
           ] }) : null,
-          n.jsx("button", { type: "submit", className: "hub-btn-save", style: { width: "100%" }, disabled: !canRun, children: running ? "正在运行…" : "运行" }),
+          n.jsx("button", { type: "submit", className: "hub-btn-save", style: { width: "100%", marginTop: 4 }, disabled: !canRun, children: running ? "正在运行…" : "开始运行" }),
         ] }),
-        n.jsxs("div", { className: "card pad", "data-workflow-result": status, children: [
-          n.jsxs("div", { className: "row", style: { justifyContent: "space-between", marginBottom: 12 }, children: [
-            n.jsx("strong", { children: "运行结果" }),
-            runId ? n.jsx("span", { className: "hub-badge-type", "data-run-id": runId, children: "runId: " + runId }) : null,
+        n.jsxs("div", { className: "card pad", "data-workflow-result": status, style: { display: "flex", flexDirection: "column", gap: 12 }, children: [
+          n.jsxs("div", { className: "row", style: { justifyContent: "space-between" }, children: [
+            n.jsx("strong", { style: { fontSize: 15 }, children: "输出结果" }),
+            status === "done" ? n.jsx("span", { className: "tag green", children: "已完成 · " + (totalMs / 1000).toFixed(1) + "s" }) : (runId ? n.jsx("span", { className: "hub-badge-type", "data-run-id": runId, children: "runId: " + runId }) : null),
           ] }),
           runErr ? n.jsx("div", { className: "hub-err", children: runErr }) : null,
-          status === "idle" ? n.jsx("p", { className: "faint", children: "填写左侧参数后点击「运行」。" }) : null,
-          outKeys.length ? n.jsxs("div", { style: { marginBottom: 14 }, "data-workflow-outputs": "true", children: [
-            n.jsx("div", { className: "hub-sec-title", style: { marginBottom: 6 }, children: "命名输出" }),
-            outKeys.map((ok) => n.jsxs("div", { className: "hub-field-row", children: [
-              n.jsx("strong", { children: ok }),
-              n.jsx("span", { style: { wordBreak: "break-word" }, children: typeof outputs[ok] === "string" ? outputs[ok] : JSON.stringify(outputs[ok]) }),
-            ] }, ok)),
-          ] }) : null,
-          answer ? n.jsxs("div", { style: { marginBottom: 14 }, children: [
-            n.jsx("div", { className: "hub-sec-title", style: { marginBottom: 6 }, children: "回复内容" }),
-            n.jsx("div", { className: "hub-preview-box", style: { whiteSpace: "pre-wrap" }, children: answer }),
-          ] }) : null,
-          steps.length ? n.jsxs("div", { children: [
+          status === "idle" ? n.jsx("div", { className: "hub-empty-box", children: "在左侧上传文件或填写参数后，点击「开始运行」即可在此查看并下载结果。" }) : null,
+          status === "running" ? n.jsx("div", { className: "hub-last-status is-other", children: "工作流正在执行，请稍候…" }) : null,
+          n.jsx(HubOutputRenderer, { outputs, answer }),
+          steps.length ? n.jsxs("div", { style: { borderTop: "1px solid #eaecf0", paddingTop: 10 }, children: [
             n.jsx("div", { className: "hub-sec-title", style: { marginBottom: 6 }, children: "执行步骤" }),
-            steps.map((st) => n.jsxs("div", { className: "hub-sys-row", children: [
-              n.jsx("span", { children: (st.name || st.nodeId || "步骤") + (st.detail ? " · " + st.detail : "") }),
-              n.jsx("span", { className: "hub-badge-type", children: st.status + (st.durationMs != null ? " " + st.durationMs + "ms" : "") }),
-            ] }, st.id)),
+            steps.map((st, idx) => n.jsxs("div", { className: "hub-sys-row", children: [
+              n.jsx("span", { style: { minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }, children: (idx + 1) + ". " + (st.name || st.nodeId || "步骤") + (st.detail ? " · " + st.detail : "") }),
+              n.jsx("span", { className: "hub-badge-type", style: { flex: "none", marginLeft: 8 }, children: (st.status === "done" ? "成功" : st.status === "failed" ? "失败" : st.status === "running" ? "运行中" : st.status) + (st.durationMs != null ? " " + st.durationMs + "ms" : "") }),
+            ] }, st.id || idx)),
           ] }) : null,
         ] }),
       ] }),

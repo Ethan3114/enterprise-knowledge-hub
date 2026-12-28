@@ -1,6 +1,7 @@
 """本机服务入口。"""
 
 import json
+import os
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
@@ -50,12 +51,13 @@ async def lifespan(_app: FastAPI):
     # B4：服务商密钥搬进密钥库、旧格式密文换成新格式（可重复运行）。
     migrate_secrets.run()
     adopt_legacy_conversations()
-    # 内置应用（写文章、写周报）已经存在就不动，不存在就建好。
-    seed_builtin_apps()
-    # 工地资料柜和三个窗口：查规范、施工日志、报销单。
-    seed_site_bundle()
-    seed_clean_app()
-    upgrade_clean_app()
+    # 内置应用（写文章、写周报等）可通过 HUB_SKIP_BUILTIN_SEED=1 关闭，避免清空后重启被重新灌入。
+    if os.environ.get("HUB_SKIP_BUILTIN_SEED", "").strip().lower() not in {"1", "true", "yes"}:
+        seed_builtin_apps()
+        # 工地资料柜和三个窗口：查规范、施工日志、报销单。
+        seed_site_bundle()
+        seed_clean_app()
+        upgrade_clean_app()
     # M4：内置工具和演示用的订单/工单数据（已存在就不动）。
     seed_system_tools()
     seed_demo_data()
