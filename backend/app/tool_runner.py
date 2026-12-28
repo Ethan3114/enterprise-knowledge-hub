@@ -37,6 +37,7 @@ class ToolResult:
     summary: str
     error: str = ""
     duration_ms: int = 0
+    data: dict | None = None
 
 
 def tool_parameters(tool: dict) -> list[dict]:
@@ -60,19 +61,29 @@ def run_tool(tool: dict, args: object, *, app_id: str | None, user_id: str | Non
              source: str = "agent", transport: httpx.BaseTransport | None = None) -> ToolResult:
     """执行工具并记一条调用记录。永远不抛异常：失败也是一种结果。"""
     started = time.perf_counter()
-    secret: str | None = None
+    secrets_to_mask: list[str] = []
     try:
         clean = coerce_args(tool_parameters(tool), args)
         if tool["kind"] == "system":
             result = _run_system(tool, clean, actor)
+        elif tool["kind"] == "github":
+            from .github_tools import run_github_tool
+
+            data, summary, used_secrets = run_github_tool(tool, clean, user_id=user_id, actor=actor)
+            secrets_to_mask.extend(used_secrets)
+            result = ToolResult(True, _clip(json.dumps(data, ensure_ascii=False)), summary, data=data)
         else:
             result, secret = _run_http(tool, clean, transport)
+            if secret:
+                secrets_to_mask.append(secret)
     except AppError as error:
         result = ToolResult(False, f"调用失败：{error.message}", error.message, error.message)
     except Exception as error:  # 工具里的任何意外都不能拖垮整个对话
         message = redact(str(error))
         result = ToolResult(False, f"调用失败：{message}", message, message)
-    if secret:
+    for secret in secrets_to_mask:
+        if not secret:
+            continue
         result.output = result.output.replace(secret, "***")
         result.error = result.error.replace(secret, "***")
         result.summary = result.summary.replace(secret, "***")

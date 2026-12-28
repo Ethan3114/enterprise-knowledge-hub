@@ -7,9 +7,9 @@
 from .flow_templates import _edge, _flow, _node
 
 OPENING = (
-    "上传一份 PDF。我会先去掉斜向水印，超过 200 页就拆开，再交给 MinerU 线上解析。"
-    "解析要几分钟。提交之后，在这条对话里发送「查看结果」，我会把各片合并成检索稿。"
-    "表格写成「列名：内容」。文件会上传到 mineru.net，请确认可以外发。"
+    "上传一份 PDF。我会先去掉水印，超过 200 页或单片超过 200MB 时按页拆开，再交给 MinerU 线上解析。"
+    "解析要几分钟。提交之后，在这条对话里发送「查看结果」，我会按页序合并各片 Markdown，表格保持 MinerU 解析结果，图片单独留存。"
+    "文件会上传到 mineru.net，请确认可以外发。"
 )
 
 SPLIT_CODE = """def main(question: str) -> dict:
@@ -73,7 +73,7 @@ def clean_flow() -> dict:
             ),
             _node(
                 "fetch", "code", "取回并合并", 640, 40,
-                desc="各片都完成后，按顺序合并，表格写成列名：内容",
+                desc="各片都完成后，按页序合并 Markdown，表格保持 MinerU 解析结果，图片单独留存",
                 code=FETCH_CODE,
                 inputs={"question": "{{开始.用户问题}}"},
                 outputs=["说明", "预览", "下载"],
@@ -103,7 +103,7 @@ CLEAN_TEMPLATE = {
     "key": "clean-pdf",
     "type": "chatflow",
     "name": "资料清洗",
-    "description": "上传 PDF，去水印后按 200 页拆开，交给 MinerU 解析，再合并成列名：内容的检索稿。",
+    "description": "上传 PDF，去水印后按 200 页/200MB 拆开，交给 MinerU 解析，再按页序合并 Markdown 并单独保留图片。",
     "scene": "compliance",
     "icon": "report",
     "color": "#0e9384",

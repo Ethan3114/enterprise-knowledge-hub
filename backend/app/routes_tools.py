@@ -9,7 +9,7 @@
 from fastapi import APIRouter, Depends
 from pydantic import BaseModel, ConfigDict, Field
 
-from . import access, audit, openapi_import, ssrf
+from . import access, audit, github_tools, openapi_import, ssrf
 from .auth import User, require_role
 from .errors import AppError
 from .store_tools import (
@@ -19,11 +19,13 @@ from .store_tools import (
     delete_tool,
     get_tool,
     get_tool_row,
+    insert_github_tool,
     insert_http_tool,
     list_secrets,
     list_tools,
     set_enabled,
     tools_by_ids,
+    update_github_tool,
     update_http_tool,
     update_secret,
 )
@@ -61,6 +63,24 @@ class OpenApiIn(BaseModel):
     spec: object
 
 
+class GitHubToolIn(BaseModel):
+    model_config = ConfigDict(populate_by_name=True)
+    repo: str
+    path: str
+    ref: str = "main"
+    source_mode: str = Field(default="github", alias="sourceMode")
+    github_secret_id: str | None = Field(default=None, alias="githubSecretId")
+    secret_bindings: dict[str, str] = Field(default_factory=dict, alias="secretBindings")
+
+
+class GitHubToolSyncIn(BaseModel):
+    model_config = ConfigDict(populate_by_name=True)
+    ref: str | None = None
+    source_mode: str | None = Field(default=None, alias="sourceMode")
+    github_secret_id: str | None = Field(default=None, alias="githubSecretId")
+    secret_bindings: dict[str, str] | None = Field(default=None, alias="secretBindings")
+
+
 def _own_tool(tool_id: str, user: User):
     row = get_tool_row(tool_id)
     if row is None:
@@ -95,6 +115,8 @@ def create_tool(payload: dict, user: User = Depends(require_role(*EDITORS))) -> 
 @router.put("/tools/{tool_id}")
 def replace_tool(tool_id: str, payload: dict, user: User = Depends(require_role(*EDITORS))) -> dict:
     row = _own_tool(tool_id, user)
+    if row["kind"] == "github":
+        raise AppError("GitHub 溯源工具不能在网页直接改代码，请在 GitHub 提交后点击「同步更新」", 409)
     fields = clean_http_tool(payload, existing_key=row["key"])
     ssrf.check_static(fields["config"]["url"])
     updated = update_http_tool(tool_id, fields)
@@ -155,6 +177,113 @@ def test_saved_tool(tool_id: str, payload: ToolTestIn, user: User = Depends(requ
 @router.post("/tools/openapi/preview")
 def preview_openapi(payload: OpenApiIn, _user: User = Depends(require_role(*EDITORS))) -> list[dict]:
     return openapi_import.preview(payload.spec)
+
+
+@router.get("/tools/github/catalog")
+def read_github_catalog(_user: User = Depends(require_role(*EDITORS))) -> list[dict]:
+    """扫描当前项目 Git 仓库内 tools/ 下的可溯源工具清单，供一键注册。"""
+    return github_tools.list_local_catalog()
+
+
+@router.post("/tools/github/preview")
+def preview_github_tool(payload: GitHubToolIn, _user: User = Depends(require_role(*EDITORS))) -> dict:
+    """从 GitHub（或本机 Git 仓）预检工具清单、源码哈希与精确 commit SHA 溯源链接。"""
+    fetched = github_tools.fetch_tool_source(
+        repo=payload.repo,
+        path=payload.path,
+        ref=payload.ref,
+        source_mode=payload.source_mode,
+        github_secret_id=payload.github_secret_id,
+    )
+    return {"manifest": fetched["manifest"], "source": fetched["source"]}
+
+
+@router.post("/tools/github")
+def register_github_tool(payload: GitHubToolIn, user: User = Depends(require_role(*EDITORS))) -> dict:
+    """从 GitHub 注册可溯源工具，锁定 commit SHA 与代码哈希快照。"""
+    fetched = github_tools.fetch_tool_source(
+        repo=payload.repo,
+        path=payload.path,
+        ref=payload.ref,
+        source_mode=payload.source_mode,
+        github_secret_id=payload.github_secret_id,
+    )
+    manifest = fetched["manifest"]
+    source = fetched["source"]
+    bindings = github_tools.validate_secret_bindings(manifest["secrets"], payload.secret_bindings)
+    github_tools.write_snapshot(
+        manifest["key"], source["commitSha"], manifest["entrypoint"], fetched["manifestText"], fetched["codeText"]
+    )
+    config = {
+        "category": manifest["category"],
+        "entrypoint": manifest["entrypoint"],
+        "parameters": manifest["parameters"],
+        "outputs": manifest["outputs"],
+        "secrets": manifest["secrets"],
+        "sideEffect": manifest["sideEffect"],
+        "secretBindings": bindings,
+        "githubSecretId": payload.github_secret_id or None,
+        "source": source,
+    }
+    created = insert_github_tool(
+        {"key": manifest["key"], "name": manifest["name"], "description": manifest["description"], "config": config},
+        user.id,
+    )
+    audit.record(
+        user, "注册 GitHub 工具", "tool", created["id"], created["name"],
+        f"{source['repo']}/{source['path']}@{source['commitSha'][:7]}",
+    )
+    return created
+
+
+@router.post("/tools/{tool_id}/sync")
+def sync_github_tool(tool_id: str, payload: GitHubToolSyncIn, user: User = Depends(require_role(*EDITORS))) -> dict:
+    """重新从 GitHub 拉取并更新工具快照、commit SHA 与元数据。"""
+    row = _own_tool(tool_id, user)
+    if row["kind"] != "github":
+        raise AppError("只有 GitHub 溯源工具支持同步更新", 400)
+    import json as _json
+
+    old_cfg = _json.loads(row["config"])
+    old_src = old_cfg.get("source") or {}
+    ref = payload.ref or old_src.get("ref") or "main"
+    mode = payload.source_mode or old_src.get("mode") or "github"
+    gh_secret = payload.github_secret_id if payload.github_secret_id is not None else old_cfg.get("githubSecretId")
+    fetched = github_tools.fetch_tool_source(
+        repo=old_src.get("repo") or "",
+        path=old_src.get("path") or "",
+        ref=ref,
+        source_mode=mode,
+        github_secret_id=gh_secret,
+        existing_key=row["key"],
+    )
+    manifest = fetched["manifest"]
+    source = fetched["source"]
+    raw_bindings = payload.secret_bindings if payload.secret_bindings is not None else (old_cfg.get("secretBindings") or {})
+    bindings = github_tools.validate_secret_bindings(manifest["secrets"], raw_bindings)
+    github_tools.write_snapshot(
+        manifest["key"], source["commitSha"], manifest["entrypoint"], fetched["manifestText"], fetched["codeText"]
+    )
+    config = {
+        "category": manifest["category"],
+        "entrypoint": manifest["entrypoint"],
+        "parameters": manifest["parameters"],
+        "outputs": manifest["outputs"],
+        "secrets": manifest["secrets"],
+        "sideEffect": manifest["sideEffect"],
+        "secretBindings": bindings,
+        "githubSecretId": gh_secret or None,
+        "source": source,
+    }
+    updated = update_github_tool(
+        tool_id,
+        {"key": manifest["key"], "name": manifest["name"], "description": manifest["description"], "config": config},
+    )
+    audit.record(
+        user, "同步 GitHub 工具", "tool", tool_id, updated["name"],
+        f"{source['repo']}/{source['path']}@{source['commitSha'][:7]}",
+    )
+    return updated
 
 
 @router.get("/tools/{tool_id}")

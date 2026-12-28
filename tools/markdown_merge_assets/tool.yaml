@@ -1,0 +1,40 @@
+schemaVersion: zhishu.tool/v1
+key: markdown_merge_assets
+name: 多片 Markdown 与图片合并
+version: 1.0.0
+category: 文档清洗
+description: 将多片解析得到的 Markdown 按页序拼合，保持 MinerU 表格与正文原貌，同时为各片图片加片号前缀防重名并打包为 images.zip。
+entrypoint: run.py
+sideEffect: false
+parameters:
+  - name: markdown_list
+    type: string
+    required: true
+    description: 多片 Markdown 内容的 JSON 数组（通常来自迭代节点收集输出）或单段 Markdown 文本
+  - name: image_groups
+    type: string
+    required: false
+    description: 可选，各片图片列表的 JSON 数组（File 或 Array[File] 的列表），用于改写链接并打包 images.zip
+  - name: filename
+    type: string
+    required: false
+    description: 输出 Markdown 文件名（不含后缀，默认 merged）
+outputs:
+  - name: merged_markdown
+    type: string
+    description: 合并后的完整 Markdown 文本
+  - name: merged_file
+    type: file
+    description: 可直接下载的合并 Markdown 文件对象
+  - name: images_zip
+    type: file
+    description: 打包好的图片压缩包 images.zip（无图时为空对象）
+  - name: image_count
+    type: integer
+    description: 保留的图片总数
+  - name: char_count
+    type: integer
+    description: 合并后总字数
+  - name: summary
+    type: string
+    description: 合并摘要

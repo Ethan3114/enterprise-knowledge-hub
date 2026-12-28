@@ -762,6 +762,24 @@ def _subapp_texts(config: dict) -> list[tuple[str, str]]:
     return rows
 
 
+def _tool_outputs(config: dict) -> list[str]:
+    names = ["结果"]
+    tool_id = config.get("toolId")
+    if tool_id:
+        try:
+            from .store_tools import tools_by_ids
+
+            tool = tools_by_ids([tool_id]).get(tool_id)
+            if tool:
+                for item in (tool.get("config") or {}).get("outputs") or []:
+                    oname = str(item.get("name") or "").strip()
+                    if oname and oname not in names:
+                        names.append(oname)
+        except Exception:
+            pass
+    return names
+
+
 def _tool_texts(config: dict) -> list[tuple[str, str]]:
     return [(f"参数「{key}」", value) for key, value in config.get("args", {}).items()]
 
@@ -833,7 +851,7 @@ NODE_SPECS: dict[str, NodeSpec] = {
         "问题优化", RewriteConfig, False, _single, lambda c: ["改写问题"],
         lambda c: [("当前问题", c.get("query", "")), ("改写提示词", c.get("prompt", ""))],
     ),
-    "tool": NodeSpec("调用工具", ToolConfig, False, _single, lambda c: ["结果"], _tool_texts),
+    "tool": NodeSpec("调用工具", ToolConfig, False, _single, _tool_outputs, _tool_texts),
     "subapp": NodeSpec("子应用", SubappConfig, False, _single, lambda c: ["回答", "引用数量"], _subapp_texts),
     "export": NodeSpec(
         "导出文件", ExportConfig, False, _single, lambda c: ["文件链接", "文件名", "文件格式", "文件编号"],

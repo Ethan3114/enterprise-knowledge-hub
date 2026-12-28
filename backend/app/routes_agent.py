@@ -18,7 +18,7 @@ from .auth import User, current_user, require_role
 from .errors import AppError
 from .routes_apps import _editable_row, _sse
 from .clean_job import result_file
-from .uploads import save_upload, upload_limit
+from .uploads import load_download_file, save_upload, upload_limit
 
 router = APIRouter(prefix="/api")
 
@@ -48,6 +48,13 @@ async def upload_chat_file(file: UploadFile = File(...), user: User = Depends(cu
     name = file.filename or "文件"
     data = await file.read(upload_limit(name) + 1)
     return save_upload(user.id, name, data)
+
+
+@router.get("/uploads/{upload_id}/download")
+def download_chat_file(upload_id: str, user: User = Depends(current_user)) -> FileResponse:
+    """下载上传或工具产出的文件（仅归属用户本人或管理员可访问）。"""
+    path, name = load_download_file(upload_id, user)
+    return FileResponse(path, filename=name)
 
 
 @router.get("/clean-results/{job_id}/{name}")

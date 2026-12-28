@@ -3747,6 +3747,8 @@ window.__hub = {
   hubMask, hubCloseMask, hubLlmLine, hubGlyph, hubSwitch, flowTargets,
   HUB_ENTRY_KIND, HUB_ENTRY_TITLE, HUB_OWN_PANEL, HUB_NO_TRY, HUB_OPS, HUB_FLOW_KIND, HUB_KIND,
   getApps: () => (typeof an !== "undefined" ? an : []),
+  getTools: () => (typeof ya !== "undefined" ? ya : []),
+  hubToTool,
   getId: () => (typeof Id !== "undefined" ? Id : []),
   getHl: () => (typeof hl !== "undefined" ? hl : {}),
   useParams: () => xl(),

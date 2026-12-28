@@ -107,7 +107,7 @@ def fetch() -> dict:
     ready = folder / "retrieval.md"
     if ready.is_file():
         preview = ready.read_text(encoding="utf-8")[:800]
-        return {"note": "检索稿已经准备好。", "preview": preview, "download": _download_lines(job["id"], (folder / "images.zip").is_file())}
+        return {"note": "合并后的 Markdown 已经准备好。", "preview": preview, "download": _download_lines(job["id"], (folder / "images.zip").is_file())}
     pending: list[str] = []
     for part in job["parts"]:
         if part_ready(folder / "raw" / part["id"]):
@@ -169,14 +169,14 @@ def _reject_locked(path: Path) -> None:
 
 
 def _download_lines(job_id: str, has_images: bool) -> str:
-    lines = ["检索稿：", f"/api/clean-results/{job_id}/retrieval.md"]
+    lines = ["合并 Markdown：", f"/api/clean-results/{job_id}/retrieval.md"]
     if has_images:
         lines.extend(["图片：", f"/api/clean-results/{job_id}/images.zip"])
     return "\n".join(lines)
 
 
 def _cleanup_parts(folder: Path) -> None:
-    for name in ("source.pdf", "cleaned.pdf", "combined.md"):
+    for name in ("source.pdf", "cleaned.pdf"):
         path = folder / name
         if path.is_file():
             path.unlink()

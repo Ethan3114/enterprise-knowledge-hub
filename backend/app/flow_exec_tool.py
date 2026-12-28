@@ -47,5 +47,10 @@ def run_tool_node(ctx: ExecContext, node: dict, *, approved: bool | None = None)
                       actor=user.name if user else "", source="flow")
     if not result.ok:
         raise AppError(f"工具「{tool['name']}」调用失败：{clip(result.error or result.summary, 120)}")
-    return NodeResult({"结果": result.output}, detail=result.summary, output=clip(result.output))
+    outputs: dict[str, object] = {"结果": result.output}
+    if isinstance(result.data, dict):
+        for key, value in result.data.items():
+            if key != "结果":
+                outputs[key] = value
+    return NodeResult(outputs, detail=result.summary, output=clip(result.output))
     yield

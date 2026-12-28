@@ -200,9 +200,12 @@
       }).catch((err) => { if (alive) setError(err.message || "读不到这一步"); });
       Promise.all([H.hubTry("/knowledge-bases"), H.hubTry("/tools"), H.hubModels(), H.hubTry("/apps")]).then(([kbRes, toolRes, models, appRes]) => {
         if (!alive) return;
+        const enabledTools = toolRes.ok && Array.isArray(toolRes.data) ? toolRes.data.filter((x) => x.enabled !== false) : [];
+        window.__hubToolOutputsMap = window.__hubToolOutputsMap || {};
+        enabledTools.forEach((t) => { if (t.outputs && t.outputs.length) window.__hubToolOutputsMap[t.id] = t.outputs; });
         setLists({
           kbs: kbRes.ok && Array.isArray(kbRes.data) ? kbRes.data : [],
-          tools: toolRes.ok && Array.isArray(toolRes.data) ? toolRes.data.filter((x) => x.enabled !== false) : [],
+          tools: enabledTools,
           models: models || [],
           apps: appRes.ok && Array.isArray(appRes.data) ? appRes.data.filter((x) => x.status === "published" && x.id !== appId) : [],
         });
@@ -527,6 +530,15 @@
         onChange: (e) => updateCfg({ ...cfg, toolId: e.target.value || null, args: {} }),
         children: [n.jsx("option", { value: "", children: "选择工具" })].concat(lists.tools.map((t) => n.jsx("option", { value: t.id, children: t.name }, t.id))),
       })));
+      if (tool && tool.kind === "github" && tool.source) {
+        parts.push(n.jsxs("div", { className: "hub-preview-box", style: { fontSize: 12 }, "data-github-source": tool.source.commitSha, children: [
+          n.jsxs("div", { className: "row", style: { justifyContent: "space-between", alignItems: "center" }, children: [
+            n.jsx("strong", { children: "GitHub 源码溯源 · v" + (tool.source.version || "1.0.0") }),
+            n.jsx("a", { href: tool.source.permalink, target: "_blank", rel: "noopener noreferrer", style: { color: "#155eef", textDecoration: "none" }, children: "查看源码 ↗" }),
+          ] }),
+          n.jsx("div", { className: "faint", style: { marginTop: 4, fontSize: 11, wordBreak: "break-all" }, children: tool.source.repo + "/" + tool.source.path + "@" + String(tool.source.commitSha || "").slice(0, 10) }),
+        ] }));
+      }
       if (tool && tool.description) parts.push(n.jsx("p", { className: "faint", style: { margin: 0, fontSize: 12 }, children: tool.description }));
       ((tool && tool.parameters) || []).forEach((p) => {
         const args = cfg.args || {};
@@ -537,6 +549,8 @@
           ctrl = n.jsxs("select", { className: "hub-var-select", "aria-label": "参数 " + p.name, value: val, onChange: (e) => set("args", { ...args, [p.name]: e.target.value }), children: [n.jsx("option", { value: "", children: "请选择" })].concat(p.enum.map((ev) => n.jsx("option", { value: ev, children: ev }, ev))) });
         } else if (pt === "boolean") {
           ctrl = n.jsxs("select", { className: "hub-var-select", "aria-label": "参数 " + p.name, value: String(val), onChange: (e) => set("args", { ...args, [p.name]: e.target.value }), children: [n.jsx("option", { value: "", children: "未设" }), n.jsx("option", { value: "true", children: "true" }), n.jsx("option", { value: "false", children: "false" })] });
+        } else if (pt === "file" || pt === "file-list") {
+          ctrl = n.jsx(C.HubVarInput, { nodeId, singleReplace: true, filterTypes: ["File", "Array[File]"], ariaLabel: "参数 " + p.name, placeholder: p.description || "选择文件变量", value: val, onChange: (v) => set("args", { ...args, [p.name]: v }) });
         } else {
           ctrl = n.jsx(C.HubVarInput, { nodeId, ariaLabel: "参数 " + p.name, placeholder: p.description || "", value: val, onChange: (v) => set("args", { ...args, [p.name]: v }) });
         }
@@ -729,6 +743,10 @@
 
     /* 底部带类型输出变量 + 失败处理 + 下一步 */
     const nodeOuts = H.hubNodeOutputs({ id: nodeId, type, title, config: cfg }).filter(Boolean);
+    if (type === "tool" && cfg.toolId) {
+      const tObj = lists.tools.find((x) => x.id === cfg.toolId);
+      ((tObj && tObj.outputs) || []).forEach((o) => { if (o.name && !nodeOuts.includes(o.name)) nodeOuts.push(o.name); });
+    }
     const outlets = H.hubOutletsOf(type, cfg);
     const footer = n.jsxs(n.Fragment, { children: [
       nodeOuts.length ? n.jsxs("div", { className: "hub-next-box", children: [
@@ -738,6 +756,10 @@
           if (type === "extract") {
             const ef = (cfg.fields || []).find((x) => x.key === o);
             if (ef && ef.type) ot = ef.type;
+          } else if (type === "tool" && cfg.toolId) {
+            const tObj = lists.tools.find((x) => x.id === cfg.toolId);
+            const tf = ((tObj && tObj.outputs) || []).find((x) => x.name === o);
+            if (tf && tf.type) ot = tf.type;
           } else if (type === "iteration" && o === "结果") ot = "Array";
           else if (type === "list_op" && o !== "数量") ot = "Array";
           return n.jsxs("div", { className: "hub-sys-row", children: [n.jsx("span", { children: o }), n.jsx("span", { className: "hub-badge-type", children: ot })] }, o);

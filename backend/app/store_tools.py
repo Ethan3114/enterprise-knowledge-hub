@@ -48,10 +48,17 @@ def _secret_users(connection) -> dict[str, list[str]]:
     usage: dict[str, list[str]] = {}
     for row in connection.execute("SELECT name, secret_id FROM providers WHERE secret_id IS NOT NULL"):
         usage.setdefault(row["secret_id"], []).append(f"模型服务商「{row['name']}」")
-    for row in connection.execute("SELECT name, config FROM tools WHERE kind = 'http'"):
-        secret_id = (json.loads(row["config"]).get("auth") or {}).get("secretId")
+    for row in connection.execute("SELECT name, config FROM tools WHERE kind IN ('http', 'github')"):
+        cfg = json.loads(row["config"])
+        secret_id = (cfg.get("auth") or {}).get("secretId")
         if secret_id:
             usage.setdefault(secret_id, []).append(row["name"])
+        for sid in (cfg.get("secretBindings") or {}).values():
+            if sid:
+                usage.setdefault(sid, []).append(row["name"])
+        gh_sid = cfg.get("githubSecretId")
+        if gh_sid:
+            usage.setdefault(gh_sid, []).append(row["name"])
     return usage
 
 
@@ -216,12 +223,30 @@ def clean_http_tool(payload: dict, *, existing_key: str | None = None) -> dict:
 
 
 def tool_out(row, ctx: dict) -> dict:
-    """数据库一行 → 页面用的字典。HTTP 工具的鉴权只带出密钥的名字，不带值。"""
+    """数据库一行 → 页面用的字典。HTTP/GitHub 工具的鉴权只带出密钥的名字，不带值。"""
     config = json.loads(row["config"])
     system = get_system_tool(config.get("systemKey", "")) if row["kind"] == "system" else None
+    source_meta: dict | None = None
+    outputs: list[dict] = []
+    category = ""
     if system:
         parameters, side_effect = system.parameters, system.side_effect
         public_config: dict = {}
+    elif row["kind"] == "github":
+        parameters = config.get("parameters", [])
+        outputs = config.get("outputs", [])
+        side_effect = bool(config.get("sideEffect"))
+        category = str(config.get("category") or "业务工具")
+        source_meta = config.get("source") or {}
+        bindings = config.get("secretBindings") or {}
+        public_config = {
+            "category": category,
+            "entrypoint": config.get("entrypoint", "run.py"),
+            "secrets": config.get("secrets", []),
+            "secretBindings": {k: {"secretId": v, "secretName": ctx["secrets"].get(v, "")} for k, v in bindings.items()},
+            "githubSecretId": config.get("githubSecretId") or None,
+            "githubSecretName": ctx["secrets"].get(config.get("githubSecretId") or "", ""),
+        }
     else:
         parameters, side_effect = config.get("parameters", []), bool(config.get("sideEffect"))
         auth = config.get("auth") or {}
@@ -243,12 +268,15 @@ def tool_out(row, ctx: dict) -> dict:
         "key": row["key"],
         "name": row["name"],
         "kind": row["kind"],
+        "category": category,
         "description": row["description"],
         "enabled": bool(row["enabled"]),
         "builtin": bool(row["builtin"]),
         "ownerId": row["owner_id"],
         "ownerName": ctx["users"].get(row["owner_id"] or "", "系统" if row["builtin"] else ""),
         "parameters": parameters,
+        "outputs": outputs,
+        "source": source_meta,
         "sideEffect": side_effect,
         "config": public_config,
         "stats": {
@@ -268,17 +296,28 @@ def _app_usage(connection) -> dict[str, list[str]]:
     usage: dict[str, list[str]] = {}
     sources = connection.execute(
         """
-        SELECT apps.id, apps.name, apps.draft_config, live.config AS live_config
+        SELECT apps.id, apps.name, apps.type, apps.draft_config, live.config AS live_config
         FROM apps LEFT JOIN app_versions live ON live.id = apps.live_version_id
-        WHERE apps.type = 'agent'
+        WHERE apps.type IN ('agent', 'chatflow', 'workflow')
         """
     ).fetchall()
     for row in sources:
         used: set[str] = set()
         for raw in (row["draft_config"], row["live_config"]):
-            if raw:
-                for item in (json.loads(raw).get("agent") or {}).get("tools", []):
-                    used.add(item.get("toolId"))
+            if not raw:
+                continue
+            parsed = json.loads(raw)
+            for item in (parsed.get("agent") or {}).get("tools", []):
+                if item.get("toolId"):
+                    used.add(item["toolId"])
+            for node in (parsed.get("flow") or {}).get("nodes", []):
+                nc = node.get("config") or {}
+                if node.get("type") == "tool" and nc.get("toolId"):
+                    used.add(nc["toolId"])
+                if node.get("type") == "agent":
+                    for tid in nc.get("toolIds") or []:
+                        if tid:
+                            used.add(tid)
         for tool_id in used:
             usage.setdefault(tool_id, []).append(row["name"])
     return usage
@@ -366,6 +405,36 @@ def update_http_tool(tool_id: str, fields: dict) -> dict:
             )
     except sqlite3.IntegrityError as error:
         raise AppError("已经有同名或同调用名的工具", 409) from error
+    return get_tool(tool_id)  # type: ignore[return-value]
+
+
+def insert_github_tool(fields: dict, owner_id: str | None) -> dict:
+    tool_id = new_id()
+    try:
+        with transaction() as connection:
+            connection.execute(
+                """
+                INSERT INTO tools(id, key, name, kind, description, config, enabled, builtin, owner_id, created_at, updated_at)
+                VALUES (?, ?, ?, 'github', ?, ?, 1, 0, ?, ?, ?)
+                """,
+                (tool_id, fields["key"], fields["name"], fields["description"],
+                 json.dumps(fields["config"], ensure_ascii=False), owner_id, now(), now()),
+            )
+    except sqlite3.IntegrityError as error:
+        raise AppError("已经有同名或同调用名的工具，如需更新请直接点击「从 GitHub 同步更新」", 409) from error
+    return get_tool(tool_id)  # type: ignore[return-value]
+
+
+def update_github_tool(tool_id: str, fields: dict) -> dict:
+    try:
+        with transaction() as connection:
+            connection.execute(
+                "UPDATE tools SET key = ?, name = ?, description = ?, config = ?, updated_at = ? WHERE id = ?",
+                (fields["key"], fields["name"], fields["description"],
+                 json.dumps(fields["config"], ensure_ascii=False), now(), tool_id),
+            )
+    except sqlite3.IntegrityError as error:
+        raise AppError("工具名称或调用名与其他工具冲突", 409) from error
     return get_tool(tool_id)  # type: ignore[return-value]
 
 

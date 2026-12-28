@@ -9,7 +9,7 @@ import re
 
 from .errors import AppError
 
-PARAM_TYPES = {"string", "number", "integer", "boolean"}
+PARAM_TYPES = {"string", "number", "integer", "boolean", "file", "file-list"}
 PARAM_NAME = re.compile(r"^[A-Za-z_][A-Za-z0-9_]{0,39}$")
 
 
@@ -48,7 +48,8 @@ def to_json_schema(parameters: list[dict]) -> dict:
     """OpenAI 兼容的 function calling 参数描述。"""
     properties: dict[str, dict] = {}
     for item in parameters:
-        schema: dict = {"type": item["type"], "description": item.get("description", "")}
+        json_type = "string" if item["type"] == "file" else ("array" if item["type"] == "file-list" else item["type"])
+        schema: dict = {"type": json_type, "description": item.get("description", "")}
         if item.get("enum"):
             schema["enum"] = item["enum"]
         properties[item["name"]] = schema
@@ -79,9 +80,34 @@ def coerce_args(parameters: list[dict], args: object) -> dict:
 
 def _convert(name: str, kind: str, value: object):
     try:
+        if kind == "file":
+            if isinstance(value, dict):
+                return value
+            if isinstance(value, str):
+                text = value.strip()
+                if text.startswith("{"):
+                    import json as _json
+                    parsed = _json.loads(text)
+                    if isinstance(parsed, dict):
+                        return parsed
+                return text
+            raise ValueError
+        if kind == "file-list":
+            if isinstance(value, list):
+                return value
+            if isinstance(value, str):
+                text = value.strip()
+                if text.startswith("["):
+                    import json as _json
+                    parsed = _json.loads(text)
+                    if isinstance(parsed, list):
+                        return parsed
+                return [text] if text else []
+            raise ValueError
         if kind == "string":
             if isinstance(value, (dict, list)):
-                raise ValueError
+                import json as _json
+                return _json.dumps(value, ensure_ascii=False)
             return str(value)
         if kind == "integer":
             if isinstance(value, bool):
@@ -100,5 +126,5 @@ def _convert(name: str, kind: str, value: object):
             return str(value).lower() == "true"
         raise ValueError
     except (ValueError, TypeError) as error:
-        labels = {"string": "文字", "integer": "整数", "number": "数字", "boolean": "是/否"}
+        labels = {"string": "文字", "integer": "整数", "number": "数字", "boolean": "是/否", "file": "文件", "file-list": "文件列表"}
         raise AppError(f"参数 {name} 应该是{labels[kind]}") from error

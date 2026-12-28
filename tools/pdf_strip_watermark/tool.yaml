@@ -1,0 +1,38 @@
+schemaVersion: zhishu.tool/v1
+key: pdf_strip_watermark
+name: PDF 去水印
+version: 1.0.0
+category: 文档清洗
+description: 按画面特征自动去除 PDF 中的斜向文字、重复浅色文字、水印图层、水印注释与半透明小图，原件不改，返回清洗后的新 PDF 文件。
+entrypoint: run.py
+sideEffect: false
+parameters:
+  - name: pdf_file
+    type: file
+    required: true
+    description: 待去水印的 PDF 文件变量（来自用户输入或上游工具节点）
+outputs:
+  - name: clean_pdf
+    type: file
+    description: 去水印后的新 PDF 文件对象（可直接下载或传给下游节点）
+  - name: page_count
+    type: integer
+    description: PDF 总页数
+  - name: removed_slanted
+    type: integer
+    description: 去除的斜向文字水印段数
+  - name: removed_pale
+    type: integer
+    description: 去除的重复浅色文字段数
+  - name: removed_layers
+    type: integer
+    description: 去除的水印图层数
+  - name: removed_annotations
+    type: integer
+    description: 去除的水印注释数
+  - name: removed_images
+    type: integer
+    description: 去除的半透明小图水印数
+  - name: summary
+    type: string
+    description: 去水印处理摘要

@@ -1,0 +1,37 @@
+schemaVersion: zhishu.tool/v1
+key: pdf_split
+name: PDF 物理拆页
+version: 1.0.0
+category: 文档清洗
+description: 将超大 PDF 按最大页数（默认 200 页）与单包体积上限（默认 200MB 自动二分）真正切分为多份独立 PDF 文件，供下游迭代或解析使用。
+entrypoint: run.py
+sideEffect: false
+parameters:
+  - name: pdf_file
+    type: file
+    required: true
+    description: 待拆分的 PDF 文件变量
+  - name: max_pages
+    type: integer
+    required: false
+    description: 每片最多页数（1–200，默认 200）
+  - name: max_mb
+    type: integer
+    required: false
+    description: 每片最大体积 MB（1–200，默认 200）
+outputs:
+  - name: parts
+    type: file-list
+    description: 拆出的多份 PDF 文件对象数组（可直接接入迭代节点）
+  - name: part_count
+    type: integer
+    description: 拆分出的分片数量
+  - name: page_count
+    type: integer
+    description: 原 PDF 总页数
+  - name: ranges
+    type: string
+    description: 各分片页码范围说明，如 1-200，201-308
+  - name: summary
+    type: string
+    description: 拆页摘要

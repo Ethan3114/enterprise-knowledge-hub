@@ -1,7 +1,8 @@
-"""把一份 PDF 去水印、按页拆开，再把各片的解析结果收成检索稿。
+"""把一份 PDF 去水印、按页拆开，再把各片的 MinerU 解析结果按页序合并。
 
-官方接口一次最多 200 页、200MB。这里按页真正切开文件，不是只传一个页码范围。
-表格走 cleaner 里同一套规则：空格子写成 /，一行写成「列名：内容」。
+官方接口一次最多 200 页、200MB。这里按页真正切开文件，不是只传一个页码范围；
+单片超过 200MB 时会继续按页二分切小。合并时保持 MinerU 解析出的 Markdown 和表格，
+图片加上片号前缀单独保存到 images/。
 """
 
 from __future__ import annotations
@@ -9,11 +10,12 @@ from __future__ import annotations
 import json
 import shutil
 import zipfile
+from collections import deque
 from pathlib import Path
 
 import pymupdf
 
-from .cleaning.normalize import _IMAGE, assemble_markdown
+from .cleaning.normalize import _IMAGE
 from .cleaning.strip_slanted_text import strip_watermarks
 from .errors import AppError
 from .mineru_api import MAX_PART_BYTES, MAX_PART_PAGES
@@ -36,8 +38,8 @@ def page_slices(page_count: int, limit: int) -> list[tuple[int, int]]:
     return slices
 
 
-def prepare_parts(source: Path, job_dir: Path, *, max_pages: int) -> dict:
-    """去水印后按页写入 parts/p1.pdf …。返回给流程节点用的说明。"""
+def prepare_parts(source: Path, job_dir: Path, *, max_pages: int, max_bytes: int = MAX_PART_BYTES) -> dict:
+    """去水印后按页写入 parts/p1.pdf …；单片超过 max_bytes 时自动按页二分拆小。"""
     job_dir.mkdir(parents=True, exist_ok=True)
     cleaned = job_dir / "cleaned.pdf"
     try:
@@ -49,59 +51,63 @@ def prepare_parts(source: Path, job_dir: Path, *, max_pages: int) -> dict:
         if document.needs_pass:
             raise AppError("这份 PDF 有打开密码，不能清洗")
         total = document.page_count
-        slices = page_slices(total, max_pages)
+        queue: deque[tuple[int, int]] = deque(page_slices(total, max_pages))
         part_dir = job_dir / "parts"
         part_dir.mkdir(parents=True, exist_ok=True)
         parts = []
-        for index, (start, end) in enumerate(slices, start=1):
-            part_id = f"p{index}"
-            path = part_dir / f"{part_id}.pdf"
+        probe = part_dir / "_probe.pdf"
+        while queue:
+            start, end = queue.popleft()
             piece = pymupdf.open()
             piece.insert_pdf(document, from_page=start - 1, to_page=end - 1)
-            piece.save(path, garbage=4, deflate=True)
+            piece.save(probe, garbage=4, deflate=True)
             piece.close()
-            if path.stat().st_size > MAX_PART_BYTES:
-                raise AppError(f"第 {start}-{end} 页超过 200MB，请把每片页数再调小")
+            if probe.stat().st_size > max_bytes:
+                probe.unlink(missing_ok=True)
+                if start >= end:
+                    raise AppError(f"第 {start} 页单页超过 200MB，无法上传到解析服务")
+                mid = (start + end) // 2
+                queue.appendleft((mid + 1, end))
+                queue.appendleft((start, mid))
+                continue
+            part_id = f"p{len(parts) + 1}"
+            path = part_dir / f"{part_id}.pdf"
+            probe.replace(path)
             parts.append({"id": part_id, "start": start, "end": end, "file": f"parts/{part_id}.pdf", "batchId": ""})
+        probe.unlink(missing_ok=True)
     finally:
         document.close()
     ranges = "，".join(f"{item['start']}-{item['end']}" for item in parts)
     note = (
         f"共 {total} 页，去掉斜向水印 {removed.get('slantedBlocks', 0)} 处、"
         f"重复浅色文字 {removed.get('paleBlocks', 0)} 处，"
-        f"按每片不超过 {max_pages} 页拆成 {len(parts)} 片（{ranges}）。"
+        f"按每片不超过 {max_pages} 页且不超过 200MB 拆成 {len(parts)} 片（{ranges}）。"
     )
     return {"pageCount": total, "partCount": len(parts), "parts": parts, "note": note}
 
 
 def merge_results(job_dir: Path, parts: list[dict], source_name: str) -> dict:
-    """按片序拼 Markdown，整理成检索稿，并打包图片。"""
+    """按片序拼 Markdown，保持 MinerU 解析出的表格与正文原貌，图片加片号前缀打包。"""
     image_dir = job_dir / "images"
     image_dir.mkdir(parents=True, exist_ok=True)
     pieces: list[str] = []
     for part in parts:
         markdown = _part_markdown(job_dir, part)
         pieces.append(_rewrite_images(markdown, job_dir / "raw" / part["id"], image_dir, part["id"]))
-    combined = "\n\n".join(piece for piece in pieces if piece.strip())
-    (job_dir / "combined.md").write_text(combined, encoding="utf-8")
-    chunks, warnings = assemble_markdown(combined, job_dir, image_dir)
-    text = _retrieval_text(chunks)
-    if not text:
+    combined = "\n\n".join(piece.strip() for piece in pieces if piece.strip())
+    if not combined:
         raise AppError("解析结果里没有整理出文字或表格")
-    retrieval = job_dir / "retrieval.md"
-    retrieval.write_text(text, encoding="utf-8")
-    image_files = [path for path in image_dir.iterdir() if path.is_file()]
+    (job_dir / "combined.md").write_text(combined, encoding="utf-8")
+    (job_dir / "retrieval.md").write_text(combined, encoding="utf-8")
+    image_files = sorted(path for path in image_dir.iterdir() if path.is_file())
     if image_files:
         with zipfile.ZipFile(job_dir / "images.zip", "w", compression=zipfile.ZIP_DEFLATED) as package:
             for path in image_files:
                 package.write(path, arcname=f"images/{path.name}")
-    rows = sum(1 for chunk in chunks if chunk.kind == "table_row")
-    preview = text[:PREVIEW_CHARS]
-    if len(text) > PREVIEW_CHARS:
-        preview += "\n…（后面的内容在下载的检索稿里）"
-    note = f"已合并 {len(parts)} 片。检索稿 {len(text)} 字，表格 {rows} 行。"
-    if warnings:
-        note += " " + " ".join(warnings[:2])
+    preview = combined[:PREVIEW_CHARS]
+    if len(combined) > PREVIEW_CHARS:
+        preview += "\n…（后面的内容在下载的 Markdown 文件里）"
+    note = f"已合并 {len(parts)} 片，共 {len(combined)} 字，保留图片 {len(image_files)} 张。表格保持 MinerU 解析结果。"
     return {"note": note, "preview": preview, "sourceName": source_name, "hasImages": bool(image_files)}
 
 
@@ -164,19 +170,6 @@ def _rewrite_images(markdown: str, root: Path, dest_images: Path, prefix: str) -
         return match.group(0)
 
     return _IMAGE.sub(replace, markdown)
-
-
-def _retrieval_text(chunks) -> str:
-    blocks: list[str] = []
-    for chunk in chunks:
-        head = " · ".join(bit for bit in (chunk.title_path, chunk.location) if bit)
-        body = (chunk.content or "").strip()
-        if chunk.images:
-            pictures = "\n".join(f"图：{image.caption or Path(image.path).name}" for image in chunk.images)
-            body = f"{body}\n{pictures}".strip()
-        if head or body:
-            blocks.append(f"{head}\n{body}".strip())
-    return "\n\n".join(blocks).strip()
 
 
 def write_json(path: Path, payload: dict) -> None:

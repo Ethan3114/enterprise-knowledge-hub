@@ -1,0 +1,53 @@
+schemaVersion: zhishu.tool/v1
+key: mineru_parse_pdf
+name: MinerU 文档解析
+version: 1.0.0
+category: 文档清洗
+description: 将单份 PDF（≤200页、≤200MB）提交至 MinerU 线上精准解析（vlm 模型，开启表格与公式，中文语言）。支持异步提交（submit）、轮询取回（poll）与同步等待（sync）。
+entrypoint: run.py
+sideEffect: false
+secrets:
+  - name: mineru_token
+    required: false
+    description: MinerU API Token（未绑定密钥库时自动回退读取服务端 MINERU_API_TOKEN 或 mineru.token）
+parameters:
+  - name: pdf_file
+    type: file
+    required: false
+    description: 待解析的 PDF 文件变量（mode 为 submit 或 sync 时必填）
+  - name: mode
+    type: string
+    required: false
+    description: 运行模式：sync（提交并等待完成）、submit（仅提交返回 batch_id）、poll（按 batch_id 查询取回），默认 sync
+    enum:
+      - sync
+      - submit
+      - poll
+  - name: batch_id
+    type: string
+    required: false
+    description: mode=poll 时填写上次提交返回的 batch_id
+  - name: data_id
+    type: string
+    required: false
+    description: 分片标识（如 p1，默认 p1）
+  - name: poll_timeout_sec
+    type: integer
+    required: false
+    description: sync 模式最长等待秒数（默认 300）
+outputs:
+  - name: state
+    type: string
+    description: 解析状态（submitted / running / done）
+  - name: batch_id
+    type: string
+    description: MinerU 批次编号
+  - name: markdown
+    type: string
+    description: 解析得到的 Markdown 原文（含 MinerU 表格与公式）
+  - name: images
+    type: file-list
+    description: 提取出的图片文件对象数组
+  - name: summary
+    type: string
+    description: 解析结果摘要

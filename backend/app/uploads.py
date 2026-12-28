@@ -152,3 +152,24 @@ def describe_uploads(upload_ids: list[str], user, config: dict) -> list[dict]:
         extension = name.rsplit(".", 1)[-1].lower() if "." in name else ""
         described.append({"id": row["id"], "name": name, "size": row["size"], "extension": extension})
     return described
+
+
+def load_download_file(upload_id: str, user) -> tuple[Path, str]:
+    """按编号取回已上传或工具产出的文件（仅本人或管理员可下载）。"""
+    from .db import transaction
+
+    with transaction() as connection:
+        row = connection.execute(
+            "SELECT id, user_id, name, text FROM chat_uploads WHERE id = ?", (upload_id,)
+        ).fetchone()
+    if row is None:
+        raise AppError("文件不存在或已过期", 404)
+    if row["user_id"] != user.id and not user.is_admin:
+        raise AppError("文件不存在或无权下载", 404)
+    name = str(row["name"] or "file")
+    bin_path = chat_upload_dir() / f"{upload_id}.bin"
+    if bin_path.is_file():
+        return bin_path, name
+    fallback = chat_upload_dir() / f"{upload_id}.txt"
+    fallback.write_text(str(row["text"] or ""), encoding="utf-8")
+    return fallback, name

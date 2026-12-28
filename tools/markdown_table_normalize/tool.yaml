@@ -1,0 +1,36 @@
+schemaVersion: zhishu.tool/v1
+key: markdown_table_normalize
+name: 检索稿与表格规范化
+version: 1.0.0
+category: 文档清洗
+description: 可选后处理工具：将 Markdown 表格展平为「列名：内容」逐行检索块、空格子填 /、自动拼接跨页同表头表格，适合知识库 RAG 入库前使用。
+entrypoint: run.py
+sideEffect: false
+parameters:
+  - name: markdown
+    type: string
+    required: true
+    description: 待规范化的 Markdown 文本（或 Markdown 文件变量）
+  - name: filename
+    type: string
+    required: false
+    description: 输出检索稿文件名（不含后缀，默认 retrieval）
+outputs:
+  - name: retrieval_markdown
+    type: string
+    description: 规范化后的检索稿正文
+  - name: retrieval_file
+    type: file
+    description: 可直接下载的检索稿文件对象
+  - name: chunk_count
+    type: integer
+    description: 生成的片段总数
+  - name: table_rows
+    type: integer
+    description: 规范化后的表格行数
+  - name: warnings
+    type: string
+    description: 规范化提醒说明
+  - name: summary
+    type: string
+    description: 处理摘要

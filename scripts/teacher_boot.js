@@ -184,10 +184,15 @@ function hubToDoc(doc) {
 function hubToTool(tool, index) {
   return {
     id: tool.id,
+    key: tool.key || "",
     name: tool.name || "未命名工具",
-    kind: tool.kind === "system" ? "系统" : "HTTP",
+    kind: tool.kind === "system" ? "系统" : (tool.kind === "github" ? "GitHub" : "HTTP"),
+    rawKind: tool.kind || "http",
+    category: tool.category || "",
+    source: tool.source || null,
+    outputs: tool.outputs || [],
     desc: tool.description || "",
-    icon: tool.kind === "system" ? "Sparkles" : "PackageSearch",
+    icon: tool.kind === "system" ? "Sparkles" : (tool.kind === "github" ? "GitBranch" : "PackageSearch"),
     color: HUB_PALETTE[index % HUB_PALETTE.length],
     calls: Number(tool.stats && tool.stats.calls7d) || 0,
     used: Number(tool.stats && tool.stats.usedByApps) || 0,

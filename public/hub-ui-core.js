@@ -663,6 +663,20 @@
     if (node.type === "list_op") return field === "数量" ? "Number" : "Array";
     if (node.type === "http") return field === "状态码" ? "Number" : "String";
     if (node.type === "export") return field === "文件信息" ? "Object" : "String";
+    if (node.type === "tool") {
+      const tid = (node.config || {}).toolId;
+      const defs = (window.__hubToolOutputsMap && tid && window.__hubToolOutputsMap[tid]) || [];
+      const hit = defs.find((d) => d.name === field);
+      if (hit) {
+        if (hit.type === "file") return "File";
+        if (hit.type === "file-list") return "Array[File]";
+        if (hit.type === "integer" || hit.type === "number") return "Number";
+        if (hit.type === "boolean") return "Boolean";
+        if (hit.type === "array") return "Array";
+        if (hit.type === "object") return "Object";
+      }
+      return "String";
+    }
     return "String";
   }
 
@@ -687,7 +701,13 @@
       lfs.forEach((f) => add(current.title, f, "{{" + current.title + "." + f + "}}", inferFieldType(current, f)));
     }
     H.hubUpstream(nodeId).forEach((node) => {
-      H.hubNodeOutputs(node).forEach((field) => {
+      const fields = H.hubNodeOutputs(node).slice();
+      if (node.type === "tool") {
+        const tid = (node.config || {}).toolId;
+        const defs = (window.__hubToolOutputsMap && tid && window.__hubToolOutputsMap[tid]) || [];
+        defs.forEach((d) => { if (d.name && !fields.includes(d.name)) fields.push(d.name); });
+      }
+      fields.forEach((field) => {
         if (!field) return;
         add(node.title || node.id, field, "{{" + (node.title || node.id) + "." + field + "}}", inferFieldType(node, field));
       });
@@ -839,6 +859,148 @@
       multiline && String(value || "").includes("{{") ? n.jsx("div", { className: "hub-preview-box", "data-var-preview": "true", children: renderVarChips(value) }) : null,
     ] });
   }
+
+  /* ---------- 7. GitHub 溯源工具注册与同步弹窗 ---------- */
+  async function reloadToolsList() {
+    const res = await H.hubTry("/tools");
+    if (!res.ok || !Array.isArray(res.data)) return;
+    window.__hubToolOutputsMap = window.__hubToolOutputsMap || {};
+    res.data.forEach((t) => {
+      if (t.outputs && t.outputs.length) window.__hubToolOutputsMap[t.id] = t.outputs;
+    });
+    const list = H.getTools && H.getTools();
+    if (Array.isArray(list) && H.hubToTool) {
+      list.splice(0, list.length, ...res.data.map(H.hubToTool));
+      if (H.renderShell) H.renderShell();
+    }
+  }
+
+  window.__hubSyncGithubTool = async (toolId, toast) => {
+    try {
+      const updated = await H.hubApi("POST", "/tools/" + encodeURIComponent(toolId) + "/sync", {});
+      await reloadToolsList();
+      const sha = updated && updated.source && updated.source.commitSha ? updated.source.commitSha.slice(0, 7) : "";
+      if (toast) toast("已同步「" + (updated.name || "") + "」@" + sha);
+    } catch (err) {
+      if (toast) toast(err.message || "同步失败");
+    }
+  };
+
+  window.__hubOpenGithubToolModal = async (toast) => {
+    const [catRes, secRes] = await Promise.all([H.hubTry("/tools/github/catalog"), H.hubTry("/secrets")]);
+    const catalog = catRes.ok && Array.isArray(catRes.data) ? catRes.data : [];
+    const secrets = secRes.ok && Array.isArray(secRes.data) ? secRes.data.filter((s) => s.purpose === "tool") : [];
+    const defRepo = (catalog[0] && catalog[0].repo) || "Ethan3114/enterprise-knowledge-hub";
+    const defPath = (catalog[0] && catalog[0].path) || "tools/pdf_strip_watermark";
+
+    const mask = document.createElement("div");
+    mask.className = "hub-var-mask";
+    mask.setAttribute("data-hub-modal", "github-tool");
+    mask.innerHTML =
+      '<div class="hub-var-modal is-wide" role="dialog" aria-modal="true" aria-label="从 GitHub 注册可溯源工具">' +
+        '<h2 class="hub-var-title">从 GitHub 注册可溯源工具</h2>' +
+        '<div class="hub-var-body">' +
+          (catalog.length ? '<div class="hub-var-group"><label class="hub-var-label">本仓已发现的工具（一键填充）</label><div style="display:flex;gap:6px;flex-wrap:wrap" data-f="chips">' +
+            catalog.map((c, idx) => '<button type="button" class="btn sm" data-chip="' + idx + '">' + escHtml(c.name) + ' (' + escHtml(c.key) + ')</button>').join("") +
+          '</div></div>' : "") +
+          '<div class="hub-kv-row">' +
+            '<div class="hub-var-group" style="flex:2"><label class="hub-var-label">GitHub 仓库 (owner/repo)</label><input class="hub-var-input" data-f="repo" value="' + escHtml(defRepo) + '" /></div>' +
+            '<div class="hub-var-group" style="flex:1"><label class="hub-var-label">来源模式</label><select class="hub-var-select" data-f="mode"><option value="local">本仓 Git 校验</option><option value="github">GitHub 远程拉取</option></select></div>' +
+          '</div>' +
+          '<div class="hub-kv-row">' +
+            '<div class="hub-var-group" style="flex:2"><label class="hub-var-label">工具目录路径</label><input class="hub-var-input" data-f="path" value="' + escHtml(defPath) + '" placeholder="tools/pdf_strip_watermark" /></div>' +
+            '<div class="hub-var-group" style="flex:1"><label class="hub-var-label">分支 / Tag / Commit</label><input class="hub-var-input" data-f="ref" value="main" /></div>' +
+          '</div>' +
+          '<div data-f="secrets-box"></div>' +
+          '<div data-f="preview-box" class="hub-preview-box" style="display:none"></div>' +
+          '<div class="hub-err" data-f="err" style="display:none"></div>' +
+        '</div>' +
+        '<div class="hub-var-foot">' +
+          '<button type="button" class="hub-btn-cancel" data-act="cancel">取消</button>' +
+          '<button type="button" class="hub-btn-cancel" data-act="preview">预检清单</button>' +
+          '<button type="button" class="hub-btn-save" data-act="register">确认注册上线</button>' +
+        '</div>' +
+      '</div>';
+    document.body.appendChild(mask);
+    const close = () => { document.removeEventListener("keydown", onKey, true); mask.remove(); };
+    const onKey = (ev) => { if (ev.key === "Escape") { ev.preventDefault(); close(); } };
+    document.addEventListener("keydown", onKey, true);
+    mask.addEventListener("mousedown", (ev) => { if (ev.target === mask) close(); });
+    mask.querySelector("[data-act=cancel]").onclick = close;
+
+    const errEl = mask.querySelector("[data-f=err]");
+    const prevEl = mask.querySelector("[data-f=preview-box]");
+    const secBox = mask.querySelector("[data-f=secrets-box]");
+
+    const renderSecrets = (secDefs) => {
+      if (!secDefs || !secDefs.length) { secBox.innerHTML = ""; return; }
+      secBox.innerHTML = '<div class="hub-var-group"><label class="hub-var-label">密钥绑定（从平台密钥库选择，明文不可见）</label>' +
+        secDefs.map((sd) =>
+          '<div class="hub-kv-row"><span style="width:120px;font-size:12px">' + escHtml(sd.name) + (sd.required ? " *" : "") + '</span>' +
+          '<select class="hub-var-select" style="flex:1" data-sec-name="' + escHtml(sd.name) + '"><option value="">不绑定（使用服务端默认）</option>' +
+          secrets.map((s) => '<option value="' + escHtml(s.id) + '">' + escHtml(s.name) + '</option>').join("") +
+          '</select></div>'
+        ).join("") + '</div>';
+    };
+
+    const collectPayload = () => {
+      const secretBindings = {};
+      secBox.querySelectorAll("[data-sec-name]").forEach((sel) => {
+        if (sel.value) secretBindings[sel.getAttribute("data-sec-name")] = sel.value;
+      });
+      return {
+        repo: mask.querySelector("[data-f=repo]").value.trim(),
+        path: mask.querySelector("[data-f=path]").value.trim(),
+        ref: mask.querySelector("[data-f=ref]").value.trim() || "main",
+        sourceMode: mask.querySelector("[data-f=mode]").value,
+        secretBindings,
+      };
+    };
+
+    const doPreview = async () => {
+      errEl.style.display = "none";
+      try {
+        const res = await H.hubApi("POST", "/tools/github/preview", collectPayload());
+        const m = res.manifest, s = res.source;
+        renderSecrets(m.secrets || []);
+        prevEl.style.display = "block";
+        prevEl.innerHTML =
+          '<div><strong>' + escHtml(m.name) + '</strong> (<code>' + escHtml(m.key) + '</code> · v' + escHtml(m.version) + ')</div>' +
+          '<div class="faint" style="margin:4px 0">' + escHtml(m.description) + '</div>' +
+          '<div style="font-size:12px">Commit: <code>' + escHtml(s.commitSha.slice(0, 12)) + '</code> · SHA256: <code>' + escHtml(s.codeSha256.slice(0, 12)) + '</code> · <a href="' + escHtml(s.permalink) + '" target="_blank" rel="noopener noreferrer" style="color:#155eef">查看 GitHub 源码 ↗</a></div>' +
+          '<div style="font-size:12px;margin-top:6px">入参：' + ((m.parameters || []).map((p) => '<code>' + escHtml(p.name) + ':' + escHtml(p.type) + '</code>').join("、") || "无") + '</div>' +
+          '<div style="font-size:12px;margin-top:2px">出参：' + ((m.outputs || []).map((o) => '<code>' + escHtml(o.name) + ':' + escHtml(o.type) + '</code>').join("、") || "结果") + '</div>';
+      } catch (err) {
+        prevEl.style.display = "none";
+        errEl.textContent = err.message || "预检失败";
+        errEl.style.display = "block";
+      }
+    };
+
+    mask.querySelectorAll("[data-chip]").forEach((btn) => {
+      btn.onclick = () => {
+        const item = catalog[Number(btn.getAttribute("data-chip"))];
+        if (!item) return;
+        mask.querySelector("[data-f=repo]").value = item.repo;
+        mask.querySelector("[data-f=path]").value = item.path;
+        mask.querySelector("[data-f=ref]").value = item.ref || "main";
+        doPreview();
+      };
+    });
+    mask.querySelector("[data-act=preview]").onclick = doPreview;
+    mask.querySelector("[data-act=register]").onclick = async () => {
+      errEl.style.display = "none";
+      try {
+        const created = await H.hubApi("POST", "/tools/github", collectPayload());
+        await reloadToolsList();
+        if (toast) toast("已注册 GitHub 工具「" + created.name + "」");
+        close();
+      } catch (err) {
+        errEl.textContent = err.message || "注册失败";
+        errEl.style.display = "block";
+      }
+    };
+  };
 
   /* 导出给 hub-ui-start.js 和 hub-ui-nodes.js */
   window.__hubCore = {
