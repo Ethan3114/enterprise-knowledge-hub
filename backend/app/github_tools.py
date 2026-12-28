@@ -68,24 +68,32 @@ def _normalize_ref(ref: str) -> str:
 
 
 def _local_git_meta() -> tuple[str, str]:
-    """读取本机仓库的 GitHub owner/repo 与当前 HEAD commit SHA。"""
-    repo = ""
-    sha = ""
-    try:
-        url = subprocess.check_output(
-            ["git", "remote", "get-url", "origin"], cwd=REPO_ROOT, stderr=subprocess.DEVNULL, text=True
-        ).strip()
-        match = re.search(r"github\.com[:/]([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+?)(?:\.git)?$", url)
-        if match:
-            repo = match.group(1)
-    except Exception:
-        pass
-    try:
-        sha = subprocess.check_output(
-            ["git", "rev-parse", "HEAD"], cwd=REPO_ROOT, stderr=subprocess.DEVNULL, text=True
-        ).strip()
-    except Exception:
-        pass
+    """读取本机仓库的 GitHub owner/repo 与当前 HEAD commit SHA（容器内回退读 SOURCE_SHA）。"""
+    import os
+
+    repo = os.environ.get("ZHISHU_GITHUB_REPO", "").strip()
+    sha = os.environ.get("ZHISHU_SOURCE_SHA", "").strip()
+    if not repo:
+        try:
+            url = subprocess.check_output(
+                ["git", "remote", "get-url", "origin"], cwd=REPO_ROOT, stderr=subprocess.DEVNULL, text=True
+            ).strip()
+            match = re.search(r"github\.com[:/]([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+?)(?:\.git)?$", url)
+            if match:
+                repo = match.group(1)
+        except Exception:
+            pass
+    if not sha:
+        try:
+            sha = subprocess.check_output(
+                ["git", "rev-parse", "HEAD"], cwd=REPO_ROOT, stderr=subprocess.DEVNULL, text=True
+            ).strip()
+        except Exception:
+            pass
+    if not sha:
+        sha_file = REPO_ROOT / "SOURCE_SHA"
+        if sha_file.is_file():
+            sha = sha_file.read_text(encoding="utf-8").strip()
     return repo or "Ethan3114/enterprise-knowledge-hub", sha or "0000000000000000000000000000000000000000"
 
 
