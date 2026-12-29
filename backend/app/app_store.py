@@ -16,7 +16,7 @@ from .access import can_edit_app, can_use_app, visible_app_ids
 from .errors import AppError
 from .store import new_id, now
 
-APP_TYPES = {"simple", "chatflow", "agent", "workflow"}
+APP_TYPES = {"simple", "chatflow", "agent", "workflow", "custom"}
 # 这两种应用才有流程图。对话只走 Chat Flow；Workflow 从定时、Webhook 或编排页调试开始。
 CANVAS_TYPES = {"chatflow", "workflow"}
 APP_STATUSES = {"draft", "published"}

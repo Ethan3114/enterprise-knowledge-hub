@@ -28,6 +28,7 @@ from .routes_insights import router as insights_router
 from .routes_site import router as site_router
 from .routes_kb import router as kb_router
 from .routes_tools import router as tools_router
+from .custom_civil.routes import router as civil_router
 from .demo_data import seed_demo_data
 from .eval_store import fail_stale_runs
 from .flow_trigger import start_scheduler
@@ -97,6 +98,7 @@ def create_app() -> FastAPI:
     app.include_router(flow_router)
     app.include_router(handoff_router)
     app.include_router(site_router)
+    app.include_router(civil_router)
     return app
 
 

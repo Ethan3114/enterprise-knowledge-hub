@@ -47,10 +47,14 @@ COLOR = re.compile(r"^#[0-9a-fA-F]{6}$")
 
 
 class AppCreateIn(BaseModel):
+    model_config = ConfigDict(populate_by_name=True)
     name: str
     description: str = ""
     scene: str = "office"
     type: str = "simple"
+    template_key: str | None = Field(default=None, alias="templateKey")
+    icon: str | None = None
+    color: str | None = None
 
 
 class FromTemplateIn(BaseModel):
@@ -195,11 +199,17 @@ def read_apps(
 def create_blank_app(payload: AppCreateIn, user: User = Depends(require_role(*EDITORS))) -> dict:
     if payload.type not in APP_TYPES:
         raise AppError("请选择应用类型")
+    tpl_key = (payload.template_key or "").strip() or ("civil_plan" if payload.type == "custom" else None)
+    icon = payload.icon or ("report" if payload.type == "custom" else "robot")
+    color = payload.color or ("#0e9384" if payload.type == "custom" else "#6757e8")
     created = create_app(
         name=_clean_name(payload.name),
         description=_clean_description(payload.description),
         scene=_check_scene(payload.scene),
         app_type=payload.type,
+        icon=icon,
+        color=color,
+        template_key=tpl_key,
         draft=(
             default_flow_draft() if payload.type == "chatflow"
             else default_workflow_draft() if payload.type == "workflow"

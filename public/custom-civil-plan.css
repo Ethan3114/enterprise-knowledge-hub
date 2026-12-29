@@ -1,0 +1,232 @@
+/* 定制应用：土建施工方案生成专属工作区样式 */
+
+.civil-shell {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  background: #f6f8fb;
+  color: #101828;
+}
+.civil-topbar {
+  height: 56px;
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 0 20px;
+  background: #ffffff;
+  border-bottom: 1px solid #e8ebf0;
+}
+.civil-main {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 20px 24px 36px;
+}
+.civil-wrap {
+  max-width: 1180px;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.civil-card {
+  background: #ffffff;
+  border: 1px solid #e8ebf0;
+  border-radius: 12px;
+  padding: 18px 20px;
+  box-shadow: 0 1px 2px rgba(16, 24, 40, 0.03);
+}
+.civil-plan-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(310px, 1fr));
+  gap: 14px;
+}
+.civil-plan-card {
+  background: #ffffff;
+  border: 1px solid #e8ebf0;
+  border-radius: 12px;
+  padding: 16px;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  transition: border-color 0.15s, box-shadow 0.15s;
+}
+.civil-plan-card:hover {
+  border-color: #84adff;
+  box-shadow: 0 6px 18px rgba(21, 94, 239, 0.08);
+}
+.civil-tree-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+@media (max-width: 900px) {
+  .civil-tree-grid {
+    grid-template-columns: 1fr;
+  }
+}
+.civil-tree-col {
+  border: 1px solid #eaecf0;
+  border-radius: 10px;
+  background: #fafbfc;
+  display: flex;
+  flex-direction: column;
+  max-height: 240px;
+  overflow: hidden;
+}
+.civil-tree-head {
+  padding: 8px 12px;
+  font-size: 12px;
+  font-weight: 700;
+  color: #475467;
+  background: #f2f4f7;
+  border-bottom: 1px solid #eaecf0;
+  flex: none;
+}
+.civil-tree-list {
+  flex: 1;
+  overflow-y: auto;
+  padding: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.civil-tree-opt {
+  border: 0;
+  background: transparent;
+  text-align: left;
+  padding: 7px 10px;
+  border-radius: 7px;
+  font-size: 13px;
+  color: #1d2939;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+.civil-tree-opt:hover {
+  background: #eef4ff;
+}
+.civil-tree-opt.is-on {
+  background: #155eef;
+  color: #ffffff;
+  font-weight: 600;
+}
+.civil-outline-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+.civil-outline-table th {
+  text-align: left;
+  padding: 8px 10px;
+  background: #f9fafb;
+  border-bottom: 1px solid #eaecf0;
+  color: #475467;
+  font-weight: 600;
+  font-size: 12px;
+}
+.civil-outline-table td {
+  padding: 8px 6px;
+  border-bottom: 1px solid #f2f4f7;
+  vertical-align: top;
+}
+.civil-review-split {
+  display: grid;
+  grid-template-columns: 270px minmax(0, 1fr);
+  gap: 16px;
+  align-items: start;
+}
+@media (max-width: 960px) {
+  .civil-review-split {
+    grid-template-columns: 1fr;
+  }
+}
+.civil-toc {
+  background: #ffffff;
+  border: 1px solid #e8ebf0;
+  border-radius: 12px;
+  padding: 12px;
+  position: sticky;
+  top: 0;
+  max-height: calc(100vh - 150px);
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.civil-toc-item {
+  border: 0;
+  background: transparent;
+  width: 100%;
+  text-align: left;
+  padding: 8px 10px;
+  border-radius: 8px;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.civil-toc-item:hover {
+  background: #f5f8ff;
+}
+.civil-toc-item.is-on {
+  background: #eff4ff;
+  outline: 1px solid #c5d7ff;
+}
+.civil-body-view {
+  font-size: 14px;
+  line-height: 1.85;
+  color: #1d2939;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+.civil-hl-missing {
+  background: #fef08a;
+  color: #854d0e;
+  padding: 1px 4px;
+  border-radius: 4px;
+  font-weight: 600;
+}
+.civil-hl-critical {
+  background: #fee4e2;
+  color: #b42318;
+  border-bottom: 2px solid #f04438;
+  padding: 1px 3px;
+  border-radius: 3px;
+  cursor: help;
+}
+.civil-summary-strip {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: #fffcf5;
+  border: 1px solid #fedf89;
+  font-size: 12px;
+}
+.civil-critical-box {
+  background: #fef3f2;
+  border: 1px solid #fecdca;
+  border-radius: 10px;
+  padding: 10px 12px;
+  font-size: 12px;
+  color: #912018;
+}
+.civil-progress-bar {
+  height: 8px;
+  border-radius: 999px;
+  background: #eaecf0;
+  overflow: hidden;
+}
+.civil-progress-bar > i {
+  display: block;
+  height: 100%;
+  background: linear-gradient(90deg, #155eef, #0e9384);
+  transition: width 0.35s ease;
+}

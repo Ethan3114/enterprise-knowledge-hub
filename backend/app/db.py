@@ -6,6 +6,7 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 
 from .config import database_path
+from .custom_civil.schema import CIVIL_SCHEMA
 from .schema_enterprise import ENTERPRISE_SCHEMA
 from .schema_eval import EVAL_SCHEMA
 from .schema_flow import FLOW_SCHEMA
@@ -229,6 +230,7 @@ def init_db() -> None:
         connection.executescript(FLOW_SCHEMA)
         connection.executescript(GUEST_SCHEMA)
         connection.executescript(HANDOFF_SCHEMA)
+        connection.executescript(CIVIL_SCHEMA)
         connection.execute(
             "INSERT OR IGNORE INTO vision_settings(id, model_config_id, saved_at) VALUES (1, NULL, NULL)"
         )
